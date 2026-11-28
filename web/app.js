@@ -146,7 +146,7 @@ var gaugeTypes = [
   {name:'AMS 2 Filament',     group:'AMS filament (quad)'},/* 20 */
   {name:'AMS 3 Filament',     group:'AMS filament (quad)'},/* 21 */
   {name:'AMS 4 Filament',     group:'AMS filament (quad)'},/* 22 */
-  {name:'Aux Fan Right (X2D)',group:'Fans'},              /* 23 */
+  {name:'Aux Fan Right',group:'Fans'},              /* 23 */
   {name:'Exhaust Fan',        group:'Fans'},              /* 24 */
   {name:'AMS 1 Bars',         group:'AMS filament (bars)'},/* 25 */
   {name:'AMS 2 Bars',         group:'AMS filament (bars)'},/* 26 */

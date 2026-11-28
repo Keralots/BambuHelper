@@ -1286,7 +1286,7 @@ static void handlePrinterConfig() {
   // funcs actually reported by this printer). H2C reports func 0/1/2/4, X2D
   // reports 0/2/5/6 — so the UI gates each gauge on its specific bit instead
   // of a coarse "has airduct" boolean (which would falsely enable Aux-Right on H2C).
-  doc["hasAuxFanRight"] = (st.airductFuncs & (1u << 6)) != 0;  // X2D only
+  doc["hasAuxFanRight"] = (st.airductFuncs & (1u << 6)) != 0;  // X2D + H3C
   doc["hasExhaustFan"]  = (st.airductFuncs & (1u << 2)) != 0;  // X2D + H2C
   // H2D/H2C/X2D per-nozzle temp gauges. Serial fallback: the live flag needs the
   // first extruder report, so the portal would hide the options right after boot.

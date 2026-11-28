@@ -30,6 +30,13 @@
 #endif
 #include <new>   // placement new for CYD panel variant selection
 
+// Chamber Fan gauge default label: H2C/X2D feed it the exhaust fan (func 2),
+// H3C its real chamber fan (func 10).
+static const char* chamberFanDefaultLabel(const BambuState& s) {
+  const bool exhaust = (s.airductFuncs & (1u << 2)) && !(s.airductFuncs & (1u << 10));
+  return exhaust ? "Exhaust" : "Chamber";
+}
+
 // --- AMS label formatters (honor gaugeLabels.amsBase override) --------------
 // Centralized so every AMS draw site (grid, bars, sidebar captions, drying,
 // split bands) renders the same custom base with a consistent suffix.
@@ -3362,7 +3369,7 @@ void drawGaugeTile(uint8_t gt, const BambuState& s, uint8_t slotIndex,
       break;
     case GAUGE_CHAMBER_FAN:
       drawFanGauge(tft, cx, cy, r, s.chamberFanPct, dispSettings.chamberFan.arc,
-                   gaugeLabelOr(gaugeLabels.chamberFan, (s.airductFuncs & (1u << 2)) ? "Exhaust" : "Chamber"), fr,
+                   gaugeLabelOr(gaugeLabels.chamberFan, chamberFanDefaultLabel(s)), fr,
                    &dispSettings.chamberFan, smooth ? smoothChamberFan : -1.0f);
       break;
     case GAUGE_EXHAUST_FAN:
@@ -4716,13 +4723,9 @@ static void drawPrinting() {
                        &dispSettings.auxFanRight, smoothAuxRightFan);
           break;
         case GAUGE_CHAMBER_FAN:
-          // big_fan2_speed -> chamberFanPct mapping is shared across all models, but on
-          // airduct printers that report func=2 (H2C/X2D) the same legacy field actually
-          // carries the EXHAUST fan value, not a chamber fan. Relabel the gauge so the
-          // displayed name matches reality on those models. X1C/P/A and other non-airduct
-          // models keep the "Chamber" label that matches Bambu's own UI terminology.
+          // Label follows what feeds chamberFanPct - see chamberFanDefaultLabel().
           drawFanGauge(tft, cx, cy, gR, s.chamberFanPct, dispSettings.chamberFan.arc,
-                       gaugeLabelOr(gaugeLabels.chamberFan, (s.airductFuncs & (1u << 2)) ? "Exhaust" : "Chamber"), fr,
+                       gaugeLabelOr(gaugeLabels.chamberFan, chamberFanDefaultLabel(s)), fr,
                        &dispSettings.chamberFan, smoothChamberFan);
           break;
         case GAUGE_EXHAUST_FAN:

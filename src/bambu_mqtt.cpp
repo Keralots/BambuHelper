@@ -67,6 +67,11 @@ static bool isH2SSerial(const char* serial) {
   return serial && strncmp(serial, "093", 3) == 0;
 }
 
+// H3C "32X": single extruder, door in stat bit 23 (seen on fw 01.01.03.00).
+static bool isH3CSerial(const char* serial) {
+  return serial && strncmp(serial, "32X", 3) == 0;
+}
+
 // H2D "094", H2D Pro "239", H2C "31B", X2D "20P". Not the H3C / P3C: one extruder
 // that swaps hotends.
 bool isDualNozzleSerial(const char* serial) {
@@ -77,7 +82,7 @@ bool isDualNozzleSerial(const char* serial) {
 
 // Printers that report the door sensor in home_flag bit 23 (per Bambu Lab wiki
 // + ha-bambulab convention): X1C "00M", X1 "00W", X1E "03W".
-// H2 series and P2S use "stat" instead; P1/A1 have no door sensor.
+// H2 series, P2S and H3C use "stat" instead; P1/A1 have no door sensor.
 static bool usesHomeFlagDoorSensor(const char* serial) {
   if (!serial) return false;
   return strncmp(serial, "00M", 3) == 0 ||   // X1C
@@ -86,7 +91,7 @@ static bool usesHomeFlagDoorSensor(const char* serial) {
 }
 
 static bool usesStatDoorSensor(bool dualNozzle, const char* serial) {
-  return dualNozzle || isP2SSerial(serial) || isH2SSerial(serial);
+  return dualNozzle || isP2SSerial(serial) || isH2SSerial(serial) || isH3CSerial(serial);
 }
 
 
@@ -1442,8 +1447,12 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
   // (forces users to switch to the Exhaust gauge), or auto-rename the gauge
   // label. Left as-is for now to avoid breaking existing user configs on the
   // pre-airduct fleet (X1C / P-series / A-series) where Chamber Fan is genuine.
+  // H3C has a real chamber fan (airduct func 10): it owns chamberFanPct once seen.
+  const bool chamberFromAirduct = (s.airductFuncs & (1u << 10)) != 0;
   oldVal = parseFan(print["big_fan2_speed"]);
-  if (gearPresent) {
+  if (chamberFromAirduct) {
+    if (gearPresent || oldVal >= 0) corePrintData = true;
+  } else if (gearPresent) {
     corePrintData = true; s.chamberFanPct = pwmToPct((uint8_t)((gear >> 16) & 0xFF));
   } else if (!s.fanGearSeen && oldVal >= 0) {
     corePrintData = true; s.chamberFanPct = legacyToPct(oldVal);
@@ -1463,9 +1472,10 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
   //   func=2 -> Exhaust fan       (both H2C + X2D)
   //   func=4 -> Chamber/aux (H2C, unconfirmed - rests at 0 idle)
   //   func=5 -> Left aux fan      (X2D dual-aux)
-  //   func=6 -> Right aux fan     (X2D dual-aux)
+  //   func=6 -> Right aux fan     (X2D + H3C dual-aux)
+  //   func=10 -> Chamber circulation fan (H3C, part id 240)
   // func=1 and func=5 both feed auxFanPct - they're the "primary" aux on each
-  // model. When func=6 is also present (X2D), the GAUGE_AUX_FAN label switches
+  // model. When func=6 is also present (X2D/H3C), the GAUGE_AUX_FAN label switches
   // to "L.Aux" to disambiguate from GAUGE_AUX_FAN_RIGHT.
   // Parsed via memmem scan because the ArduinoJson filter strips device.* by
   // depth (same pattern as ams/extruder/ctc above).
@@ -1500,6 +1510,7 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
                   case 2: s.exhaustFanPct  = pct; corePrintData = true; break;
                   case 5: s.auxFanPct      = pct; corePrintData = true; break;  // X2D left aux
                   case 6: s.auxFanRightPct = pct; corePrintData = true; break;
+                  case 10: s.chamberFanPct = pct; corePrintData = true; break;  // H3C
                   default: break;
                 }
               }
@@ -1569,7 +1580,7 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
     uint64_t statVal = strtoull(print["stat"].as<const char*>(), nullptr, 16);
     bool wasOpen = s.doorOpen;
     s.doorOpen = (statVal & 0x00800000ULL) != 0;
-    const char* source = isP2SSerial(serial) ? "P2S stat" : "H2 stat";
+    const char* source = isP2SSerial(serial) ? "P2S stat" : isH3CSerial(serial) ? "H3C stat" : "H2 stat";
     if (!s.doorSensorPresent) {
       s.doorSensorPresent = true;
       MQTT_LOG("door sensor detected (%s=0x%llX, door=%s)", source, statVal, s.doorOpen ? "OPEN" : "CLOSED");
