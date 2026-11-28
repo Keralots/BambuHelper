@@ -248,6 +248,8 @@ bool isBoardPinFree(uint8_t pin) {
   // Freenove FNK0104S (ST7796 SPI + FT6336 I2C); backlight 45 is caught above
   if (pin == 10 || pin == 11 || pin == 12 || pin == 46) return false;             // display SPI (CS/MOSI/SCLK/DC)
   if (pin == 15 || pin == 16 || pin == 17 || pin == 18) return false;             // FT6336 touch I2C + INT/RST
+  if (pin == 1 || (pin >= 4 && pin <= 8)) return false;                            // ES8311 I2S + amp enable
+  if ((pin >= 38 && pin <= 41) || pin == 47 || pin == 48) return false;            // microSD SD_MMC
   if (pin == 19 || pin == 20) return false;                                        // USB CDC D-/D+
   if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM (qio_opi)
   if (pin > 48) return false;

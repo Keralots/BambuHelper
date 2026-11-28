@@ -92,6 +92,9 @@ void sanitizeButtonPin() {
   if (buttonPin == 10 || buttonPin == 11 || buttonPin == 12 ||
       buttonPin == 46) { clash("FNK0104S display SPI"); return; }
   if (buttonPin == 17 || buttonPin == 18) { clash("FNK0104S touch INT/RST"); return; }
+  if (buttonPin == 1 || (buttonPin >= 4 && buttonPin <= 8)) { clash("FNK0104S ES8311 audio"); return; }
+  if ((buttonPin >= 38 && buttonPin <= 41) || buttonPin == 47 ||
+      buttonPin == 48) { clash("FNK0104S microSD"); return; }
 #endif
 #if defined(BOARD_IS_SC05X)
   // ST7789 8-bit 8080 parallel bus + control - driving any as a button GPIO

@@ -32,12 +32,14 @@ void sanitizeBuzzerPin() {
   }
 #endif
 #if defined(BOARD_IS_FNK0104S)
-  // No GPIO buzzer; keep a stale/manual pin off the display SPI, touch,
-  // USB CDC and octal flash/PSRAM lines (same set as the led.cpp deny-list).
+  // No GPIO buzzer; keep a stale/manual pin off the display SPI, touch, ES8311
+  // audio, microSD, USB CDC and flash/PSRAM lines (same set as led.cpp).
   {
     uint8_t p = buzzerSettings.pin;
     if (p == 10 || p == 11 || p == 12 || p == 46 ||
-        (p >= 15 && p <= 20) || (p >= 26 && p <= 37)) {
+        (p >= 15 && p <= 20) || (p >= 26 && p <= 37) ||
+        p == 1 || (p >= 4 && p <= 8) ||
+        (p >= 38 && p <= 41) || p == 47 || p == 48) {
       Serial.printf("Buzzer: pin %d reserved on FNK0104S, disabling\n", p);
       buzzerSettings.pin = 0;
       return;
