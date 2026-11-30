@@ -673,9 +673,10 @@ static LGFX_SC01PLUS _tft_instance;
 // --- Guition JC4827W543 (C = GT911 capacitive) + NV3041A 480x272 QSPI --------
 // Native LovyanGFX Panel_NV3041A over quad SPI; bus settings follow LovyanGFX's
 // own lgfx_user/LGFX_JC4827W543_4.3inch_ESP32S3.hpp. The panel is natively
-// 480x272 landscape; offset_rotation = 1 makes app rotation 0 the 272x480
-// portrait frame the layout profiles expect, so rotation 1/3 = landscape
-// (the board default, see defaultDisplaySettings()).
+// 480x272 landscape. The NV3041A only supports 0/180 degree MADCTL, so the
+// panel is never rotated in hardware: display_ui renders into a 480x272 PSRAM
+// sprite (PANEL_NV3041A_FRAME_SPRITE) and rotates there. App rotation 1/3 =
+// landscape (the board default, see defaultDisplaySettings()).
 // pin_rst = -1: LovyanGFX's profile lists GPIO4, but GPIO4 is the GT911 SCL
 // on this board; the panel resets fine from SWRESET in its init sequence.
 #include <lgfx/v1/panel/Panel_NV3041A.hpp>
@@ -712,7 +713,7 @@ public:
       cfg.memory_height   = 272;
       cfg.offset_x        = 0;
       cfg.offset_y        = 0;
-      cfg.offset_rotation = 1;      // app rotation 0 = 272x480 portrait
+      cfg.offset_rotation = 0;      // stays native; rotation is done in the PSRAM sprite
       cfg.readable        = false;
       cfg.invert          = true;
       cfg.rgb_order       = true;

@@ -166,6 +166,8 @@ FramePanel* g_axs_panel = nullptr;
 static lgfx::LGFX_Sprite _frame_sprite(&_tft_instance);
 #if PANEL_REQUIRES_AXS_FRAME_SPRITE
 static const int16_t FRAME_W = 320, FRAME_H = 480;
+#elif PANEL_NV3041A_FRAME_SPRITE
+static const int16_t FRAME_W = 480, FRAME_H = 272;   // panel-native landscape
 #else
 static const int16_t FRAME_W = LY_W, FRAME_H = LY_H;
 #endif
@@ -199,6 +201,10 @@ void flushFrame() {
 #elif PANEL_CO5300_FRAME_SPRITE
   // A starved DMA heap leaves the frame dirty, so the next tick retries.
   if (!_tft_instance.pushFrame(_frame_sprite.getBuffer())) return;
+#elif PANEL_NV3041A_FRAME_SPRITE
+  // Sprite and panel are both native 480x272 at rotation 0, so a plain
+  // pushSprite streams the frame in panel memory order.
+  _frame_sprite.pushSprite(&_tft_instance, 0, 0);
 #endif
   g_frame_dirty = false;
   g_last_flush_ms = now;
@@ -210,7 +216,14 @@ void flushFrame() {
 // at the sprite level (panel MADCTL stays at 0) while CYD/ws_lcd_200 use real
 // hardware MADCTL via LovyanGFX setRotation().
 static uint8_t sanitizeRotation(uint8_t r) {
+#if PANEL_NV3041A_FRAME_SPRITE
+  // The sprite is native 480x272 (its rotation 0 is landscape), while app
+  // rotation 0 is the 272x480 portrait frame. Shift by one quarter turn so
+  // app 1 -> sprite 0 (landscape) and app 0 -> sprite 3 (portrait).
+  return (uint8_t)((r + 3) & 3);
+#else
   return r;
+#endif
 }
 
 // Use user-configured bg color instead of hardcoded CLR_BG
@@ -683,7 +696,7 @@ void applyDisplaySettings() {
   tft.setRotation(0);
   tft.fillScreen(TFT_BLACK);
 #endif
-#if PANEL_REQUIRES_AXS_FRAME_SPRITE
+#if PANEL_REQUIRES_AXS_FRAME_SPRITE || PANEL_NV3041A_FRAME_SPRITE
   // Sprite path: panel MADCTL stays at 0, but the 320x480 PSRAM sprite has
   // stale pixels at the "extra" edge when flipping between portrait and
   // landscape. Wipe the whole sprite at the current rotation before applying
