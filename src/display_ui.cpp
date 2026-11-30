@@ -376,7 +376,9 @@ static void applyPanelInversion() {
   // argument with cfg.invert, so pass the checkbox directly (checkbox off = the
   // DIY_INVERT baseline, on = flipped). Do NOT XOR DIY_INVERT again here.
   _tft_instance.invertDisplay(dispSettings.invertColors);
-#elif defined(DISPLAY_CYD)
+#elif defined(DISPLAY_CYD) || defined(BOARD_IS_JC4827W543)
+  // JC4827W543: cfg.invert=false is the hardware-verified baseline; the portal
+  // checkbox flips it for panel batches that need the opposite.
   _tft_instance.invertDisplay(dispSettings.invertColors);
 #elif defined(BOARD_IS_SC05X) || defined(BOARD_IS_ES3N28P)
   // These panels set cfg.invert=true in LovyanGFX, so "false" is the native
