@@ -214,7 +214,16 @@
 #define PANEL_CO5300_FRAME_SPRITE  0
 #endif
 
-#if PANEL_REQUIRES_AXS_FRAME_SPRITE || PANEL_CO5300_FRAME_SPRITE
+// NV3041A (JC4827W543): the controller only honours 0/180 degree MADCTL, so a
+// 90-degree hardware rotation corrupts the image. The panel stays at its native
+// 480x272 and every rotation is applied to the PSRAM sprite instead.
+#if defined(BOARD_IS_JC4827W543)
+#define PANEL_NV3041A_FRAME_SPRITE  1
+#else
+#define PANEL_NV3041A_FRAME_SPRITE  0
+#endif
+
+#if PANEL_REQUIRES_AXS_FRAME_SPRITE || PANEL_CO5300_FRAME_SPRITE || PANEL_NV3041A_FRAME_SPRITE
 #define PANEL_HAS_FRAME_SPRITE  1
 #else
 #define PANEL_HAS_FRAME_SPRITE  0
