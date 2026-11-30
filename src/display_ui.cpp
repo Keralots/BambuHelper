@@ -432,6 +432,21 @@ bool isDisplayForceRedraw() { return forceRedraw; }
 // ---------------------------------------------------------------------------
 void initDisplay() {
 
+#if defined(BOARD_IS_JC4827W543)
+  // GT911 reset on GPIO38 with INT held low while reset is released, so the
+  // controller latches I2C address 0x5D (the backend still probes both).
+  // Must run here: touchInit() comes ~2 s later, after the address is latched.
+  pinMode(GT911_INT, OUTPUT);
+  digitalWrite(GT911_INT, LOW);
+  pinMode(GT911_RST, OUTPUT);
+  digitalWrite(GT911_RST, LOW);
+  delay(10);
+  digitalWrite(GT911_RST, HIGH);
+  delay(200);
+  digitalWrite(GT911_INT, HIGH);
+  pinMode(GT911_INT, INPUT);
+#endif
+
 #if defined(BOARD_IS_WS28C)
   // LCD reset, LCD CS and the touch reset all hang off a TCA9554 @0x20 whose
   // output register is written as a whole byte - so everything goes through
