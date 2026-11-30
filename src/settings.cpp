@@ -188,7 +188,11 @@ void defaultDisplaySettings(DisplaySettings& ds) {
   ds.smallLabels = false;
   ds.timeDisplayMode = 0;      // ETA (wall-clock finish time)
   ds.fanMatchPrinter = true;
+#if defined(BOARD_IS_JC4827W543)
+  ds.invertColors = true;    // NV3041A on this board needs INVON (hardware-verified)
+#else
   ds.invertColors = false;
+#endif
   ds.cydPanelClassic = false;
   ds.cyd32eVariant = false;
   ds.backlightPin = 0;
