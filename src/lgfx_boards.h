@@ -669,6 +669,63 @@ public:
 };
 static LGFX_SC01PLUS _tft_instance;
 
+#elif defined(BOARD_IS_JC4827W543)
+// --- Guition JC4827W543 (C = GT911 capacitive) + NV3041A 480x272 QSPI --------
+// Native LovyanGFX Panel_NV3041A over quad SPI; bus settings follow LovyanGFX's
+// own lgfx_user/LGFX_JC4827W543_4.3inch_ESP32S3.hpp. The panel is natively
+// 480x272 landscape. The NV3041A only supports 0/180 degree MADCTL, so the
+// panel is never rotated in hardware: display_ui renders into a 480x272 PSRAM
+// sprite (PANEL_NV3041A_FRAME_SPRITE) and rotates there. App rotation 1/3 =
+// landscape (the board default, see defaultDisplaySettings()).
+// pin_rst = -1: LovyanGFX's profile lists GPIO4, but GPIO4 is the GT911 SCL
+// on this board; the panel resets fine from SWRESET in its init sequence.
+#include <lgfx/v1/panel/Panel_NV3041A.hpp>
+class LGFX_JC4827W543 : public lgfx::LGFX_Device {
+  lgfx::Panel_NV3041A _panel;
+  lgfx::Bus_SPI       _bus;
+public:
+  LGFX_JC4827W543() {
+    {
+      auto cfg = _bus.config();
+      cfg.spi_host    = SPI3_HOST;
+      cfg.spi_mode    = 1;
+      cfg.freq_write  = 32000000;   // NV3041A max
+      cfg.freq_read   = 16000000;
+      cfg.spi_3wire   = true;
+      cfg.use_lock    = true;
+      cfg.dma_channel = SPI_DMA_CH_AUTO;
+      cfg.pin_sclk    = 47;
+      cfg.pin_io0     = 21;
+      cfg.pin_io1     = 48;
+      cfg.pin_io2     = 40;
+      cfg.pin_io3     = 39;
+      _bus.config(cfg);
+      _panel.setBus(&_bus);
+    }
+    {
+      auto cfg = _panel.config();
+      cfg.pin_cs          = 45;
+      cfg.pin_rst         = -1;
+      cfg.pin_busy        = -1;
+      cfg.panel_width     = 480;
+      cfg.panel_height    = 272;
+      cfg.memory_width    = 480;
+      cfg.memory_height   = 272;
+      cfg.offset_x        = 0;
+      cfg.offset_y        = 0;
+      cfg.offset_rotation = 0;      // stays native; rotation is done in the PSRAM sprite
+      cfg.readable        = false;
+      cfg.invert          = false;  // unused by Panel_NV3041A::setInvert; INVON comes from applyPanelInversion()
+      cfg.rgb_order       = true;
+      cfg.dlen_16bit      = false;
+      cfg.bus_shared      = false;
+      _panel.config(cfg);
+    }
+    setPanel(&_panel);
+  }
+};
+static LGFX_JC4827W543 _tft_instance;
+
 #elif defined(BOARD_IS_JC3248W535)
 // --- Guition JC3248W535 + AXS15231B 320x480 ---------------------------------
 // Panel_AXS15231B_AGFX wraps moononournation/Arduino_GFX's Arduino_AXS15231B
