@@ -715,7 +715,7 @@ public:
       cfg.offset_y        = 0;
       cfg.offset_rotation = 0;      // stays native; rotation is done in the PSRAM sprite
       cfg.readable        = false;
-      cfg.invert          = false;  // true showed a fully inverted image on hardware
+      cfg.invert          = false;  // unused by Panel_NV3041A::setInvert; INVON comes from applyPanelInversion()
       cfg.rgb_order       = true;
       cfg.dlen_16bit      = false;
       cfg.bus_shared      = false;

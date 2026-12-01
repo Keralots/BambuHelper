@@ -422,9 +422,9 @@ static bool resolvePlaceholder(const char* name, String& out) {
     return true;
   }
   if (strcmp(name, "PANEL_CARD_DISP") == 0) {
-    // Hardware > Display panel holds only the 240x320 rows and the runtime
-    // backlight pin row below.
-#if defined(DISPLAY_240x320) || BACKLIGHT_PIN_RUNTIME || defined(BOARD_IS_JC4827W543)
+    // Hardware > Display panel holds the invert row, the CYD rows and the
+    // runtime backlight pin row below.
+#if PANEL_HAS_INVERT_TOGGLE || BACKLIGHT_PIN_RUNTIME
     out = "";
 #else
     out = "display:none";
@@ -432,7 +432,7 @@ static bool resolvePlaceholder(const char* name, String& out) {
     return true;
   }
   if (strcmp(name, "INVCOL_ROW") == 0) {
-#if defined(DISPLAY_240x320) || defined(BOARD_IS_JC4827W543)
+#if PANEL_HAS_INVERT_TOGGLE
     out  = "<label class=\"check-row\">";
     out += "<input type=\"checkbox\" id=\"invcol\" value=\"1\" ";
     out += dispSettings.invertColors ? "checked" : "";

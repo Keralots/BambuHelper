@@ -9,11 +9,9 @@
 // stretch the 240x320 layout. Gauges are larger, AMS strip is always visible,
 // and the ETA / bottom status areas are generously sized.
 //
-// Landscape (480x320) mirrors the CYD pattern: 360 px gauge area on the left,
-// 120 px AMS sidebar on the right. Sprite-backed rendering applies the
-// rotation at the sprite level (LovyanGFX setRotation on the 320x480 buffer);
-// pushRawPixels then dumps the buffer in native memory order and the panel
-// shows the correctly-rotated image.
+// The NV3041A only honours 0/180 degree MADCTL, so the panel stays at its
+// native 480x272 and every rotation is applied to the 480x272 PSRAM frame
+// sprite (PANEL_NV3041A_FRAME_SPRITE); flushFrame() pushes it unrotated.
 
 // --- Feature flags ---
 #define LAYOUT_HAS_AMS_STRIP  1
@@ -36,8 +34,7 @@
 #define LY_HDR_DOT_CY   13        // multi-printer indicator dot Y
 
 // --- Printing: 2x3 gauge grid (3 columns, 2 rows) ---
-// 320px wide split into 3 columns of ~107px — gauges are r=48, spacing tuned
-// so left/right edges sit ~5px from the screen edges.
+// 272px wide split into 3 columns of 88px - gauges are r=41.
 #define LY_GAUGE_R   41           // radius for all gauges (was 32 on 240x)
 #define LY_GAUGE_T   8           // progress arc thickness (grows inward)
 #define LY_TEMP_GAUGE_T 8        // temp/fan/humidity arc thickness - matches
@@ -82,11 +79,11 @@
 #define LY_SPLIT_B_ROW1    318
 #define LY_SPLIT_B_ROW2    410
 
-// --- Landscape split (panel rotated to 480x320) -----------------------------
+// --- Landscape split (panel rotated to 480x272) -----------------------------
 // Two full-height 240-wide bands side by side, each a 2x2 gauge grid
 // (gaugeSlots[0..3]). Column centres are band-relative (the renderer adds the
-// right band's x offset). R=44 fits the 120px column pitch with room for labels;
-// rows are spread to fill the 320px height between the header and foot line.
+// right band's x offset). R=37 fits the 120px column pitch with room for labels;
+// rows are spread to fill the 272 px height between the header and foot line.
 #define LAYOUT_HAS_SPLIT_LANDSCAPE 1
 #define LY_SPLIT_L_SLOTS    4
 #define LY_SPLIT_L_NCOLS    2
@@ -115,7 +112,7 @@
 #define LY_AMS_LABEL_OFFY 4
 #define LY_AMS_MARGIN     8
 #define LY_AMS_BAR_MAX_W  36
-#define LY_AMS_BAR_MAX_W_EXTRAS 36  // JC3248W535 has plenty of width — no need to shrink in extras mode
+#define LY_AMS_BAR_MAX_W_EXTRAS 36  // enough width - no need to shrink in extras mode
 
 // --- Battery indicator geometry ---
 // Used by JC3248W535 (BAT cell sensed on GPIO5 via the R26/R27 divider) when
@@ -205,11 +202,11 @@
 #define LY_CLK_DATE_Y    310
 
 // ===========================================================================
-// LANDSCAPE (480x320) - sprite-rotated. Logical canvas is 480 wide x 320 tall.
+// LANDSCAPE (480x272) - sprite-rotated. Logical canvas is 480 wide x 272 tall.
 // Layout pattern: left 360 px = gauge area + ETA + bottom bar; right 120 px =
 // status badge (top) + AMS vertical sidebar (below badge). The print-screen
-// file-name line is intentionally dropped in landscape to keep r=48 gauges
-// without compressing them; the 320 px height is too tight to fit it cleanly
+// file-name line is intentionally dropped in landscape to keep the gauges
+// full size; the 272 px height is too tight to fit it cleanly
 // next to the ETA + bottom bar.
 // ===========================================================================
 
@@ -217,9 +214,7 @@
 #define LY_LAND_GAUGE_W       360
 
 // --- Printing: 2x3 gauge grid (landscape) ---
-// Same r=48 / FONT_XLARGE as portrait. Six gauges fit in the 360x215 left
-// area with ~9 px gap between row 1 label band (ends y=135) and row 2 gauge
-// top (y=144). Label offset is +47 from slot centre for !smallLabels.
+// Same gauge radius / FONT_XLARGE as portrait; six gauges in the 360 px left area.
 #define LY_LAND_COL1          60
 #define LY_LAND_COL2          180
 #define LY_LAND_COL3          300
@@ -270,7 +265,7 @@
 
 // --- Finished screen (landscape) ---
 // Gauges side-by-side, centred cluster on the gauge-area mid-line (x=180 since
-// AMS sidebar is not drawn on the finished screen). With r=48 the pair sits at
+// AMS sidebar is not drawn on the finished screen). The pair sits at
 // x=130 and x=350 (full 480 px width used; finished screen does not reserve
 // the right column).
 #define LY_LAND_FIN_GL        130
@@ -313,14 +308,14 @@
 #define LY_LAND_AP_OPEN_Y       178
 #define LY_LAND_AP_IP_Y         208
 
-// --- Simple clock (centred in 320 px landscape height) ---
+// --- Simple clock (centred in 272 px landscape height) ---
 #define LY_LAND_CLK_CLEAR_Y     42
 #define LY_LAND_CLK_CLEAR_H     187
 #define LY_LAND_CLK_TIME_Y      119
 #define LY_LAND_CLK_AMPM_Y      166
 #define LY_LAND_CLK_DATE_Y      200
 
-// --- Pong/Breakout clock (portrait, scaled for 320x480) ---
+// --- Pong/Breakout clock (portrait, scaled for 272x480) ---
 #define LY_ARK_BRICK_ROWS   5
 #define LY_ARK_COLS         10
 #define LY_ARK_BRICK_W      25        // 10 cols * 25 + 9 gaps * 2 = 268 (fits 272)
@@ -338,9 +333,9 @@
 #define LY_ARK_DATE_CLR_X   43
 #define LY_ARK_DATE_CLR_W   187
 
-// --- Pong/Breakout clock (landscape 480x320) ---
+// --- Pong/Breakout clock (landscape 480x272) ---
 // 13 cols of 30 px bricks + 12 gaps of 2 px = 414 px; centred at startX=33.
-// Paddle near bottom of 320 px play field, time centred vertically.
+// Paddle near bottom of 272 px play field, time centred vertically.
 #define LY_LAND_ARK_BRICK_COLS    13
 #define LY_LAND_ARK_BRICK_START_Y 34
 #define LY_LAND_ARK_PADDLE_Y      246

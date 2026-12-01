@@ -229,6 +229,20 @@
 #define PANEL_HAS_FRAME_SPRITE  0
 #endif
 
+// Factory display rotation (app rotation 0-3). JC4827W543 is a landscape panel.
+#if defined(BOARD_IS_JC4827W543)
+#define DISPLAY_DEFAULT_ROTATION  1
+#else
+#define DISPLAY_DEFAULT_ROTATION  0
+#endif
+
+// Portal "Invert display colors" checkbox (Hardware > Display panel).
+#if defined(DISPLAY_240x320) || defined(BOARD_IS_JC4827W543)
+#define PANEL_HAS_INVERT_TOGGLE  1
+#else
+#define PANEL_HAS_INVERT_TOGGLE  0
+#endif
+
 // Panel class behind the AXS-contract frame sprite (display_ui.h FramePanel typedef).
 #if defined(BOARD_IS_ES3C35P)
 #define PANEL_FRAME_IS_ST77922  1

@@ -175,11 +175,7 @@ void sanitizeHostname(const char* in, char* out, size_t outSize) {
 //  Default display settings (matches original config.h colors)
 // ---------------------------------------------------------------------------
 void defaultDisplaySettings(DisplaySettings& ds) {
-#if defined(BOARD_IS_JC4827W543)
-  ds.rotation = 1;   // 480x272 panel: landscape is the natural orientation
-#else
-  ds.rotation = 0;
-#endif
+  ds.rotation = DISPLAY_DEFAULT_ROTATION;
   ds.bgColor = CLR_BG;
   ds.trackColor = CLR_TRACK;
   ds.progressBarColor = CLR_GREEN;
@@ -188,11 +184,7 @@ void defaultDisplaySettings(DisplaySettings& ds) {
   ds.smallLabels = false;
   ds.timeDisplayMode = 0;      // ETA (wall-clock finish time)
   ds.fanMatchPrinter = true;
-#if defined(BOARD_IS_JC4827W543)
-  ds.invertColors = true;    // NV3041A on this board needs INVON (hardware-verified)
-#else
   ds.invertColors = false;
-#endif
   ds.cydPanelClassic = false;
   ds.cyd32eVariant = false;
   ds.backlightPin = 0;

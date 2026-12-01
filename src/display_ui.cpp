@@ -376,9 +376,11 @@ static void applyPanelInversion() {
   // argument with cfg.invert, so pass the checkbox directly (checkbox off = the
   // DIY_INVERT baseline, on = flipped). Do NOT XOR DIY_INVERT again here.
   _tft_instance.invertDisplay(dispSettings.invertColors);
-#elif defined(DISPLAY_CYD) || defined(BOARD_IS_JC4827W543)
-  // JC4827W543: cfg.invert=false is the hardware-verified baseline; the portal
-  // checkbox flips it for panel batches that need the opposite.
+#elif defined(BOARD_IS_JC4827W543)
+  // NV3041A needs INVON for correct colours. Panel_NV3041A::setInvert() sends
+  // the argument as-is (no XOR with cfg.invert), so checkbox off = INVON.
+  _tft_instance.invertDisplay(!dispSettings.invertColors);
+#elif defined(DISPLAY_CYD)
   _tft_instance.invertDisplay(dispSettings.invertColors);
 #elif defined(BOARD_IS_SC05X) || defined(BOARD_IS_ES3N28P)
   // These panels set cfg.invert=true in LovyanGFX, so "false" is the native
@@ -447,7 +449,7 @@ bool isDisplayForceRedraw() { return forceRedraw; }
 // ---------------------------------------------------------------------------
 void initDisplay() {
 
-#if defined(BOARD_IS_JC4827W543)
+#if defined(USE_GT911) && defined(GT911_RST)
   // GT911 reset on GPIO38 with INT held low while reset is released, so the
   // controller latches I2C address 0x5D (the backend still probes both).
   // Must run here: touchInit() comes ~2 s later, after the address is latched.
