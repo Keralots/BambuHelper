@@ -189,6 +189,7 @@ void defaultDisplaySettings(DisplaySettings& ds) {
   ds.cyd32eVariant = false;
   ds.backlightPin = 0;
   ds.roundSkin = 0;
+  ds.roundBigNum = 0;
   ds.cardStyle = 0;
   ds.cardLeft = 0;
   ds.cardBottom = 0;
@@ -600,6 +601,8 @@ void loadSettings() {
   dispSettings.backlightPin = prefs.getUChar("dsp_blpin", def.backlightPin);
   dispSettings.roundSkin = prefs.getUChar("dsp_rskin", def.roundSkin);
   if (dispSettings.roundSkin > 2) dispSettings.roundSkin = 0;
+  dispSettings.roundBigNum = prefs.getUChar("dsp_rbig", def.roundBigNum);
+  if (dispSettings.roundBigNum > 1) dispSettings.roundBigNum = 0;
   dispSettings.cardStyle = prefs.getUChar("dsp_card", def.cardStyle);
   if (dispSettings.cardStyle > 1) dispSettings.cardStyle = 0;
   dispSettings.cardLeft = prefs.getUChar("dsp_cleft", def.cardLeft);
@@ -990,6 +993,7 @@ void saveSettings() {
   prefs.putBool("dsp_cyd32e", dispSettings.cyd32eVariant);
   prefs.putUChar("dsp_blpin", dispSettings.backlightPin);
   prefs.putUChar("dsp_rskin", dispSettings.roundSkin);
+  prefs.putUChar("dsp_rbig", dispSettings.roundBigNum);
   prefs.putUChar("dsp_card", dispSettings.cardStyle);
   prefs.putUChar("dsp_cleft", dispSettings.cardLeft);
   prefs.putUChar("dsp_cbot", dispSettings.cardBottom);

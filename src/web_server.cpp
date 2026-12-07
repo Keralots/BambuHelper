@@ -886,6 +886,7 @@ static void handleToggleSetting() {
   }
 #endif
   else if (key == "rskin")   dispSettings.roundSkin = (uint8_t)constrain(server.arg("val").toInt(), 0, 2);
+  else if (key == "rbig")    dispSettings.roundBigNum = (uint8_t)constrain(server.arg("val").toInt(), 0, 1);
 #if HAS_CARD_SKIN
   else if (key == "card")    dispSettings.cardStyle  = (uint8_t)constrain(server.arg("val").toInt(), 0, 1);
   else if (key == "cleft")   dispSettings.cardLeft   = (uint8_t)constrain(server.arg("val").toInt(), 0, 2);
@@ -951,7 +952,7 @@ static void handleToggleSetting() {
   if (key == "cydcls") scheduleRestart(800);  // panel swap needs a fresh init
   if (key == "cyd32e") scheduleRestart(800);  // re-init amp enable + RGB pins cleanly
   if (key == "blpin")  scheduleRestart(800);  // release the old pin, re-run pin sanitizers
-  if (key == "rskin") triggerDisplayTransition();  // repaint print dashboard with the new skin
+  if (key == "rskin" || key == "rbig") triggerDisplayTransition();  // repaint print dashboard
   if (key == "card" || key == "cleft" || key == "cbot" || key == "cready") triggerDisplayTransition();
   if (key == "use24h") { resetClock(); resetPongClock(); triggerDisplayTransition(); }
   if (key == "clkinfo") { resetClock(); triggerDisplayTransition(); }
@@ -1830,6 +1831,7 @@ static void handleSettingsExport() {
   rgb565ToHtml(dispSettings.doorClosedColor, buf); disp["doorClosedColor"] = String(buf);
   rgb565ToHtml(dispSettings.doorOpenColor, buf);   disp["doorOpenColor"] = String(buf);
   disp["roundSkin"] = dispSettings.roundSkin;
+  disp["roundBigNum"] = dispSettings.roundBigNum;
   disp["cardStyle"] = dispSettings.cardStyle;
   disp["cardLeft"] = dispSettings.cardLeft;
   disp["cardBottom"] = dispSettings.cardBottom;
@@ -2221,6 +2223,7 @@ static void handleSettingsImportFinish() {
     if (disp["doorClosedColor"].is<const char*>()) dispSettings.doorClosedColor = htmlToRgb565(disp["doorClosedColor"]);
     if (disp["doorOpenColor"].is<const char*>())   dispSettings.doorOpenColor = htmlToRgb565(disp["doorOpenColor"]);
     if (disp["roundSkin"].is<int>()) { int rs = disp["roundSkin"].as<int>(); dispSettings.roundSkin = (rs >= 0 && rs <= 2) ? (uint8_t)rs : 0; }
+    if (disp["roundBigNum"].is<int>()) { int v = disp["roundBigNum"].as<int>(); dispSettings.roundBigNum = (v == 1) ? 1 : 0; }
     if (disp["cardStyle"].is<int>())  { int v = disp["cardStyle"].as<int>();  dispSettings.cardStyle  = (v == 1) ? 1 : 0; }
     if (disp["cardLeft"].is<int>())   { int v = disp["cardLeft"].as<int>();   dispSettings.cardLeft   = (v >= 0 && v <= 2) ? (uint8_t)v : 0; }
     if (disp["cardBottom"].is<int>()) { int v = disp["cardBottom"].as<int>(); dispSettings.cardBottom = (v == 1) ? 1 : 0; }

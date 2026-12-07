@@ -548,6 +548,13 @@ static bool resolvePlaceholder(const char* name, String& out) {
     out += "<option value=\"2\""; out += sel(2); out += ">Rings (concentric progress/nozzle/bed)</option>";
     out += "</select>";
     out += "</div>";
+    auto bsel = [&](uint8_t v) { return dispSettings.roundBigNum == v ? " selected" : ""; };
+    out += "<div class=\"field\"><label for=\"rbig\">Big number</label>";
+    out += "<select id=\"rbig\" onchange=\"toggleSetting('rbig',this.value)\">";
+    out += "<option value=\"0\""; out += bsel(0); out += ">Progress %</option>";
+    out += "<option value=\"1\""; out += bsel(1); out += ">Time left</option>";
+    out += "</select>";
+    out += "</div>";
 #else
     out = "";
 #endif

@@ -98,6 +98,8 @@ struct DisplaySettings {
                             // 0 = Rim (rim progress ring + mini gauges),
                             // 1 = Speedo (one large 240-degree arc),
                             // 2 = Rings (concentric progress/nozzle/bed).
+  uint8_t  roundBigNum;     // round displays only: big 7-seg figure on the print
+                            // dashboard. 0 = progress %, 1 = time left.
   uint8_t  cardStyle;       // HAS_CARD_SKIN, landscape only: 0 = gauges, 1 = Card
   uint8_t  cardLeft;        // Card left column: 0 = AMS slots, 1 = none, 2 = plate preview (cloud)
   uint8_t  cardBottom;      // Card bottom band: 0 = temperatures, 1 = print filaments

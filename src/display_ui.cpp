@@ -3875,39 +3875,63 @@ static void drawRimRightStatus(BambuState& s, int16_t cx, bool forceRedraw) {
   tft.fillCircle(dx, dy, LY_SC(4), clr);
 }
 
-// Composite progress figure shared by all three skins: 7-seg digits (built-in
-// 48px font, zero flash cost, scaled) + an Inter "%" suffix bottom-aligned
-// with the digits, centered as a block on (cx, y). halfH = scaled digit
-// height / 2. Clears its own band, sized to the widest value ("100%"): the
-// block is re-centered per value, so a fixed narrower clear left slivers of
-// the old "%" behind when a new print dropped the value from 100 to 0.
-static void drawRound7segPct(uint8_t pct, int16_t cx, int16_t y,
-                             float scale, int16_t halfH) {
-  char buf[8];
-  snprintf(buf, sizeof(buf), "%d", pct);
+// Big 7-seg figure shared by all three skins: digits (built-in 48px font,
+// zero flash cost, scaled) + an optional Inter suffix ("%" / "h") bottom-
+// aligned with them, centered as a block on (cx, y). halfH = scaled digit
+// height / 2. Clears its own band, sized to the widest form ("100%" or
+// "8:88"): the block is re-centered per value, so a fixed narrower clear
+// left slivers of the old suffix behind when the value shrank.
+static void drawRound7segValue(const char* digits, const char* suffix,
+                               int16_t cx, int16_t y, float scale, int16_t halfH) {
   setFont(tft, FONT_7SEG);
   tft.setTextSize(scale);
-  int16_t numW  = (int16_t)tft.textWidth(buf);
-  int16_t maxW  = (int16_t)tft.textWidth("100");
+  int16_t numW  = (int16_t)tft.textWidth(digits);
+  int16_t w100  = (int16_t)tft.textWidth("100");
+  int16_t wTime = (int16_t)tft.textWidth("8:88");
   tft.setTextSize(1);
   setFont(tft, LY_F_LARGE);
-  int16_t pctW = (int16_t)tft.textWidth("%");
-  int16_t pctH = (int16_t)tft.fontHeight();
-  int16_t bandW = maxW + LY_SC(4) + pctW + LY_SC(2);
+  int16_t sufW  = suffix[0] ? (int16_t)tft.textWidth(suffix) : 0;
+  int16_t pctW  = (int16_t)tft.textWidth("%");
+  int16_t pctH  = (int16_t)tft.fontHeight();
+  int16_t bandW = w100 + LY_SC(4) + pctW + LY_SC(2);
+  if (wTime + LY_SC(2) > bandW) bandW = wTime + LY_SC(2);
   int16_t top   = y - halfH;
-  if (y + halfH - pctH < top) top = y + halfH - pctH;  // "%" cell taller than digits
+  if (y + halfH - pctH < top) top = y + halfH - pctH;  // suffix cell taller than digits
   tft.fillRect(cx - bandW / 2, top, bandW, y + halfH - top, CLR_BG);
-  int16_t x0 = cx - (numW + LY_SC(4) + pctW) / 2;
+  int16_t gap = sufW ? LY_SC(4) : 0;
+  int16_t x0 = cx - (numW + gap + sufW) / 2;
   tft.setTextColor(CLR_TEXT, CLR_BG);
   setFont(tft, FONT_7SEG);
   tft.setTextSize(scale);
   tft.setTextDatum(TL_DATUM);
-  tft.drawString(buf, x0, y - halfH);
+  tft.drawString(digits, x0, y - halfH);
   tft.setTextSize(1);
-  setFont(tft, LY_F_LARGE);
-  tft.setTextDatum(BL_DATUM);
-  tft.drawString("%", x0 + numW + LY_SC(4), y + halfH);
+  if (sufW) {
+    setFont(tft, LY_F_LARGE);
+    tft.setTextDatum(BL_DATUM);
+    tft.drawString(suffix, x0 + numW + gap, y + halfH);
+  }
   tft.setTextDatum(MC_DATUM);
+}
+
+// Big number per the "Big number" setting: progress % or time left
+// ("2:05", "12h" from 10 h up). Falls back to % while the time is unknown.
+static void drawRoundBigNum(const BambuState& s, int16_t cx, int16_t y,
+                            float scale, int16_t halfH) {
+  char buf[8];
+  const uint16_t m = s.remainingMinutes;
+  if (dispSettings.roundBigNum == 1 && m > 0) {
+    if (m < 600) {
+      snprintf(buf, sizeof(buf), "%u:%02u", (unsigned)(m / 60), (unsigned)(m % 60));
+      drawRound7segValue(buf, "", cx, y, scale, halfH);
+    } else {
+      snprintf(buf, sizeof(buf), "%u", (unsigned)min(m / 60, 999));
+      drawRound7segValue(buf, "h", cx, y, scale, halfH);
+    }
+    return;
+  }
+  snprintf(buf, sizeof(buf), "%u", (unsigned)s.progress);
+  drawRound7segValue(buf, "%", cx, y, scale, halfH);
 }
 
 // ---------------------------------------------------------------------------
@@ -3990,11 +4014,11 @@ static void drawPrintingSpeedo() {
     if (getActiveConnCount() > 1) drawPrinterDots(cx, LY_RND_SPD_DOTS_Y);
   }
 
-  // === Big progress % + layer line ===
-  if (progChanged) {
+  // === Big number (progress % or time left) + layer line ===
+  if (progChanged || (dispSettings.roundBigNum && etaChanged)) {
     markFrameDirty();
-    drawRound7segPct(s.progress, cx, LY_RND_SPD_PCT_Y,
-                     LY_RND_7SEG_BG_SCALE, LY_RND_7SEG_BG_HALFH);
+    drawRoundBigNum(s, cx, LY_RND_SPD_PCT_Y,
+                    LY_RND_7SEG_BG_SCALE, LY_RND_7SEG_BG_HALFH);
   }
   drawRoundLayerOrPower(s, cx, LY_RND_SPD_LAYER_Y, forceRedraw, layerChanged);
 
@@ -4104,13 +4128,13 @@ static void drawPrintingRings() {
     }
   }
 
-  // === Big progress % ===
+  // === Big number (progress % or time left) ===
   // Small 7-seg composite like the Rim skin; the band corners (48, 45 off
   // center -> dist 66 at 1x) stay inside the center disc.
-  if (progChanged) {
+  if (progChanged || (dispSettings.roundBigNum && etaChanged)) {
     markFrameDirty();
-    drawRound7segPct(s.progress, cx, LY_RND_RGS_PCT_Y,
-                     LY_RND_7SEG_SM_SCALE, LY_RND_7SEG_SM_HALFH);
+    drawRoundBigNum(s, cx, LY_RND_RGS_PCT_Y,
+                    LY_RND_7SEG_SM_SCALE, LY_RND_7SEG_SM_HALFH);
   }
 
   // === ETA / alert line + multi-printer dots ===
@@ -4195,13 +4219,13 @@ static void drawPrintingRound() {
     if (getActiveConnCount() > 1) drawPrinterDots(cx, LY_RND_DOTS_Y);
   }
 
-  // === Big progress % ===
+  // === Big number (progress % or time left) ===
   // Small 7-seg composite. Full-size digits don't fit here: the wider clear
   // band they need would reach into the status text annulus.
-  if (progChanged) {
+  if (progChanged || (dispSettings.roundBigNum && etaChanged)) {
     markFrameDirty();
-    drawRound7segPct(s.progress, cx, LY_RND_PRINT_PCT_Y,
-                     LY_RND_7SEG_SM_SCALE, LY_RND_7SEG_SM_HALFH);
+    drawRoundBigNum(s, cx, LY_RND_PRINT_PCT_Y,
+                    LY_RND_7SEG_SM_SCALE, LY_RND_7SEG_SM_HALFH);
   }
 
   // === Layer line (or power, when a plug is active) ===
