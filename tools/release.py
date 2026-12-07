@@ -53,6 +53,7 @@ WEB_FLASHER_BOARDS = [
     "es3n28p",
     "sc05_x",
     "ws_lcd_350",
+    "freenove_fnk0104s",
     "ws_lcd_28c",
     "ws_amoled_175",
     "wt32_sc01_plus",

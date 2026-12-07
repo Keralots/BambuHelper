@@ -15,6 +15,7 @@ Usage:
     python merge_bins.py --board ws_lcd_154 # build Waveshare 1.54 firmware
     python merge_bins.py --board ws_lcd_280 # build Waveshare 2.8 firmware (community)
     python merge_bins.py --board ws_lcd_350 # build Waveshare 3.5 firmware (community)
+    python merge_bins.py --board freenove_fnk0104s # build Freenove FNK0104S 4.0 firmware (community)
     python merge_bins.py --board ws_amoled_175 # build Waveshare AMOLED 1.75 firmware (experimental)
     python merge_bins.py --board jc3248w535 # build Guition JC3248W535 firmware
     python merge_bins.py --board sc05_x    # build Panlee SC05_X / ZX2D80CE02S firmware
@@ -135,6 +136,14 @@ BOARDS = {
         'build_env': 'ws_lcd_350',
         'board_id': 'ws_lcd_350',
     },
+    'freenove_fnk0104s': {               # community (#212)
+        'build_dir': '.pio/build/freenove_fnk0104s',
+        'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
+        'partitions_offset': 0x8000,
+        'firmware_offset': 0x10000,
+        'build_env': 'freenove_fnk0104s',
+        'board_id': 'freenove_fnk0104s',
+    },
     'ws_lcd_28c': {                      # community / untested (issue #171)
         'build_dir': '.pio/build/ws_lcd_28c',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
@@ -226,6 +235,8 @@ BOARD_ALIASES = {
     'ws_lcd_280': 'ws_lcd_280',
     'ws350': 'ws_lcd_350',
     'ws_lcd_350': 'ws_lcd_350',
+    'fnk0104s': 'freenove_fnk0104s',
+    'freenove_fnk0104s': 'freenove_fnk0104s',
     'ws28c': 'ws_lcd_28c',
     'ws_lcd_28c': 'ws_lcd_28c',
     'amoled175': 'ws_amoled_175',

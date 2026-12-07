@@ -206,6 +206,23 @@ const BOARDS = {
       { t: 'product page', u: 'https://www.waveshare.com/product/esp32-s3-touch-lcd-3.5.htm' },
     ],
   },
+  freenove_fnk0104s: {
+    chipFamily: 'ESP32-S3',
+    label: 'Freenove FNK0104S 4.0" (320x480) - community (not owned by maintainer)',
+    name: 'Freenove FNK0104S 4.0"',
+    badge: 'community',
+    display: '4.0" ST7796 IPS, 320x480, SPI',
+    touch: 'FT6336 capacitive',
+    printers: 'up to 2 (opt-in 4)',
+    desc: 'Freenove\'s 4.0" all-in-one with ESP32-S3 N16R8 (16MB flash, ' +
+          '8MB PSRAM). Uses the same 320x480 layout as the Guition board. ' +
+          'The on-board ES8311 audio, microSD slot and battery input are ' +
+          'not used.',
+    links: [
+      { t: 'hardware notes (#210)', u: 'https://github.com/Keralots/BambuHelper/issues/210' },
+    ],
+    credit: { name: '@catpamallorca-prog', u: 'https://github.com/catpamallorca-prog' },
+  },
   ws_lcd_28c: {
     chipFamily: 'ESP32-S3',
     label: 'Waveshare ESP32-S3-Touch-LCD-2.8C (480x480 round) - community (not owned by maintainer)',
