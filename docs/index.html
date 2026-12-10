@@ -62,6 +62,7 @@
         <a class="nav-item" href="#flash-head" data-target="flash-head">Flash your board</a>
         <a class="nav-item" href="#after-head" data-target="after-head">After flashing</a>
         <a class="nav-item" href="#monitor-head" data-target="monitor-head">Serial logs</a>
+        <a class="nav-item" href="#diag-head" data-target="diag-head">Printer diagnostic</a>
         <a class="nav-item" href="cloud-token.html">Cloud setup</a>
       </nav>
       <h4>Project</h4>
@@ -271,6 +272,26 @@
 
         <p class="hint">Only one program can hold the serial port at a time - close PlatformIO Monitor or Arduino IDE first, and don't click Install during a monitor session.</p>
         <p class="hint">Need more detail in the log? Open your device's config page in a browser, go to <strong>Diagnostics</strong>, and turn on <strong>Enable verbose serial logging</strong>. That streams MQTT and printer events over USB. Disable it again when you're done - it impacts performance.</p>
+      </section>
+
+      <!-- ────────── Printer diagnostic ────────── -->
+      <section class="card" aria-labelledby="diag-head">
+        <div class="card-head">
+          <div>
+            <h3 id="diag-head">Printer diagnostic</h3>
+            <p>Something on the screen looks wrong for your printer model? Capture what the printer itself reports and send it with your bug report.</p>
+          </div>
+        </div>
+
+        <ol class="step-list">
+          <li>Download <a href="https://github.com/Keralots/BambuHelper/raw/main/tools/BambuHelper-CompanionTool.exe">BambuHelper-CompanionTool.exe</a> (Windows). On Mac or Linux, run <code>python tools/companion/bambu_companion.py</code> from a clone of the repo.</li>
+          <li>Run it. Windows may warn about an unsigned tool - choose <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+          <li>Open <strong>Set up a device</strong> and pick your printer - <strong>LAN</strong> (IP, Access Code and Serial from the printer screen) or <strong>Cloud</strong> sign-in. Nothing is sent to BambuHelper; picking the printer is enough.</li>
+          <li>Go to <strong>Diagnostic</strong> and click <strong>Run diagnostic</strong>. The button stays greyed out until a printer is picked.</li>
+          <li>After about 30 seconds click <strong>Save pushall dump</strong> and attach the file to your report.</li>
+        </ol>
+
+        <p class="hint">Run it while the problem is visible on the screen (printing, AMS drying, an error) - the dump is a snapshot of that moment. More detail in the <a href="https://github.com/Keralots/BambuHelper/blob/main/tools/DIAGNOSTICS-HOWTO.md" target="_blank" rel="noopener">diagnostics guide</a>.</p>
       </section>
 
       <footer class="footer">

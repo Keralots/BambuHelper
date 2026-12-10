@@ -14,17 +14,20 @@ it for analysis.
 
 **2.** Double-click the exe. An app window opens - no terminal, no commands.
 
-**3.** Go to the **Diagnostic** page in the left sidebar.
-
-**4.** First pick your printer on the **Set up a device** page:
+**3.** On the **Set up a device** page, pick your printer first:
 
   - **Cloud** - sign in with your Bambu Lab email and password (plus a 2FA code
     if your account uses one), then choose your printer from the list
   - **LAN** - enter the printer's IP, Access Code, and Serial Number
     (all visible on the printer LCD under Settings)
 
-**5.** Back on **Diagnostic**, click **Run diagnostic** and wait about 30
-   seconds. The output appears live as it runs.
+  Nothing needs to be sent to BambuHelper - picking the printer is enough.
+
+**4.** Go to the **Diagnostic** page in the left sidebar. The **Run diagnostic**
+   button stays greyed out until step 3 is done.
+
+**5.** Click **Run diagnostic** and wait about 30 seconds. The output appears
+   live as it runs.
 
 **6.** Click **Save pushall dump**, pick a folder you can find, and email the
    file to **keralots@gmail.com** with a short note about what looks wrong.
