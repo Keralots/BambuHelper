@@ -25,9 +25,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  PIO_VERSION: '6.1.19'
-
 jobs:
   checks:
     name: Checks
@@ -52,26 +49,35 @@ jobs:
       - name: Error tables match the portal mirror
         run: python -c "import sys; sys.path.insert(0, 'tools'); import release; release.check_error_tables()"
 
-      - name: List environments
+      - name: List environments and their toolchain
         id: envs
         run: |
           python - <<'EOF' >> "$GITHUB_OUTPUT"
-          import glob, json, re
+          import glob, json, re, sys
           envs = []
           for f in ["platformio.ini"] + sorted(glob.glob("boards/*.ini")):
-              envs += re.findall(r"^\[env:([^\]]+)\]", open(f, encoding="utf-8").read(), re.M)
+              text = open(f, encoding="utf-8").read()
+              for name, body in re.findall(r"^\[env:([^\]]+)\]\n(.*?)(?=^\[|\Z)", text, re.M | re.S):
+                  cores = re.findall(r"^platform\s*=\s*\$\{(core[23])\.platform\}", body, re.M)
+                  if len(cores) != 1:
+                      sys.exit(f"::error::{f}: env {name} must name exactly one toolchain "
+                               "(platform = ${core2.platform} or ${core3.platform})")
+                  envs.append({"env": name, "core": cores[0]})
           print("envs=" + json.dumps(envs))
           EOF
 
   build:
-    name: ${{ matrix.env }}
+    name: ${{ matrix.env }} (${{ matrix.core }})
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        env: ${{ fromJson(needs.checks.outputs.envs) }}
+        include: ${{ fromJson(needs.checks.outputs.envs) }}
+    env:
+      # PlatformIO Core per toolchain: pioarduino (core3) needs >= 6.2.
+      PIO_VERSION: ${{ matrix.core == 'core3' && '6.2.0' || '6.1.19' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -86,9 +92,9 @@ jobs:
             ~/.platformio/packages
             ~/.platformio/platforms
             ~/.platformio/.cache
-          key: pio-${{ runner.os }}-${{ env.PIO_VERSION }}-${{ hashFiles('platformio.ini', 'boards/*.ini') }}
+          key: pio-${{ runner.os }}-${{ matrix.core }}-${{ env.PIO_VERSION }}-${{ hashFiles('platformio.ini', 'boards/*.ini') }}
           restore-keys: |
-            pio-${{ runner.os }}-${{ env.PIO_VERSION }}-
+            pio-${{ runner.os }}-${{ matrix.core }}-${{ env.PIO_VERSION }}-
 
       - name: Install PlatformIO
         run: pip install "platformio==${PIO_VERSION}"
