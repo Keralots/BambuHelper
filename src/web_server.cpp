@@ -32,8 +32,9 @@
 #include "esp_system.h"
 #ifdef ENABLE_OTA_AUTO
 #include <HTTPUpdate.h>
+#include <WiFi.h>
 #include <WiFiClientSecure.h>
-extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
+#include "core_compat.h"
 #endif
 
 // Global WebServer instance. Defined here, referenced from src/web_template.cpp
@@ -2529,7 +2530,7 @@ static void otaAutoTaskFn(void* param) {
   disableCore0WDT();
 
   WiFiClientSecure client;
-  client.setCACertBundle(rootca_crt_bundle_start);
+  compatSetCaBundle(client);
 
   httpUpdate.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   httpUpdate.onProgress([](int cur, int total) {
@@ -2744,7 +2745,7 @@ static const esp_partition_t* rollbackCandidate(String& fwVersion, const char** 
   if (esp_ota_get_partition_description(other, &desc) != ESP_OK) {
     *reason = "the other app slot is empty"; return nullptr;
   }
-  const esp_app_desc_t* run = esp_ota_get_app_description();
+  const esp_app_desc_t* run = compatAppDesc();
   if (strncmp(desc.project_name, run->project_name, sizeof(desc.project_name)) != 0) {
     *reason = "the other app slot holds something else"; return nullptr;
   }
