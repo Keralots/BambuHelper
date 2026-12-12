@@ -30,11 +30,11 @@
 #include <Update.h>
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include <WiFi.h>
+#include "core_compat.h"
 #ifdef ENABLE_OTA_AUTO
 #include <HTTPUpdate.h>
-#include <WiFi.h>
 #include <WiFiClientSecure.h>
-#include "core_compat.h"
 #endif
 
 // Global WebServer instance. Defined here, referenced from src/web_template.cpp
