@@ -315,6 +315,7 @@ class MqttRxClient : public Client {
 // ---------------------------------------------------------------------------
 const char* mqttRcToString(int rc) {
   switch (rc) {
+    case -10: return "Out of memory";
     case -4: return "Timeout";
     case -3: return "Lost connection";
     case -2: return "Connect failed";
@@ -1935,7 +1936,7 @@ static void reconnectConn(MqttConn& c) {
   if (!ensureClients(c)) {
     MQTT_LOG("[%d] ensureClients() FAILED", c.slotIndex);
     c.diag.attempts++;
-    c.diag.lastRc = -2;
+    c.diag.lastRc = -10;   // not a network failure: no heap for TLS / buffers
     c.consecutiveFails++;
     c.lastReconnectAttempt = millis();  // respect backoff on OOM
     return;

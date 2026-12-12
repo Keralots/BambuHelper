@@ -19,6 +19,8 @@ bool cloudFetchUserId(const char* token, char* userId, size_t len, CloudRegion r
 // Fetch the raw device-bind JSON for the account behind `token`. The caller
 // picks the fields it needs; the payload lists every printer bound to it.
 bool cloudFetchDeviceList(const char* token, CloudRegion region, String& response);
+int cloudLastHttpCode();   // HTTP status of the last cloud request, < 0 = no answer
+int cloudLastTlsError();   // mbedTLS error of the last failed request, 0 = none
 
 // Plate thumbnail of a cloud task: GET /v1/iot-service/api/user/task/<id> and
 // copy context.plates[index == plateIdx].thumbnail.url (a presigned S3 URL,

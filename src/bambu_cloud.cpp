@@ -87,11 +87,16 @@ static int httpsRequestWith(WiFiClientSecure& tls, const char* method,
 // connection fails (CA mismatch, chain rotation), retries without
 // verification so deployed devices don't lose cloud connectivity.
 // Returns HTTP status code, or -1 on error. Response body in `response`.
+static int s_lastHttp = 0, s_lastTls = 0;   // last request, for the portal's error text
+int cloudLastHttpCode() { return s_lastHttp; }
+int cloudLastTlsError() { return s_lastTls; }
+
 static int httpsRequest(const char* method, const char* url,
                         const char* body, const char* authToken,
                         String& response, const char* cookie = nullptr) {
+  s_lastTls = 0;
   WiFiClientSecure* tls = new (std::nothrow) WiFiClientSecure();
-  if (!tls) return -1;
+  if (!tls) { s_lastHttp = -1; return -1; }
   tls->setTimeout(10);
   tls->setHandshakeTimeout(10);   // a handshake that never returns takes the
                                   // single-threaded web server down with it
@@ -106,6 +111,8 @@ static int httpsRequest(const char* method, const char* url,
     tls->setInsecure();
     httpCode = httpsRequestWith(*tls, method, url, body, authToken, response, cookie);
   }
+  if (httpCode < 0) { char e[2]; s_lastTls = tls->lastError(e, sizeof(e)); }
+  s_lastHttp = httpCode;
 
   delete tls;
   return httpCode;

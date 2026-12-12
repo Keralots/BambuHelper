@@ -740,6 +740,8 @@ static void handleDebug() {
   }
 
   doc["heap"] = ESP.getFreeHeap();
+  doc["heap_max_block"] = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  doc["heap_min"] = ESP.getMinFreeHeap();
   doc["uptime"] = millis() / 1000;
   doc["reset_reason"] = resetReasonText(esp_reset_reason());
   doc["rssi"] = WiFi.RSSI();
@@ -1045,8 +1047,21 @@ static void handleCloudPrinters() {
 
   String response;
   if (!cloudFetchDeviceList(token, region, response)) {
-    server.send(200, "application/json",
-                "{\"printers\":[],\"message\":\"Bambu refused the request - the token may have expired.\"}");
+    const int code = cloudLastHttpCode();
+    char msg[160];
+    if (code == 401 || code == 403)
+      snprintf(msg, sizeof(msg), "Bambu refused the request (HTTP %d) - the token may have expired.", code);
+    else if (code > 0)
+      snprintf(msg, sizeof(msg), "Bambu answered HTTP %d. Try again in a minute.", code);
+    else
+      snprintf(msg, sizeof(msg), "Could not reach Bambu (TLS error -0x%04X, free block %u B). Try again in a minute.",
+               (unsigned)-cloudLastTlsError(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    JsonDocument out;
+    out["printers"].to<JsonArray>();
+    out["message"] = msg;
+    String body;
+    serializeJson(out, body);
+    server.send(200, "application/json", body);
     return;
   }
 
