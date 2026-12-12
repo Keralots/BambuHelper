@@ -15,7 +15,7 @@
 #include <esp_task_wdt.h>
 
 // Built-in CA certificate bundle for cloud TLS verification
-extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
+#include "core_compat.h"
 
 class MqttRxClient;
 
@@ -387,7 +387,7 @@ static bool ensureClients(MqttConn& c) {
   }
   if (isCloudMode(printers[c.slotIndex].config.mode)) {
     // Cloud: use built-in CA certificate bundle for proper TLS verification
-    c.tls->setCACertBundle(rootca_crt_bundle_start);
+    compatSetCaBundle(*c.tls);
     c.tls->setTimeout(15);
   } else {
     // LAN: printers use self-signed certs, skip verification
@@ -1818,7 +1818,7 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
 //  MQTT callback — routes to correct printer slot by serial in topic
 // ---------------------------------------------------------------------------
 static void mqttCallback(char* topic, byte* payload, unsigned int length) {
-  esp_task_wdt_reset();
+  compatWdtReset();
 
   // Extract serial from topic: "device/{serial}/report"
   const char* start = topic + 7;  // skip "device/"
@@ -1984,7 +1984,7 @@ static void reconnectConn(MqttConn& c) {
   }
 
   unsigned long t0 = millis();
-  esp_task_wdt_reset();
+  compatWdtReset();
 
   bool connected = false;
   if (isCloudMode(cfg.mode)) {
@@ -2117,7 +2117,7 @@ static void handleConn(MqttConn& c) {
     // the broker naturally sends a full status (can take minutes).
     if (!c.initialPushallSent && c.connectTime > 0 &&
         millis() - c.connectTime > BAMBU_PUSHALL_INITIAL_DELAY) {
-      esp_task_wdt_reset();
+      compatWdtReset();
       if (requestPushall(c, PUSHALL_INITIAL)) {
         c.initialPushallSent = true;
 #if HAS_HMS_UI
@@ -2133,13 +2133,13 @@ static void handleConn(MqttConn& c) {
       if (c.initialPushallSent && !c.gotDataSinceConnect &&
           millis() - c.lastPushallRequest > 10000) {
         MQTT_LOG("[%d] No data after pushall, retrying...", c.slotIndex);
-        esp_task_wdt_reset();
+        compatWdtReset();
         requestPushall(c, PUSHALL_RETRY_NO_DATA);
       }
 
       if (c.initialPushallSent && c.gotDataSinceConnect &&
           millis() - c.lastPushallRequest > BAMBU_PUSHALL_INTERVAL) {
-        esp_task_wdt_reset();
+        compatWdtReset();
         requestPushall(c, PUSHALL_PERIODIC);
       }
     } else {
@@ -2152,7 +2152,7 @@ static void handleConn(MqttConn& c) {
       // lastPushallRequest, so it naturally coalesces with recovery pushalls.
       if (c.initialPushallSent && c.gotDataSinceConnect && !s.printing &&
           millis() - c.lastPushallRequest > BAMBU_CLOUD_IDLE_PUSHALL_INTERVAL) {
-        esp_task_wdt_reset();
+        compatWdtReset();
         requestPushall(c, PUSHALL_PERIODIC_IDLE);
       }
     }
@@ -2200,7 +2200,7 @@ static void handleConn(MqttConn& c) {
       // Keep showing printing screen with stale values.
       if (isConnected && c.stalePushallSentMs == 0 && !cloudPushallThrottled && !recoveryCooldown) {
         MQTT_LOG("[%d] core print data stale - sending recovery pushall", c.slotIndex);
-        esp_task_wdt_reset();
+        compatWdtReset();
         if (requestPushall(c, PUSHALL_RECOVERY_PRINT))
           c.stalePushallSentMs = millis();
       }
@@ -2209,7 +2209,7 @@ static void handleConn(MqttConn& c) {
       // Connection truly dead - no messages at all for connStaleMs.
       if (isConnected && c.stalePushallSentMs == 0) {
         MQTT_LOG("[%d] connection dead during print - sending recovery pushall", c.slotIndex);
-        esp_task_wdt_reset();
+        compatWdtReset();
         if (requestPushall(c, PUSHALL_RECOVERY_CONN_DEAD))
           c.stalePushallSentMs = millis();
       } else if (c.stalePushallSentMs == 0 ||
@@ -2237,7 +2237,7 @@ static void handleConn(MqttConn& c) {
     if (s.lastPrintDataMs > 0 && millis() - s.lastPrintDataMs > finishHoldMs) {
       if (connAlive && isConnected && c.stalePushallSentMs == 0 && !cloudPushallThrottled && !recoveryCooldown) {
         MQTT_LOG("[%d] stale finish - sending recovery pushall", c.slotIndex);
-        esp_task_wdt_reset();
+        compatWdtReset();
         if (requestPushall(c, PUSHALL_RECOVERY_FINISH))
           c.stalePushallSentMs = millis();
       } else if (!connAlive &&
@@ -2270,7 +2270,7 @@ static void handleConn(MqttConn& c) {
           !cloudPushallThrottled && !recoveryCooldown) {
         MQTT_LOG("[%d] hot FINISH (nT=%.0f bT=%.0f) - recovery pushall",
                  c.slotIndex, s.nozzleTarget, s.bedTarget);
-        esp_task_wdt_reset();
+        compatWdtReset();
         if (requestPushall(c, PUSHALL_RECOVERY_FINISH_HOT))
           c.hotFinishHintConsumed = true;
       }
@@ -2288,14 +2288,14 @@ static void handleConn(MqttConn& c) {
       MQTT_LOG("[%d] stale idle on cloud - clearing cached state", c.slotIndex);
       clearLiveMetrics(s);
       setPrinterGcodeStateCanonical(s, GCODE_UNKNOWN);
-      esp_task_wdt_reset();
+      compatWdtReset();
       if (requestPushall(c, PUSHALL_RECOVERY_IDLE))
         c.stalePushallSentMs = millis();
     } else if (hotIdle) {
       if (c.stalePushallSentMs == 0 && !cloudPushallThrottled && !recoveryCooldown) {
         MQTT_LOG("[%d] hot IDLE (nT=%.0f bT=%.0f) - sending recovery pushall",
                  c.slotIndex, s.nozzleTarget, s.bedTarget);
-        esp_task_wdt_reset();
+        compatWdtReset();
         if (requestPushall(c, PUSHALL_RECOVERY_IDLE_HOT))
           c.stalePushallSentMs = millis();
       }
@@ -2315,7 +2315,7 @@ static void handleConn(MqttConn& c) {
     if (firstAttempt || !cloudPushallThrottled) {
       MQTT_LOG("[%d] UNKNOWN + data flowing - sending %s pushall",
                c.slotIndex, firstAttempt ? "bootstrap" : "retry");
-      esp_task_wdt_reset();
+      compatWdtReset();
       if (requestPushall(c, PUSHALL_RECOVERY_IDLE)) {
         c.stalePushallSentMs = millis();
 #if HAS_HMS_UI
@@ -2343,7 +2343,7 @@ static void handleConn(MqttConn& c) {
                     (millis() - c.stalePushallSentMs > 300000);
     if (retryDue && !cloudPushallThrottled) {
       MQTT_LOG("[%d] FAILED on cloud - sending recovery pushall", c.slotIndex);
-      esp_task_wdt_reset();
+      compatWdtReset();
       if (requestPushall(c, PUSHALL_RECOVERY_FAILED))
         c.stalePushallSentMs = millis();
     }
@@ -2571,7 +2571,7 @@ void requestCloudRefresh(uint8_t slot) {
   if (lastRefreshMs > 0 && millis() - lastRefreshMs < 5000) return;
   lastRefreshMs = millis();
   MQTT_LOG("[%d] manual cloud refresh (pushall)", c.slotIndex);
-  esp_task_wdt_reset();
+  compatWdtReset();
   requestPushall(c, PUSHALL_MANUAL);
 }
 

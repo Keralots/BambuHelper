@@ -1,9 +1,10 @@
 #include "led.h"
 #include "settings.h"
 #include "config.h"
+#include "core_compat.h"
 #include <Arduino.h>
 #if HAS_LED_PIXEL
-#include <esp32-hal-rmt.h>
+#include "core_compat_rmt.h"
 #endif
 #include <math.h>
 
@@ -24,7 +25,7 @@ static uint8_t attachedDrv  = LED_DRV_SINGLE;
 // they were wired, not the way the form now says.
 static bool    attachedAnode = false;
 #if HAS_LED_PIXEL
-static rmt_obj_t* pixelRmt  = NULL;
+static CompatRmtTx pixelRmt;
 #endif
 
 // Two trackers with distinct jobs. lastAppliedDuty is the intensity envelope the
@@ -489,14 +490,14 @@ static inline uint8_t scaleChannel(uint8_t v, uint8_t duty) {
 }
 
 // One WS2812 frame: 24 bits, GRB on the wire, 100 ns RMT tick so the durations
-// below read as 0.4 us / 0.8 us. rmtWriteBlocking() takes ~30 us for the frame,
+// below read as 0.4 us / 0.8 us. the blocking RMT write takes ~30 us for the frame,
 // which is nothing against the ~16 ms tick.
 static void pixelWrite(uint8_t r, uint8_t g, uint8_t b) {
 #if !HAS_LED_PIXEL
   (void)r; (void)g; (void)b;
   return;
 #else
-  if (!pixelRmt) return;
+  if (!compatRmtActive(pixelRmt)) return;
   rmt_data_t bits[24];
   const uint8_t ch[3] = { g, r, b };
   uint8_t i = 0;
@@ -510,7 +511,7 @@ static void pixelWrite(uint8_t r, uint8_t g, uint8_t b) {
       i++;
     }
   }
-  rmtWriteBlocking(pixelRmt, bits, 24);
+  compatRmtWrite(pixelRmt, bits, 24);
 #endif
 }
 
@@ -527,7 +528,7 @@ static void writeOut(uint8_t duty, uint32_t rgb) {
 
   if (attachedDrv == LED_DRV_SINGLE) {
     if ((int32_t)duty == lastPushedOut) return;
-    ledcWrite(LED_PWM_CH, duty);
+    compatLedcWrite(LED_PWM_CH, duty);
     lastPushedOut = duty;
     return;
   }
@@ -543,9 +544,9 @@ static void writeOut(uint8_t duty, uint32_t rgb) {
     // Common anode: the shared leg is on 3V3, so the GPIO sinks the current and
     // the duty has to be inverted or the LED reads as a photographic negative.
     const bool inv = activeAnode();
-    ledcWrite(LED_PWM_CH,   inv ? (uint8_t)(255 - r) : r);
-    ledcWrite(LED_PWM_CH_G, inv ? (uint8_t)(255 - g) : g);
-    ledcWrite(LED_PWM_CH_B, inv ? (uint8_t)(255 - b) : b);
+    compatLedcWrite(LED_PWM_CH,   inv ? (uint8_t)(255 - r) : r);
+    compatLedcWrite(LED_PWM_CH_G, inv ? (uint8_t)(255 - g) : g);
+    compatLedcWrite(LED_PWM_CH_B, inv ? (uint8_t)(255 - b) : b);
   } else {
     pixelWrite(r, g, b);
   }
@@ -591,12 +592,12 @@ static void detachAndForceLow() {
   switch (attachedDrv) {
     case LED_DRV_RGB: {
       const bool inv = attachedAnode;
-      ledcWrite(LED_PWM_CH,   inv ? 255 : 0);
-      ledcWrite(LED_PWM_CH_G, inv ? 255 : 0);
-      ledcWrite(LED_PWM_CH_B, inv ? 255 : 0);
-      ledcDetachPin(attachedPin);
-      ledcDetachPin(attachedPinG);
-      ledcDetachPin(attachedPinB);
+      compatLedcWrite(LED_PWM_CH,   inv ? 255 : 0);
+      compatLedcWrite(LED_PWM_CH_G, inv ? 255 : 0);
+      compatLedcWrite(LED_PWM_CH_B, inv ? 255 : 0);
+      compatLedcDetach(attachedPin);
+      compatLedcDetach(attachedPinG);
+      compatLedcDetach(attachedPinB);
       parkPin(attachedPin,  inv);
       parkPin(attachedPinG, inv);
       parkPin(attachedPinB, inv);
@@ -605,13 +606,13 @@ static void detachAndForceLow() {
     case LED_DRV_PIXEL:
       pixelWrite(0, 0, 0);       // blank it before the RMT channel goes away
 #if HAS_LED_PIXEL
-      if (pixelRmt) { rmtDeinit(pixelRmt); pixelRmt = NULL; }
+      compatRmtEnd(pixelRmt);
 #endif
       parkPin(attachedPin, false);
       break;
     default:
-      ledcWrite(LED_PWM_CH, 0);
-      ledcDetachPin(attachedPin);
+      compatLedcWrite(LED_PWM_CH, 0);
+      compatLedcDetach(attachedPin);
       parkPin(attachedPin, false);
       break;
   }
@@ -629,12 +630,9 @@ static void detachAndForceLow() {
 static bool attachDriver(uint8_t drv, uint8_t pinR, uint8_t pinG, uint8_t pinB) {
   switch (drv) {
     case LED_DRV_RGB:
-      ledcSetup(LED_PWM_CH,   LED_PWM_FREQ, LED_PWM_RES);
-      ledcSetup(LED_PWM_CH_G, LED_PWM_FREQ, LED_PWM_RES);
-      ledcSetup(LED_PWM_CH_B, LED_PWM_FREQ, LED_PWM_RES);
-      ledcAttachPin(pinR, LED_PWM_CH);
-      ledcAttachPin(pinG, LED_PWM_CH_G);
-      ledcAttachPin(pinB, LED_PWM_CH_B);
+      compatLedcAttach(pinR, LED_PWM_CH, LED_PWM_FREQ, LED_PWM_RES);
+      compatLedcAttach(pinG, LED_PWM_CH_G, LED_PWM_FREQ, LED_PWM_RES);
+      compatLedcAttach(pinB, LED_PWM_CH_B, LED_PWM_FREQ, LED_PWM_RES);
       attachedPinG = (int8_t)pinG;
       attachedPinB = (int8_t)pinB;
       break;
@@ -643,18 +641,15 @@ static bool attachDriver(uint8_t drv, uint8_t pinR, uint8_t pinG, uint8_t pinB) 
 #if !HAS_LED_PIXEL
       return false;               // driver compiled out on this board
 #else
-      pixelRmt = rmtInit(pinR, RMT_TX_MODE, RMT_MEM_64);
-      if (!pixelRmt) {
+      if (!compatRmtBegin(pixelRmt, pinR, 100)) {   // 100 ns per duration unit
         Serial.printf("LED: RMT init failed for WS2812 on pin %d\n", pinR);
         return false;
       }
-      rmtSetTick(pixelRmt, 100);   // 100 ns per duration unit
       break;
 #endif
 
     default:
-      ledcSetup(LED_PWM_CH, LED_PWM_FREQ, LED_PWM_RES);
-      ledcAttachPin(pinR, LED_PWM_CH);
+      compatLedcAttach(pinR, LED_PWM_CH, LED_PWM_FREQ, LED_PWM_RES);
       break;
   }
 

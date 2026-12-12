@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "config.h"
+#include "core_compat.h"
 #include "button.h"
 #include "buzzer.h"
 #include "led.h"
@@ -1443,7 +1444,7 @@ void getNvsUsage(uint16_t& used, uint16_t& freeEntries, uint16_t& total) {
 // still matches the image actually sitting there.
 void recordBootSlotVersion() {
   const esp_partition_t* run = esp_ota_get_running_partition();
-  const esp_app_desc_t*  d   = esp_ota_get_app_description();
+  const esp_app_desc_t*  d   = compatAppDesc();
   if (!run || !d) return;
 
   char key[16];
