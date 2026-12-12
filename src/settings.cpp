@@ -175,7 +175,7 @@ void sanitizeHostname(const char* in, char* out, size_t outSize) {
 //  Default display settings (matches original config.h colors)
 // ---------------------------------------------------------------------------
 void defaultDisplaySettings(DisplaySettings& ds) {
-  ds.rotation = 0;
+  ds.rotation = DISPLAY_DEFAULT_ROTATION;
   ds.bgColor = CLR_BG;
   ds.trackColor = CLR_TRACK;
   ds.progressBarColor = CLR_GREEN;

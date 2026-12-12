@@ -214,10 +214,33 @@
 #define PANEL_CO5300_FRAME_SPRITE  0
 #endif
 
-#if PANEL_REQUIRES_AXS_FRAME_SPRITE || PANEL_CO5300_FRAME_SPRITE
+// NV3041A (JC4827W543): the controller only honours 0/180 degree MADCTL, so a
+// 90-degree hardware rotation corrupts the image. The panel stays at its native
+// 480x272 and every rotation is applied to the PSRAM sprite instead.
+#if defined(BOARD_IS_JC4827W543)
+#define PANEL_NV3041A_FRAME_SPRITE  1
+#else
+#define PANEL_NV3041A_FRAME_SPRITE  0
+#endif
+
+#if PANEL_REQUIRES_AXS_FRAME_SPRITE || PANEL_CO5300_FRAME_SPRITE || PANEL_NV3041A_FRAME_SPRITE
 #define PANEL_HAS_FRAME_SPRITE  1
 #else
 #define PANEL_HAS_FRAME_SPRITE  0
+#endif
+
+// Factory display rotation (app rotation 0-3). JC4827W543 is a landscape panel.
+#if defined(BOARD_IS_JC4827W543)
+#define DISPLAY_DEFAULT_ROTATION  1
+#else
+#define DISPLAY_DEFAULT_ROTATION  0
+#endif
+
+// Portal "Invert display colors" checkbox (Hardware > Display panel).
+#if defined(DISPLAY_240x320) || defined(BOARD_IS_JC4827W543)
+#define PANEL_HAS_INVERT_TOGGLE  1
+#else
+#define PANEL_HAS_INVERT_TOGGLE  0
 #endif
 
 // Panel class behind the AXS-contract frame sprite (display_ui.h FramePanel typedef).
@@ -352,7 +375,9 @@
 // through an off-screen sprite. The 240x320 profile (both orientations) and the
 // 240x240 profile; links two extra VLW blobs (inter_card_num / inter_card_lbl).
 // 240x320 boards without PSRAM (CYD family) render it in 20 px internal-RAM bands.
-#if (defined(DISPLAY_240x320) || defined(DISPLAY_320x480)) && defined(BOARD_HAS_PSRAM)
+#if defined(DISPLAY_272x480)
+#define HAS_CARD_SKIN  0   // JC4827W543: card geometry is tuned for 320-wide; classic gauges only
+#elif (defined(DISPLAY_240x320) || defined(DISPLAY_320x480)) && defined(BOARD_HAS_PSRAM)
 #define HAS_CARD_SKIN  1
 #elif defined(DISPLAY_240x320) && !defined(BOARD_IS_C3)
 #define HAS_CARD_SKIN  1   // band path (CARD_BAND_RENDER); not on a C3 (DIY), too little RAM
@@ -505,6 +530,8 @@
 #define BUTTON_DEFAULT_PIN    0       // no physical button assumed; user configures in web UI
 #elif defined(DISPLAY_240x320)
 #define BUTTON_DEFAULT_PIN    0       // CYD: GPIO4 is RGB LED, not usable
+#elif defined(BOARD_IS_JC4827W543)
+#define BUTTON_DEFAULT_PIN    0       // JC4827W543: touch is the input; GPIO4 is GT911 SCL
 #elif defined(BOARD_IS_WS28C)
 #define BUTTON_DEFAULT_PIN    0       // 2.8C: touch is the input; GPIO4 is the battery ADC
 #elif defined(BOARD_IS_AMOLED175)
@@ -615,6 +642,10 @@
 #elif defined(BOARD_IS_ES3C35P)
 // LCDwiki ES3C35P: no buzzer; audio is an ES8311 codec + amp, which has no GPIO
 // backend here. The generic S3 default (GPIO 5) is this board's SD CLK. Disable (0).
+#define BUZZER_DEFAULT_PIN    0
+#elif defined(BOARD_IS_JC4827W543)
+// Guition JC4827W543: on-board speaker is an I2S amp, no GPIO buzzer. Disable (0)
+// so the generic S3 default never drives a pin the user did not choose.
 #define BUZZER_DEFAULT_PIN    0
 #elif defined(BOARD_IS_WS28C)
 // Waveshare 2.8C: the buzzer is expander bit 7, not a GPIO, so there is no pin

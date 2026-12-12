@@ -267,6 +267,15 @@ bool isBoardPinFree(uint8_t pin) {
   if (pin >= 26 && pin <= 37) return false;                                        // SPI flash/PSRAM (also I2S audio 35/36/37)
   if (pin > 48) return false;
 
+#elif defined(BOARD_IS_JC4827W543)
+  // Guition JC4827W543 (NV3041A QSPI 480x272 + GT911)
+  if (pin == 21 || pin == 39 || pin == 40 || pin == 45 || pin == 47 || pin == 48) return false; // display QSPI
+  if (pin == 1) return false;                                                      // backlight
+  if (pin == 4 || pin == 8 || pin == 3 || pin == 38) return false;                 // GT911 SCL/SDA/INT/RST
+  if (pin == 19 || pin == 20) return false;                                        // USB CDC D-/D+
+  if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM
+  if (pin > 48) return false;
+
 #elif defined(BOARD_IS_JC3248W535)
   // Guition JC3248W535 (AXS15231B QSPI 320x480)
   if (pin == 21 || pin == 39 || pin == 40 || pin == 45 || pin == 47 || pin == 48) return false; // display QSPI
