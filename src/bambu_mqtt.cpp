@@ -98,6 +98,12 @@ static bool usesStatDoorSensor(bool dualNozzle, const char* serial) {
 // Conditional debug print
 #define MQTT_LOG(fmt, ...) do { if (mqttDebugLog) Serial.printf("MQTT: " fmt "\n", ##__VA_ARGS__); } while(0)
 
+// Top-level print fields copied out of a packet too big for the buffer.
+static const char* const kSvKeys[] = {
+  "gcode_state", "mc_percent", "mc_remaining_time", "layer_num", "total_layer_num", "stg_cur" };
+static constexpr size_t kSvN = sizeof(kSvKeys) / sizeof(kSvKeys[0]);
+static constexpr size_t kCarry = 40;   // > longest "key":value, so none splits unseen
+
 // Non-blocking MQTT receive. PubSubClient reads a whole packet in one blocking
 // call, and an H2 pushes ~38 KB of full status every ~2 s that trickles in over
 // 0.3-1 s - the main loop (display, LED, web) froze for that long each time.
@@ -176,15 +182,17 @@ class MqttRxClient : public Client {
         const bool publish = (_hdr[0] >> 4) == 3;
         if (publish && ((_hdr[0] >> 1) & 3) == 3) { stop(); return; }   // QoS 3 is invalid
         _skip = _rem > (publish ? _cap : sizeof(_pass) - _hdrLen);
+        if (_skip) { _carry = 0; _tlen = 0; memset(_sv, 0, sizeof(_sv)); }
         if (_rem == 0) finish();
         continue;
       }
       size_t n = std::min<size_t>((size_t)a, _rem - _got);
       if (_skip) {
-        uint8_t junk[256];
-        n = std::min(n, sizeof(junk));
-        const int r = _t.read(junk, n);
+        // _pkt is idle while a too-big packet drains: scan it for core fields.
+        n = std::min(n, _cap - _carry);
+        const int r = _t.read(_pkt + _carry, n);
         if (r <= 0) return;
+        scanSkipped((size_t)r);
         _got += (uint32_t)r;
       } else {
         const int r = _t.read(_pkt + _got, n);
@@ -195,9 +203,70 @@ class MqttRxClient : public Client {
     }
   }
 
+  // Oversize salvage: a pushall past the buffer (H3C 18.5 KB on a 16 KB dual-
+  // printer CYD) is dropped, but its state/progress fields are copied out on the
+  // way so the slot does not sit in UNKNOWN.
+  void scanSkipped(size_t r) {
+    const uint8_t* fresh = _pkt + _carry;
+    // Body starts with the 2-byte topic length and the topic.
+    for (size_t i = 0; i < r && _got + i < 2 + sizeof(_topic) - 1; i++) {
+      const uint32_t o = _got + i;
+      if (o == 0)      _tlen = (uint16_t)(fresh[i] << 8);
+      else if (o == 1) _tlen |= fresh[i];
+      else if (o - 2 < _tlen) _topic[o - 2] = (char)fresh[i];
+    }
+    const size_t len = _carry + r;
+    const char* b = (const char*)_pkt;
+    for (size_t i = 0; i < len; i++) {
+      if (b[i] != '"') continue;
+      for (size_t k = 0; k < kSvN; k++) {
+        const size_t kl = strlen(kSvKeys[k]);
+        size_t p = i + 1 + kl;
+        if (p + 1 >= len || b[p] != '"' || memcmp(b + i + 1, kSvKeys[k], kl) != 0) continue;
+        p++;
+        while (p < len && b[p] == ' ') p++;
+        if (p >= len || b[p] != ':') break;
+        p++;
+        while (p < len && b[p] == ' ') p++;
+        size_t e = p;
+        while (e < len && e - p < sizeof(_sv[0]) &&
+               (isalnum((unsigned char)b[e]) || b[e] == '"' || b[e] == '-' || b[e] == '.' || b[e] == '_')) e++;
+        // Only a terminated value counts; a cut one comes round again in the carry.
+        if (e < len && e > p && e - p < sizeof(_sv[0]) && (b[e] == ',' || b[e] == '}')) {
+          memcpy(_sv[k], b + p, e - p);
+          _sv[k][e - p] = '\0';
+        }
+        break;
+      }
+    }
+    _carry = std::min(len, kCarry);
+    memmove(_pkt, _pkt + len - _carry, _carry);
+  }
+
+  // Hands the salvaged fields to the callback as a small report. Returns how many.
+  size_t deliverSalvage() {
+    if ((_hdr[0] >> 4) != 3 || _tlen == 0 || _tlen >= sizeof(_topic)) return 0;
+    _topic[_tlen] = '\0';
+    size_t n = 0, cnt = 0;
+    char* out = (char*)_pkt;
+    n += snprintf(out, _cap, "{\"print\":{");
+    for (size_t k = 0; k < kSvN; k++) {
+      if (!_sv[k][0]) continue;
+      n += snprintf(out + n, _cap - n, "%s\"%s\":%s", cnt ? "," : "", kSvKeys[k], _sv[k]);
+      cnt++;
+    }
+    n += snprintf(out + n, _cap - n, "}}");
+    if (!cnt || !_h) return 0;
+    _delivered = true;
+    _h(_topic, _pkt, (unsigned int)n);
+    return cnt;
+  }
+
   void finish() {
     if (_skip) {
-      MQTT_LOG("RX: dropped a %u B packet (buffer %u B)", (unsigned)_rem, (unsigned)_cap);
+      const size_t got = deliverSalvage();
+      MQTT_LOG("RX: dropped a %u B packet (buffer %u B), salvaged %u field(s)",
+               (unsigned)_rem, (unsigned)_cap, (unsigned)got);
     } else if ((_hdr[0] >> 4) == 3) {            // PUBLISH
       // No PUBACK is sent: we subscribe at QoS 0, so the broker never sends QoS 1+.
       _delivered = true;
@@ -233,6 +302,10 @@ class MqttRxClient : public Client {
   uint32_t _rem = 0, _mult = 1, _got = 0;
   uint8_t  _pass[64];
   size_t   _passPos = 0, _passLen = 0;
+  char     _topic[48];                  // oversize salvage: "device/<serial>/report"
+  uint16_t _tlen = 0;
+  size_t   _carry = 0;
+  char     _sv[kSvN][12];               // raw JSON value per kSvKeys entry, "" = not seen
 };
 
 
