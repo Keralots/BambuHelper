@@ -2,7 +2,8 @@
 //  web_template.cpp - PROGMEM page streamer and %TOKEN% placeholder resolver.
 //
 //  PROGMEM string literals (PAGE_HTML, PAGE_AP_HTML) are defined in
-//  include/web_pages.h, which is included only here.
+//  include/web_pages.h, which is included only here - as web_pages_min.h, the
+//  copy tools/gen_web_assets.py writes with the markup's indentation stripped.
 //
 //  serveMainPage() streams PAGE_HTML in 2 KB chunks via HTTP chunked transfer,
 //  substituting %FOO% placeholders inline. Peak heap during page render is the
@@ -12,7 +13,7 @@
 // =============================================================================
 
 #include "web_template.h"
-#include "web_pages.h"
+#include "web_pages_min.h"   // generated from include/web_pages.h
 
 #include "settings.h"
 #include "bambu_state.h"
