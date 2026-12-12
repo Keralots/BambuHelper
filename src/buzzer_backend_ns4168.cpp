@@ -11,7 +11,7 @@
 // achieved by tearing down the I2S driver after an idle timeout - without
 // BCLK the amplifier produces no output.
 
-#include <driver/i2s.h>
+#include "audio_i2s_tx.h"
 #include <math.h>
 
 namespace {
@@ -65,38 +65,19 @@ void buildWaveTable() {
 bool initI2s() {
   if (gI2sReady) return true;
 
-  i2s_config_t cfg = {};
-  cfg.mode            = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX);
-  cfg.sample_rate     = kSampleRate;
-  cfg.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
-  cfg.channel_format  = I2S_CHANNEL_FMT_RIGHT_LEFT;
-  cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
-  cfg.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
-  cfg.dma_buf_count   = 6;
-  cfg.dma_buf_len     = kFramesPerChunk;
-  cfg.use_apll        = false;
-  cfg.tx_desc_auto_clear = true;
-  cfg.bits_per_chan    = I2S_BITS_PER_CHAN_16BIT;
-
-  if (i2s_driver_install((i2s_port_t)AUDIO_I2S_PORT, &cfg, 0, nullptr) != ESP_OK) {
-    Serial.println("NS4168: i2s_driver_install failed");
+  I2sTxConfig cfg = {};
+  cfg.port         = AUDIO_I2S_PORT;
+  cfg.sampleRate   = kSampleRate;
+  cfg.mclk         = -1;          // NS4168 has no MCLK input
+  cfg.bclk         = AUDIO_I2S_BCLK;
+  cfg.lrc          = AUDIO_I2S_LRC;
+  cfg.dout         = AUDIO_I2S_DOUT;
+  cfg.dmaBufCount  = 6;
+  cfg.dmaBufFrames = kFramesPerChunk;
+  if (!i2sTxBegin(cfg)) {
+    Serial.println("NS4168: I2S init failed");
     return false;
   }
-
-  i2s_pin_config_t pins = {};
-  pins.mck_io_num    = I2S_PIN_NO_CHANGE;  // NS4168 has no MCLK input
-  pins.bck_io_num    = AUDIO_I2S_BCLK;
-  pins.ws_io_num     = AUDIO_I2S_LRC;
-  pins.data_out_num  = AUDIO_I2S_DOUT;
-  pins.data_in_num   = I2S_PIN_NO_CHANGE;
-
-  if (i2s_set_pin((i2s_port_t)AUDIO_I2S_PORT, &pins) != ESP_OK) {
-    Serial.println("NS4168: i2s_set_pin failed");
-    i2s_driver_uninstall((i2s_port_t)AUDIO_I2S_PORT);
-    return false;
-  }
-
-  i2s_zero_dma_buffer((i2s_port_t)AUDIO_I2S_PORT);
   gI2sReady = true;
   return true;
 }
@@ -146,9 +127,7 @@ void audioTask(void*) {
 
   while (!gShutdownRequested) {
     fillChunk(chunk);
-    size_t written = 0;
-    i2s_write((i2s_port_t)AUDIO_I2S_PORT, chunk, sizeof(chunk),
-              &written, pdMS_TO_TICKS(50));
+    i2sTxWrite(chunk, sizeof(chunk), 50);
   }
 
   // Clean self-exit
@@ -197,7 +176,7 @@ void shutdownAudio() {
   // Signal task to stop cooperatively
   gShutdownRequested = true;
 
-  // Wait for task to finish current i2s_write and self-exit
+  // Wait for task to finish current I2S write and self-exit
   if (gTaskStarted && gAudioTask != nullptr) {
     uint32_t waitStart = millis();
     while (gTaskStarted && (millis() - waitStart < 100)) {
@@ -213,8 +192,7 @@ void shutdownAudio() {
 
   // Tear down I2S - stopping BCLK puts the NS4168 into low-power mode
   if (gI2sReady) {
-    i2s_zero_dma_buffer((i2s_port_t)AUDIO_I2S_PORT);
-    i2s_driver_uninstall((i2s_port_t)AUDIO_I2S_PORT);
+    i2sTxEnd();
     gI2sReady = false;
   }
 
