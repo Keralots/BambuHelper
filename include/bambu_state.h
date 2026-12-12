@@ -187,6 +187,7 @@ struct BambuState {
   uint8_t speedLevel;         // 1=silent, 2=standard, 3=sport, 4=ludicrous
   bool dualNozzle;            // H2D/H2C dual extruder detected
   uint8_t activeNozzle;       // 0=right, 1=left (only when dualNozzle)
+  bool extruderTempOnly;      // single nozzle whose top-level nozzle_temper disagreed with extruder.info (H3C)
   bool doorOpen;              // door/enclosure open (H2/P2S: stat bit 0x00800000, X1: home_flag bit 23)
   bool doorSensorPresent;     // true once a door-capable printer has reported its door field
   unsigned long lastUpdate;       // millis() of last MQTT message (any)

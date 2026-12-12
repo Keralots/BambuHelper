@@ -774,6 +774,8 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
   //   newer A-series firmware send snow to track the currently-feeding tray
   //   during multi-color prints, distinct from tray_now which reports the
   //   "logically loaded" tray)
+  bool extTempSeen = false;   // single nozzle: extruder.info temp, applied with the top-level pair
+  float extTemp = 0, extTarget = 0;
   const char* extPos = (const char*)memmem(payload, length, "\"extruder\":", 11);
   if (extPos) {
     const char* objStart = extPos + 11;  // skip past "extruder":
@@ -805,8 +807,8 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
           }
           // Single-nozzle: s.activeNozzle stays at default 0.
 
-          // Snow + per-nozzle temp from extruder.info[].
-          // Temp is dual-nozzle only - single-nozzle gets it from print["nozzle_temper"].
+          // Snow + per-nozzle temp from extruder.info[]. Single nozzle normally
+          // uses print["nozzle_temper"]; see extruderTempOnly below.
           for (JsonObject entry : info) {
             if (!entry["id"].is<int>()) continue;
             uint8_t id = entry["id"].as<int>();
@@ -833,13 +835,19 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
               hasSnowData = true;
             }
 
-            if (s.dualNozzle && entry["temp"].is<unsigned int>()) {
+            if (entry["temp"].is<unsigned int>()) {
               uint32_t packed = entry["temp"].as<unsigned int>();
-              s.nozzleTemp   = (float)(packed & 0xFFFF);
-              s.nozzleTarget = (float)(packed >> 16);
-              s.lastUpdate = millis();
-              s.lastPrintDataMs = millis();
-              MQTT_LOG("dual nozzle=%d temp=%.0f target=%.0f", s.activeNozzle, s.nozzleTemp, s.nozzleTarget);
+              if (s.dualNozzle) {
+                s.nozzleTemp   = (float)(packed & 0xFFFF);
+                s.nozzleTarget = (float)(packed >> 16);
+                s.lastUpdate = millis();
+                s.lastPrintDataMs = millis();
+                MQTT_LOG("dual nozzle=%d temp=%.0f target=%.0f", s.activeNozzle, s.nozzleTemp, s.nozzleTarget);
+              } else {
+                extTempSeen = true;
+                extTemp   = (float)(packed & 0xFFFF);
+                extTarget = (float)(packed >> 16);
+              }
             }
           }
         }
@@ -1219,7 +1227,24 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
 
   // For dual-nozzle (H2D/H2C): nozzle_temper is the INACTIVE nozzle - skip it
   // Active nozzle temp comes from extruder.info[] parsed above
-  if (!s.dualNozzle) {
+  // H3C: top-level is not the mounted hotend (40/0 while printing at 220/220).
+  // Latch on the first disagreement with extruder.info, then use only that.
+  if (!s.dualNozzle && extTempSeen && !s.extruderTempOnly) {
+    const float top  = print["nozzle_temper"] | extTemp;
+    const float topT = print["nozzle_target_temper"] | extTarget;
+    if (fabsf(top - extTemp) > 5.0f || fabsf(topT - extTarget) > 5.0f) {
+      s.extruderTempOnly = true;
+      MQTT_LOG("top-level nozzle %.0f/%.0f != extruder %.0f/%.0f - using extruder",
+               top, topT, extTemp, extTarget);
+    }
+  }
+  if (!s.dualNozzle && s.extruderTempOnly) {
+    if (extTempSeen) {
+      corePrintData = true;
+      s.nozzleTemp   = extTemp;
+      s.nozzleTarget = extTarget;
+    }
+  } else if (!s.dualNozzle) {
     if (print["nozzle_temper"].is<float>()) {
       corePrintData = true;
       s.nozzleTemp = print["nozzle_temper"].as<float>();
