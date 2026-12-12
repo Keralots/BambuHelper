@@ -103,6 +103,7 @@ static const char* const kSvKeys[] = {
   "gcode_state", "mc_percent", "mc_remaining_time", "layer_num", "total_layer_num", "stg_cur" };
 static constexpr size_t kSvN = sizeof(kSvKeys) / sizeof(kSvKeys[0]);
 static constexpr size_t kCarry = 40;   // > longest "key":value, so none splits unseen
+static bool s_rxSalvaged = false;      // the callback is handling a salvaged report
 
 // Non-blocking MQTT receive. PubSubClient reads a whole packet in one blocking
 // call, and an H2 pushes ~38 KB of full status every ~2 s that trickles in over
@@ -258,7 +259,9 @@ class MqttRxClient : public Client {
     n += snprintf(out + n, _cap - n, "}}");
     if (!cnt || !_h) return 0;
     _delivered = true;
+    s_rxSalvaged = true;
     _h(_topic, _pkt, (unsigned int)n);
+    s_rxSalvaged = false;
     return cnt;
   }
 
@@ -881,7 +884,7 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
           // Single-nozzle: s.activeNozzle stays at default 0.
 
           // Snow + per-nozzle temp from extruder.info[]. Single nozzle normally
-          // uses print["nozzle_temper"]; see extruderTempOnly below.
+          // uses print["nozzle_temper"]; the H3C does not (see below).
           for (JsonObject entry : info) {
             if (!entry["id"].is<int>()) continue;
             uint8_t id = entry["id"].as<int>();
@@ -1300,18 +1303,9 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
 
   // For dual-nozzle (H2D/H2C): nozzle_temper is the INACTIVE nozzle - skip it
   // Active nozzle temp comes from extruder.info[] parsed above
-  // H3C: top-level is not the mounted hotend (40/0 while printing at 220/220).
-  // Latch on the first disagreement with extruder.info, then use only that.
-  if (!s.dualNozzle && extTempSeen && !s.extruderTempOnly) {
-    const float top  = print["nozzle_temper"] | extTemp;
-    const float topT = print["nozzle_target_temper"] | extTarget;
-    if (fabsf(top - extTemp) > 5.0f || fabsf(topT - extTarget) > 5.0f) {
-      s.extruderTempOnly = true;
-      MQTT_LOG("top-level nozzle %.0f/%.0f != extruder %.0f/%.0f - using extruder",
-               top, topT, extTemp, extTarget);
-    }
-  }
-  if (!s.dualNozzle && s.extruderTempOnly) {
+  // H3C: top-level is not the mounted hotend (40/0 while printing at 220/220),
+  // extruder.info is. Other single-nozzle printers report the same in both.
+  if (!s.dualNozzle && isH3CSerial(serial)) {
     if (extTempSeen) {
       corePrintData = true;
       s.nozzleTemp   = extTemp;
@@ -1848,7 +1842,8 @@ static void mqttCallback(char* topic, byte* payload, unsigned int length) {
 #if HAS_HMS_UI
   // Close the window on the first report after the baseline pushall went out —
   // that report is itself still baseline (see the MqttConn comment).
-  if (c->hmsBaselineOpen && c->hmsBaselineSeal) {
+  // A salvaged report carries no HMS, so it cannot be the baseline reply.
+  if (c->hmsBaselineOpen && c->hmsBaselineSeal && !s_rxSalvaged) {
     c->hmsBaselineOpen = false;
     c->hmsBaselineSeal = false;
     MQTT_LOG("[%d] HMS baseline window closed, %u standing code(s)%s",

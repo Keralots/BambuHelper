@@ -80,6 +80,8 @@ def minify_pages(src):
         raw_in += len(line) + 1
         s = line.lstrip(" \t").rstrip()
         if in_comment:
+            if "-->" in s and not s.endswith("-->"):
+                raise Exception("gen_web_assets: markup after a multi-line comment's -->")
             in_comment = not s.endswith("-->")
             continue
         if s.startswith("<!--") and "-->" not in s:
@@ -89,8 +91,9 @@ def minify_pages(src):
             continue
         if not s:
             continue
-        # <pre>/<textarea> content would change meaning; none has any today.
-        if "<pre" in s or ("<textarea" in s and "</textarea>" not in s):
+        # <pre>/<textarea> content and JS template literals would change meaning;
+        # none has any today.
+        if "<pre" in s or "`" in s or ("<textarea" in s and "</textarea>" not in s):
             raise Exception("gen_web_assets: whitespace-sensitive tag in web_pages.h")
         raw_out += len(s) + 1
         out.append(s)
