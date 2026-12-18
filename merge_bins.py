@@ -168,6 +168,14 @@ BOARDS = {
         'build_env': 'jc3248w535',
         'board_id': 'jc3248w535',
     },
+    'jc4827w543': {                      # community port (Guition 4.3" NV3041A)
+        'build_dir': '.pio/build/jc4827w543',
+        'bootloader_offset': 0x0,
+        'partitions_offset': 0x8000,
+        'firmware_offset': 0x10000,
+        'build_env': 'jc4827w543',
+        'board_id': 'jc4827w543',
+    },
     'wt32_sc01_plus': {                  # community / experimental (issue #123)
         'build_dir': '.pio/build/wt32_sc01_plus',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
@@ -243,6 +251,8 @@ BOARD_ALIASES = {
     'ws_amoled_175': 'ws_amoled_175',
     'jc': 'jc3248w535',
     'jc3248w535': 'jc3248w535',
+    'jc4827w543': 'jc4827w543',
+    'jc4827': 'jc4827w543',
     'sc01': 'wt32_sc01_plus',
     'sc01plus': 'wt32_sc01_plus',
     'wt32_sc01_plus': 'wt32_sc01_plus',

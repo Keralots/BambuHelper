@@ -18,6 +18,8 @@
   #include "layout_round466.h"  // CO5300 1.75" round AMOLED 466x466
 #elif defined(DISPLAY_ROUND_240)
   #include "layout_round240.h"  // GC9A01 1.28" round 240x240
+#elif defined(DISPLAY_272x480)
+  #include "layout_272x480.h"   // 272x480 / 480x272 (Guition JC4827W543)
 #elif defined(DISPLAY_320x480)
   #include "layout_320x480.h"   // 320x480 portrait (Guition JC3248W535)
 #elif defined(DISPLAY_240x320)

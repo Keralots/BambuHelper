@@ -96,6 +96,14 @@ void sanitizeButtonPin() {
   if ((buttonPin >= 38 && buttonPin <= 41) || buttonPin == 47 ||
       buttonPin == 48) { clash("FNK0104S microSD"); return; }
 #endif
+#if defined(BOARD_IS_JC4827W543)
+  // Display QSPI, GT911 RST, USB CDC, flash/PSRAM (backlight 1 and GT911 4/8/3 are covered above).
+  if (buttonPin == 21 || buttonPin == 39 || buttonPin == 40 || buttonPin == 45 ||
+      buttonPin == 47 || buttonPin == 48) { clash("JC4827W543 display QSPI"); return; }
+  if (buttonPin == 38) { clash("JC4827W543 GT911 RST"); return; }
+  if (buttonPin == 19 || buttonPin == 20) { clash("JC4827W543 native USB"); return; }
+  if (buttonPin >= 26 && buttonPin <= 37) { clash("JC4827W543 flash/PSRAM"); return; }
+#endif
 #if defined(BOARD_IS_SC05X)
   // ST7789 8-bit 8080 parallel bus + control - driving any as a button GPIO
   // disturbs the panel. Backlight 47 and touch 8/9/48 are covered above.
