@@ -1521,11 +1521,13 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
     corePrintData = true;  // received legacy update on a gear-supporting printer; ignore value
   }
 
+  // big_fan1 is always airduct part 32: the left aux on X2D, but the right one on H3C.
+  uint8_t& fan1Pct = isH3CSerial(serial) ? s.auxFanRightPct : s.auxFanPct;
   oldVal = parseFan(print["big_fan1_speed"]);
   if (gearPresent) {
-    corePrintData = true; s.auxFanPct = pwmToPct((uint8_t)((gear >> 8) & 0xFF));
+    corePrintData = true; fan1Pct = pwmToPct((uint8_t)((gear >> 8) & 0xFF));
   } else if (!s.fanGearSeen && oldVal >= 0) {
-    corePrintData = true; s.auxFanPct = legacyToPct(oldVal);
+    corePrintData = true; fan1Pct = legacyToPct(oldVal);
   } else if (oldVal >= 0) {
     corePrintData = true;
   }
@@ -1594,9 +1596,13 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
                 if (!part["func"].is<int>() || !part["state"].is<int>()) continue;
                 int func = part["func"].as<int>();
                 int state = part["state"].as<int>();
+                if (func >= 0 && func < 32) s.airductFuncs |= (1u << func);
+                if (func == 10) {          // speed is the low byte only
+                  if (state < 0 || (state & 0xFF) > 100) continue;
+                  state &= 0xFF;
+                }
                 if (state < 0) state = 0; else if (state > 100) state = 100;
                 uint8_t pct = (uint8_t)state;
-                if (func >= 0 && func < 32) s.airductFuncs |= (1u << func);
                 switch (func) {
                   case 0: s.coolingFanPct  = pct; corePrintData = true; break;
                   case 1: s.auxFanPct      = pct; corePrintData = true; break;  // H2C aux
