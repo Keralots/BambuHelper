@@ -692,7 +692,7 @@ public:
   lgfx::Panel_AXS15231B_AGFX* framePanel() { return &_panel; }
 };
 static LGFX_JC3248W535 _tft_instance;
-#elif defined(BOARD_IS_AMOLED175)
+#elif defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_VIEWE_AMOLED175)
 // --- Waveshare ESP32-S3-Touch-AMOLED-1.75 (CO5300 466x466 round, QSPI) -------
 // Native LovyanGFX Panel_CO5300 over quad Bus_SPI. The stock class is shaped for
 // a LilyGO 502x410 panel, so geometry and the init list are overridden with the
@@ -704,6 +704,9 @@ static LGFX_JC3248W535 _tft_instance;
 // stride up to 468 px while flushing with a 466 px stride (sheared image). So
 // display_ui renders into a 466x466 PSRAM sprite (PANEL_CO5300_FRAME_SPRITE) and
 // pushFrame() streams it here at rotation 0. Rotation is applied to the sprite.
+//
+// The VIEWE UEDX46466018E-WB-A carries the same panel type on other pins, with
+// its own init list. (UNTESTED on hardware)
 #include <lgfx/v1/panel/Panel_CO5300.hpp>
 
 class Panel_CO5300_466 : public lgfx::Panel_CO5300 {
@@ -715,9 +718,11 @@ public:
 
   const uint8_t* getInitCommands(uint8_t listno) const override {
     static constexpr uint8_t list0[] = {
+#if defined(BOARD_IS_AMOLED175)
       0xFE, 1, 0x20,                         // page 0x20: Waveshare panel tuning
       0x19, 1, 0x10,
       0x1C, 1, 0xA0,
+#endif
       0xFE, 1, 0x00,                         // page 0
       0xC4, 1, 0x80,                         // QSPI mode
       0x3A, 1, 0x55,                         // RGB565
@@ -762,6 +767,7 @@ public:
   }
 };
 
+#if defined(BOARD_IS_AMOLED175)
 class LGFX_AMOLED175 : public lgfx::LGFX_Device {
   Panel_CO5300_466 _panel;
   lgfx::Bus_SPI    _bus;
@@ -802,6 +808,54 @@ public:
   }
 };
 static LGFX_AMOLED175 _tft_instance;
+#else
+class LGFX_VIEWE_AMOLED175 : public lgfx::LGFX_Device {
+  Panel_CO5300_466 _panel;
+  lgfx::Bus_SPI    _bus;
+protected:
+  bool init_impl(bool use_reset, bool use_clear) override {
+    lgfx::gpio_hi(45);        // "LCDBLK": display enable in the vendor example
+    lgfx::pinMode(45, lgfx::pin_mode_t::output);
+    return lgfx::LGFX_Device::init_impl(use_reset, use_clear);
+  }
+public:
+  LGFX_VIEWE_AMOLED175() {
+    {
+      auto cfg = _bus.config();
+      cfg.spi_host    = SPI2_HOST;
+      cfg.spi_mode    = 0;
+      cfg.freq_write  = 40000000;
+      cfg.freq_read   = 16000000;
+      cfg.pin_sclk    = 48;
+      cfg.pin_io0     = 13;
+      cfg.pin_io1     = 47;
+      cfg.pin_io2     = 21;
+      cfg.pin_io3     = 14;
+      cfg.dma_channel = SPI_DMA_CH_AUTO;
+      _bus.config(cfg);
+      _panel.setBus(&_bus);
+    }
+    {
+      auto cfg = _panel.config();
+      cfg.pin_cs       = 12;
+      cfg.pin_rst      = 11;
+      cfg.panel_width  = 466;
+      cfg.panel_height = 466;
+      cfg.memory_width  = 466;
+      cfg.memory_height = 466;
+      cfg.offset_x     = 6;   // column gap, as in the vendor's CASET
+      cfg.offset_y     = 0;
+      cfg.readable     = false;
+      _panel.config(cfg);
+    }
+    setPanel(&_panel);
+  }
+  bool pushFrame(const void* src) {
+    return _panel.pushFrame(static_cast<const uint8_t*>(src));
+  }
+};
+static LGFX_VIEWE_AMOLED175 _tft_instance;
+#endif
 #elif defined(BOARD_IS_ES3C35P)
 // --- LCDwiki ES3C35P + ST77922 320x480 QSPI ----------------------------------
 // Panel_ST77922_QSPI owns its SPI device (registers on 1 line, pixels on 4 - a

@@ -208,7 +208,7 @@
 #define PANEL_REQUIRES_AXS_FRAME_SPRITE  0
 #endif
 
-#if defined(BOARD_IS_AMOLED175)
+#if defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_VIEWE_AMOLED175)
 #define PANEL_CO5300_FRAME_SPRITE  1
 #else
 #define PANEL_CO5300_FRAME_SPRITE  0
@@ -228,7 +228,7 @@
 #endif
 
 // Brightness is a panel DCS register (AMOLED), not a PWM backlight GPIO.
-#if defined(BOARD_IS_AMOLED175)
+#if defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_VIEWE_AMOLED175)
 #define PANEL_BRIGHTNESS_DCS  1
 #else
 #define PANEL_BRIGHTNESS_DCS  0
@@ -424,7 +424,7 @@
 // Fielded 16 MB devices never reflashed since v3.7.4 still carry the old
 // 1.75 MB OTA slot and will be told to repartition by the portal's update
 // checker; that is a known, accepted one-time migration.
-#if defined(BOARD_IS_VIEWE350) || \
+#if defined(BOARD_IS_VIEWE350) || defined(BOARD_IS_VIEWE_AMOLED175) || \
     defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_WS154) || defined(BOARD_IS_WS200) || \
     defined(BOARD_IS_WS280) || defined(BOARD_IS_WS350) || \
     defined(BOARD_IS_JC3248W535) || defined(BOARD_IS_SC01PLUS) || \
@@ -508,6 +508,8 @@
 #define BUTTON_DEFAULT_PIN    0       // CYD: GPIO4 is RGB LED, not usable
 #elif defined(BOARD_IS_WS28C)
 #define BUTTON_DEFAULT_PIN    0       // 2.8C: touch is the input; GPIO4 is the battery ADC
+#elif defined(BOARD_IS_VIEWE_AMOLED175)
+#define BUTTON_DEFAULT_PIN    0       // touch is the input; GPIO4 is the speaker I2S data
 #elif defined(BOARD_IS_AMOLED175)
 #define BUTTON_DEFAULT_PIN    0       // AMOLED 1.75: touch is the input; GPIO4 is QSPI D0
 #elif defined(BOARD_IS_SENSECAP)
@@ -612,6 +614,10 @@
 #elif defined(BOARD_IS_AMOLED175)
 // Waveshare AMOLED 1.75: sound is the ES8311 I2S codec, which ignores the pin.
 // The generic S3 default (GPIO 5) is a QSPI data line here.
+#define BUZZER_DEFAULT_PIN    0
+#elif defined(BOARD_IS_VIEWE_AMOLED175)
+// VIEWE AMOLED 1.75: sound is the NS4168 I2S amp, which ignores the pin.
+// The generic S3 default (GPIO 5) is its bit clock.
 #define BUZZER_DEFAULT_PIN    0
 #elif defined(BOARD_IS_VIEWE350)
 // VIEWE UEDX32480035E: onboard passive buzzer behind a transistor.
