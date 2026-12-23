@@ -3,13 +3,13 @@
 
 #if defined(BOARD_HAS_NS4168_AUDIO)
 
-// NS4168 I2S class-D mono amplifier backend (Guition JC3248W535).
+// NS4168 I2S class-D mono amplifier backend (Guition JC3248W535, VIEWE AMOLED 1.75).
 // Unlike the ES8311 codec (ws_lcd_154) the NS4168 is a "dumb" amp: no I2C
 // control interface, no MCLK input, no register setup. It derives its clocks
-// from BCLK/LRCLK and plays whatever arrives on SDATA. There is also no
-// software-controllable enable pin wired on this board, so power saving is
-// achieved by tearing down the I2S driver after an idle timeout - without
-// BCLK the amplifier produces no output.
+// from BCLK/LRCLK and plays whatever arrives on SDATA. Power saving is achieved by
+// tearing down the I2S driver after an idle timeout - without BCLK the
+// amplifier produces no output. Boards that wire the amp's CTRL pin to a GPIO
+// define AUDIO_PA_CTRL: LOW = shutdown, HIGH = left channel (both carry the tone).
 
 #include "audio_i2s_tx.h"
 #include <math.h>
@@ -58,6 +58,14 @@ void buildWaveTable() {
   for (int i = 0; i < 256; i++)
     gWaveTable[i] = (int16_t)lroundf(sinf(2.0f * PI * i / 256.0f) * 32767.0f);
   gWaveReady = true;
+}
+
+void setAmpEnabled(bool on) {
+#if defined(AUDIO_PA_CTRL)
+  digitalWrite(AUDIO_PA_CTRL, on ? HIGH : LOW);
+#else
+  (void)on;
+#endif
 }
 
 // ----- I2S -----
@@ -160,6 +168,7 @@ bool ensureAudioRunning() {
 
   if (!initI2s()) return false;
   ensureTaskStarted();
+  setAmpEnabled(true);
 
   // Let the amp settle while the task streams silence through DMA.
   delay(kAmpSettleMs);
@@ -190,6 +199,8 @@ void shutdownAudio() {
     gAudioTask = nullptr;
   }
 
+  setAmpEnabled(false);
+
   // Tear down I2S - stopping BCLK puts the NS4168 into low-power mode
   if (gI2sReady) {
     i2sTxEnd();
@@ -213,6 +224,10 @@ void shutdownAudio() {
 // ----- public API -----
 
 void buzzerBackendInit() {
+#if defined(AUDIO_PA_CTRL)
+  pinMode(AUDIO_PA_CTRL, OUTPUT);
+  setAmpEnabled(false);
+#endif
   buildWaveTable();
   gCurrentFreq = 0;
   gPhaseStep = 0;
