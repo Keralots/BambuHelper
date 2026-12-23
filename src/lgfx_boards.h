@@ -726,10 +726,17 @@ public:
       0xFE, 1, 0x00,                         // page 0
       0xC4, 1, 0x80,                         // QSPI mode
       0x3A, 1, 0x55,                         // RGB565
+#if defined(BOARD_IS_AMOLED175)
       0x35, 1, 0x00,                         // TE on
       0x53, 1, 0x20,
       0x51, 1, 0xC8,                         // brightness (setBacklight takes over)
       0x63, 1, 0xFF,
+#else                                        // the VIEWE list waits 10 ms after each
+      0x35, 1 | CMD_INIT_DELAY, 0x00, 10,
+      0x53, 1 | CMD_INIT_DELAY, 0x20, 10,
+      0x51, 1 | CMD_INIT_DELAY, 0xC8, 10,
+      0x63, 1 | CMD_INIT_DELAY, 0xFF, 10,
+#endif
       0x2A, 4, 0x00, 0x06, 0x01, 0xD7,       // CASET 6..471
       0x2B, 4 | CMD_INIT_DELAY, 0x00, 0x00, 0x01, 0xD1, 120,  // RASET 0..465
       0x11, CMD_INIT_DELAY, 255,             // sleep out, 500 ms
