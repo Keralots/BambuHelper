@@ -1,5 +1,5 @@
 #pragma once
-// Arduino-ESP32 2.x / 3.x API bridge. Code calls these, never the raw core API
+// Arduino-ESP32 2.x / 3.x+ API bridge. Code calls these, never the raw core API
 // that changed between the two lines.
 
 #include <Arduino.h>
@@ -16,6 +16,21 @@
 // --- Task watchdog: IDF 5 logs an error for every reset from an unsubscribed task ---
 inline void compatWdtReset() {
   if (esp_task_wdt_status(nullptr) == ESP_OK) esp_task_wdt_reset();
+}
+
+// --- Core 0 idle watchdog off/on. From IDF 5 disableCore0WDT() leaves the idle
+// hook behind, which then logs an error on every idle pass; changing the mask
+// removes both. ---
+inline void compatCore0Wdt(bool on) {
+#if CORE_IS_V3
+  esp_task_wdt_config_t cfg = {};
+  cfg.timeout_ms = CONFIG_ESP_TASK_WDT_TIMEOUT_S * 1000;
+  cfg.idle_core_mask = on ? 1 : 0;   // the core only watches core 0 by default
+  cfg.trigger_panic = true;
+  esp_task_wdt_reconfigure(&cfg);
+#else
+  if (on) enableCore0WDT(); else disableCore0WDT();
+#endif
 }
 
 // --- Running app descriptor (renamed in IDF 5) ---

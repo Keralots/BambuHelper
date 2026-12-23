@@ -2527,7 +2527,7 @@ static void otaAutoTaskFn(void* param) {
   // core 0 hot enough that IDLE0 can be starved past the 5 s TWDT window,
   // especially on CYD (original ESP32 without S3's crypto accelerator).
   // The OTA task itself runs pinned to core 1 (see handleOtaAuto).
-  disableCore0WDT();
+  compatCore0Wdt(false);
 
   WiFiClientSecure client;
   compatSetCaBundle(client);
@@ -2577,7 +2577,7 @@ static void otaAutoTaskFn(void* param) {
     }
   }
 
-  enableCore0WDT();
+  compatCore0Wdt(true);
   otaAutoInProgress = false;
   vTaskDelete(nullptr);
 }
