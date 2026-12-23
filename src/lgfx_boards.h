@@ -1310,6 +1310,91 @@ public:
 };
 static LGFX_FNK0104S _tft_instance;
 
+#elif defined(BOARD_IS_VIEWE350)
+// --- VIEWE UEDX32480035E-WB-A + 3.5" ST7365P SPI 320x480 ---------------------
+// The ST7365P takes the ST7796 command set. Panel tuning values are the vendor's
+// (ESP32_Display_Panel, BOARD_VIEWE_UEDX32480035E_WB_A). (UNTESTED on hardware)
+class Panel_VIEWE_ST7365P : public lgfx::Panel_ST7796 {
+protected:
+  const uint8_t* getInitCommands(uint8_t listno) const override {
+    static constexpr uint8_t list0[] = {
+      0x11, 0 + CMD_INIT_DELAY, 120,    // sleep out
+      0xF0, 1, 0xC3,                    // unlock extension commands
+      0xF0, 1, 0x96,
+      0xB4, 1, 0x01,
+      0xB7, 1, 0xC6,
+      0xC0, 2, 0x80, 0x04,
+      0xC1, 1, 0x13,
+      0xC5, 1, 0x16,
+      0xE8, 8, 0x40, 0x8A, 0x00, 0x00, 0x29, 0x19, 0xA5, 0x33,
+      0xE0, 14, 0xF0, 0x19, 0x20, 0x10, 0x11, 0x0A, 0x46, 0x44, 0x57, 0x09, 0x1A, 0x1B, 0x2A, 0x2D,
+      0xE1, 14, 0xF0, 0x12, 0x1A, 0x0A, 0x0C, 0x18, 0x45, 0x44, 0x56, 0x3F, 0x15, 0x11, 0x24, 0x26,
+      0xF0, 1, 0x3C,                    // lock again
+      0xF0, 1, 0x69,
+      0x29, 0 + CMD_INIT_DELAY, 50,     // display on
+      0xFF, 0xFF
+    };
+    return (listno == 0) ? list0 : nullptr;
+  }
+
+  // The stock list reverses the source scan (0xB6 = 80 22 3B) and its MADCTL
+  // table relies on that. The vendor list leaves 0xB6 alone and sets MX instead,
+  // so flip MX in every rotation or the picture comes out mirrored.
+  uint8_t getMadCtl(uint8_t r) const override {
+    return lgfx::Panel_ST7796::getMadCtl(r) ^ MAD_MX;
+  }
+};
+
+class LGFX_VIEWE350 : public lgfx::LGFX_Device {
+  Panel_VIEWE_ST7365P _panel;
+  lgfx::Bus_SPI       _bus;
+protected:
+  // IM0/IM1 strap the panel interface and are sampled at reset: both HIGH (IM2
+  // is tied high) = 4-wire SPI.
+  bool init_impl(bool use_reset, bool use_clear) override {
+    for (int pin : {47, 48}) {
+      lgfx::gpio_hi(pin);
+      lgfx::pinMode(pin, lgfx::pin_mode_t::output);
+    }
+    return lgfx::LGFX_Device::init_impl(use_reset, use_clear);
+  }
+public:
+  LGFX_VIEWE350() {
+    {
+      auto cfg = _bus.config();
+      cfg.spi_host   = SPI2_HOST;
+      cfg.spi_mode   = 0;
+      cfg.freq_write = 40000000;  // start conservatively; the vendor runs 80 MHz
+      cfg.freq_read  = 16000000;
+      cfg.pin_sclk   = 40;
+      cfg.pin_mosi   = 45;
+      cfg.pin_miso   = -1;
+      cfg.pin_dc     = 41;
+      cfg.use_lock   = true;
+      _bus.config(cfg);
+      _panel.setBus(&_bus);
+    }
+    {
+      auto cfg = _panel.config();
+      cfg.pin_cs   = 42;
+      cfg.pin_rst  = 39;
+      cfg.pin_busy = -1;
+      cfg.memory_width  = 320;
+      cfg.memory_height = 480;
+      cfg.panel_width   = 320;
+      cfg.panel_height  = 480;
+      cfg.offset_x      = 0;
+      cfg.offset_y      = 0;
+      cfg.invert        = true;   // vendor list ends with INVON
+      cfg.rgb_order     = false;  // BGR (vendor MADCTL 0x48)
+      cfg.readable      = false;
+      _panel.config(cfg);
+    }
+    setPanel(&_panel);
+  }
+};
+static LGFX_VIEWE350 _tft_instance;
+
 #else
   #error "No board variant defined. Set BOARD_IS_<NAME> in your env's build_flags - see platformio.ini / boards/*.ini for the list of supported boards."
 #endif
