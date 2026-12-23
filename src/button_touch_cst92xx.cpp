@@ -1,4 +1,4 @@
-// Hynitron CST9217 capacitive touch backend (ws_amoled_175). See
+// Hynitron CST9217 capacitive touch backend (ws_amoled_175, viewe_amoled_175). See
 // button_touch_backend.h. Report protocol from the vendor driver
 // (SensorLib TouchDrvCST92xx::getPoint), which Waveshare's demos use:
 //   1. write the 16-bit register 0xD000, read a 15-byte report
@@ -7,6 +7,9 @@
 //   3. a frame is valid when report[6] == 0xAB and the low status nibble of
 //      report[0] is 0x06; the finger count is report[5] & 0x7F
 // Only "finger down" is needed, so the X/Y parse is skipped.
+//
+// CST92XX_ALT_CST816_ADDR: some units of the same board ship a CST816/CST820
+// instead. Whichever controller answers first is used until the next boot.
 #include "button_touch_backend.h"
 
 #if defined(USE_CST92XX)
@@ -34,6 +37,29 @@ static bool cst92xxProbe(uint8_t a) {
   Wire.beginTransmission(a);
   return Wire.endTransmission(true) == 0;
 }
+
+#if defined(CST92XX_ALT_CST816_ADDR)
+static bool altActive = false;
+
+static bool altDetect() {
+  Wire.beginTransmission(CST92XX_ALT_CST816_ADDR);
+  Wire.write(0xFE);   // DisAutoSleep: a sleeping CST816 stops answering
+  Wire.write(0x01);
+  if (Wire.endTransmission(true) != 0) return false;
+  altActive = seen = true;
+  Serial.printf("CST816 touch found instead of CST92xx (addr 0x%02X)\n", CST92XX_ALT_CST816_ADDR);
+  return true;
+}
+
+static TouchPoll altPoll() {
+  Wire.beginTransmission(CST92XX_ALT_CST816_ADDR);
+  Wire.write(0x02);   // finger count
+  if (Wire.endTransmission(false) != 0 ||
+      Wire.requestFrom((uint8_t)CST92XX_ALT_CST816_ADDR, (uint8_t)1) != 1)
+    return {TouchEvent::Unavailable, false};
+  return {TouchEvent::None, (Wire.read() & 0x0F) > 0};
+}
+#endif
 
 // Returns false on an I2C failure. `valid` says whether a fresh frame arrived.
 static bool cst92xxRead(bool& valid, bool& down) {
@@ -89,6 +115,10 @@ void touchInit() {
     seen = true;
     Serial.printf("CST92xx touch found (addr 0x%02X, SDA=%d SCL=%d)\n",
                   CST92XX_ADDR, CST92XX_SDA, CST92XX_SCL);
+#if defined(CST92XX_ALT_CST816_ADDR)
+  } else if (altDetect()) {
+    // reported by altDetect()
+#endif
   } else {
     Serial.printf("CST92xx touch did not answer at init (addr 0x%02X); will keep retrying at runtime\n",
                   CST92XX_ADDR);
@@ -97,8 +127,16 @@ void touchInit() {
 
 TouchPoll touchPoll() {
   if (!busReady) return {TouchEvent::Unavailable, false};
+#if defined(CST92XX_ALT_CST816_ADDR)
+  if (altActive) return altPoll();
+#endif
   bool valid = false, down = false;
-  if (!cst92xxRead(valid, down)) return {TouchEvent::Unavailable, false};
+  if (!cst92xxRead(valid, down)) {
+#if defined(CST92XX_ALT_CST816_ADDR)
+    if (!seen) altDetect();
+#endif
+    return {TouchEvent::Unavailable, false};
+  }
   if (!seen) {
     Serial.printf("CST92xx touch became responsive at runtime (addr 0x%02X)\n", CST92XX_ADDR);
     seen = true;
