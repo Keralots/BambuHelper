@@ -189,7 +189,7 @@ bool ensureAudioRunning() {
 
   if (!initI2s()) return false;
   ensureTaskStarted();
-  setAmpEnabled(true);
+  setAmpEnabled(gTaskStarted);   // no task = nothing feeds the amp
 
   // Let the amp settle while the task streams silence through DMA.
   delay(kAmpSettleMs);
