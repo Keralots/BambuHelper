@@ -301,6 +301,19 @@ bool isBoardPinFree(uint8_t pin) {
   if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM (qio_opi)
   if (pin > 48) return false;
 
+#elif defined(BOARD_IS_VIEWE_AMOLED175)
+  // VIEWE UEDX46466018E-WB-A (CO5300 QSPI 466x466); pads leave 3 and 8 free
+  if ((pin >= 11 && pin <= 14) || pin == 21) return false;                         // display RST/CS/D0/D3/D2
+  if (pin == 45 || pin == 47 || pin == 48) return false;                           // display enable/D1/SCK
+  if (pin == 9 || pin == 10 || pin == 17 || pin == 18) return false;               // touch INT/RST + shared I2C
+  if (pin >= 4 && pin <= 7) return false;                                          // NS4168 I2S + CTRL
+  if (pin == 1 || pin == 2 || pin == 42) return false;                             // microphone
+  if (pin == 15 || pin == 16 || pin == 46) return false;                           // IMU + RTC interrupts
+  if (pin >= 38 && pin <= 41) return false;                                        // microSD
+  if (pin == 19 || pin == 20) return false;                                        // USB CDC D-/D+
+  if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM (qio_opi)
+  if (pin > 48) return false;
+
 #elif defined(BOARD_IS_ES3C35P)
   // LCDwiki ES3C35P (ST77922 QSPI 320x480, touch inside the display IC)
   if (pin == 9 || pin == 10 || pin == 11 || pin == 12 || pin == 13 || pin == 14) return false; // display QSPI

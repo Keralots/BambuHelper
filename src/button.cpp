@@ -243,7 +243,7 @@ void sanitizeButtonPin() {
     if (reserved) { clash("WS28C reserved peripheral"); return; }
   }
 #endif
-#if defined(BOARD_IS_VIEWE350)
+#if defined(BOARD_IS_VIEWE350) || defined(BOARD_IS_VIEWE_AMOLED175)
   if (!isBoardPinFree(buttonPin)) { clash("onboard peripheral"); return; }
 #endif
 #if defined(USE_XPT2046)
