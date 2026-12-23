@@ -17,6 +17,8 @@ Usage:
     python merge_bins.py --board ws_lcd_350 # build Waveshare 3.5 firmware (community)
     python merge_bins.py --board freenove_fnk0104s # build Freenove FNK0104S 4.0 firmware (community)
     python merge_bins.py --board ws_amoled_175 # build Waveshare AMOLED 1.75 firmware (experimental)
+    python merge_bins.py --board viewe_amoled_175 # build VIEWE AMOLED 1.75 firmware (untested)
+    python merge_bins.py --board viewe_lcd_350 # build VIEWE 3.5 firmware (untested)
     python merge_bins.py --board jc3248w535 # build Guition JC3248W535 firmware
     python merge_bins.py --board sc05_x    # build Panlee SC05_X / ZX2D80CE02S firmware
     python merge_bins.py --all              # build all board variants
@@ -160,6 +162,22 @@ BOARDS = {
         'build_env': 'ws_amoled_175',
         'board_id': 'ws_amoled_175',
     },
+    'viewe_amoled_175': {                # community, untested
+        'build_dir': '.pio/build/viewe_amoled_175',
+        'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
+        'partitions_offset': 0x8000,
+        'firmware_offset': 0x10000,
+        'build_env': 'viewe_amoled_175',
+        'board_id': 'viewe_amoled_175',
+    },
+    'viewe_lcd_350': {                # community, untested
+        'build_dir': '.pio/build/viewe_lcd_350',
+        'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
+        'partitions_offset': 0x8000,
+        'firmware_offset': 0x10000,
+        'build_env': 'viewe_lcd_350',
+        'board_id': 'viewe_lcd_350',
+    },
     'jc3248w535': {
         'build_dir': '.pio/build/jc3248w535',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
@@ -241,6 +259,8 @@ BOARD_ALIASES = {
     'ws_lcd_28c': 'ws_lcd_28c',
     'amoled175': 'ws_amoled_175',
     'ws_amoled_175': 'ws_amoled_175',
+    'viewe_amoled_175': 'viewe_amoled_175',
+    'viewe_lcd_350': 'viewe_lcd_350',
     'jc': 'jc3248w535',
     'jc3248w535': 'jc3248w535',
     'sc01': 'wt32_sc01_plus',
