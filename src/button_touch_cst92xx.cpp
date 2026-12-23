@@ -33,13 +33,25 @@ static bool     lastDown    = false;
 static uint32_t lastFrameMs = 0;
 static const uint32_t DOWN_STALE_MS = 1000;
 
+// A failed read is ignored by the debouncer, so a controller that dies under a
+// finger would hold the press forever: report a release once the last good
+// read is stale.
+static TouchPoll readFailed() {
+  if (!seen || (lastDown && (millis() - lastFrameMs) <= DOWN_STALE_MS))
+    return {TouchEvent::Unavailable, false};
+  lastDown = false;
+  return {TouchEvent::None, false};
+}
+
 static bool cst92xxProbe(uint8_t a) {
   Wire.beginTransmission(a);
   return Wire.endTransmission(true) == 0;
 }
 
 #if defined(CST92XX_ALT_CST816_ADDR)
-static bool altActive = false;
+static bool     altActive = false;
+static uint32_t altOkMs   = 0;
+static const uint32_t ALT_RECOVER_MS = 5000;
 
 static bool altDetect() {
   Wire.beginTransmission(CST92XX_ALT_CST816_ADDR);
@@ -47,6 +59,7 @@ static bool altDetect() {
   Wire.write(0x01);
   if (Wire.endTransmission(true) != 0) return false;
   altActive = seen = true;
+  altOkMs = millis();
   Serial.printf("CST816 touch found instead of CST92xx (addr 0x%02X)\n", CST92XX_ALT_CST816_ADDR);
   return true;
 }
@@ -55,9 +68,22 @@ static TouchPoll altPoll() {
   Wire.beginTransmission(CST92XX_ALT_CST816_ADDR);
   Wire.write(0x02);   // finger count
   if (Wire.endTransmission(false) != 0 ||
-      Wire.requestFrom((uint8_t)CST92XX_ALT_CST816_ADDR, (uint8_t)1) != 1)
-    return {TouchEvent::Unavailable, false};
-  return {TouchEvent::None, (Wire.read() & 0x0F) > 0};
+      Wire.requestFrom((uint8_t)CST92XX_ALT_CST816_ADDR, (uint8_t)1) != 1) {
+    if ((millis() - altOkMs) > ALT_RECOVER_MS) {
+      // Asleep or hung: reset it and let touchPoll() detect it again.
+#ifdef CST92XX_RST
+      digitalWrite(CST92XX_RST, LOW);
+      delay(10);
+      digitalWrite(CST92XX_RST, HIGH);
+#endif
+      altActive = seen = lastDown = false;
+      return {TouchEvent::None, false};
+    }
+    return readFailed();
+  }
+  lastDown = (Wire.read() & 0x0F) > 0;
+  altOkMs = lastFrameMs = millis();
+  return {TouchEvent::None, lastDown};
 }
 #endif
 
@@ -133,9 +159,9 @@ TouchPoll touchPoll() {
   bool valid = false, down = false;
   if (!cst92xxRead(valid, down)) {
 #if defined(CST92XX_ALT_CST816_ADDR)
-    if (!seen) altDetect();
+    if (!seen && altDetect()) return altPoll();
 #endif
-    return {TouchEvent::Unavailable, false};
+    return readFailed();
   }
   if (!seen) {
     Serial.printf("CST92xx touch became responsive at runtime (addr 0x%02X)\n", CST92XX_ADDR);
