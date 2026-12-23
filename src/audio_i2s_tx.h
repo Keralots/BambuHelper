@@ -1,13 +1,13 @@
 #pragma once
 // One 16-bit stereo Philips I2S TX channel for the tone backends, on the IDF 5
-// channel driver (audio_i2s_tx.cpp). Every board with I2S audio is on core3;
+// channel driver (audio_i2s_tx.cpp). Every board with I2S audio is on core4;
 // the legacy driver/i2s.h must not come back next to it (IDF 5 aborts at boot).
 
 #include <Arduino.h>
 #include "core_compat.h"
 
 #if !CORE_IS_V3
-#error "I2S audio backends need the core3 toolchain (platform = ${core3.platform})"
+#error "I2S audio backends need the core4 toolchain (platform = ${core4.platform})"
 #endif
 
 struct I2sTxConfig {

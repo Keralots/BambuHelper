@@ -13,7 +13,7 @@ static gpio_num_t pinOrUnused(int pin) {
 }
 
 bool i2sTxBegin(const I2sTxConfig& c) {
-  i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG((i2s_port_t)c.port, I2S_ROLE_MASTER);
+  i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(c.port, I2S_ROLE_MASTER);
   chan.dma_desc_num  = c.dmaBufCount;
   chan.dma_frame_num = c.dmaBufFrames;
   chan.auto_clear    = true;            // underrun plays silence, not the last buffer

@@ -58,10 +58,10 @@ jobs:
           for f in ["platformio.ini"] + sorted(glob.glob("boards/*.ini")):
               text = open(f, encoding="utf-8").read()
               for name, body in re.findall(r"^\[env:([^\]]+)\]\n(.*?)(?=^\[|\Z)", text, re.M | re.S):
-                  cores = re.findall(r"^platform\s*=\s*\$\{(core[23])\.platform\}", body, re.M)
+                  cores = re.findall(r"^platform\s*=\s*\$\{(core[24])\.platform\}", body, re.M)
                   if len(cores) != 1:
                       sys.exit(f"::error::{f}: env {name} must name exactly one toolchain "
-                               "(platform = ${core2.platform} or ${core3.platform})")
+                               "(platform = ${core2.platform} or ${core4.platform})")
                   envs.append({"env": name, "core": cores[0]})
           print("envs=" + json.dumps(envs))
           EOF
@@ -76,8 +76,8 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.checks.outputs.envs) }}
     env:
-      # PlatformIO Core per toolchain: pioarduino (core3) needs >= 6.2.
-      PIO_VERSION: ${{ matrix.core == 'core3' && '6.2.0' || '6.1.19' }}
+      # PlatformIO Core per toolchain: pioarduino (core4) needs >= 6.2.
+      PIO_VERSION: ${{ matrix.core == 'core4' && '6.2.0' || '6.1.19' }}
     steps:
       - uses: actions/checkout@v4
 

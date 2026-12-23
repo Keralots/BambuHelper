@@ -1,5 +1,5 @@
 #pragma once
-// One RMT TX channel for a WS2812 pixel, on Arduino-ESP32 2.x and 3.x
+// One RMT TX channel for a WS2812 pixel, on Arduino-ESP32 2.x and 3.x+
 // (2.x hands out an rmt_obj_t*, 3.x addresses the channel by pin).
 
 #include "core_compat.h"
