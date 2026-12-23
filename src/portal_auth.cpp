@@ -4,7 +4,7 @@
 #include <WebServer.h>
 #include <time.h>
 #include <esp_random.h>
-#include <mbedtls/sha256.h>
+#include "sha256_compat.h"
 #include <mbedtls/base64.h>
 #include "config.h"
 #include "web_template.h"   // extern WebServer server; webAssetCssVersion()
@@ -47,14 +47,8 @@ static bool clockOk() { return time(nullptr) > (time_t)NTP_SYNCED_EPOCH; }
 // ---------------------------------------------------------------------------
 //  Helpers
 // ---------------------------------------------------------------------------
-static void hashPin(const char* pin, const uint8_t salt[8], uint8_t out[32]) {
-  mbedtls_sha256_context c;
-  mbedtls_sha256_init(&c);
-  mbedtls_sha256_starts(&c, 0);
-  mbedtls_sha256_update(&c, salt, 8);
-  mbedtls_sha256_update(&c, (const uint8_t*)pin, strlen(pin));
-  mbedtls_sha256_finish(&c, out);
-  mbedtls_sha256_free(&c);
+static bool hashPin(const char* pin, const uint8_t salt[8], uint8_t out[32]) {
+  return sha256Of(salt, 8, (const uint8_t*)pin, strlen(pin), out);
 }
 
 static bool ctEqual(const uint8_t* a, const uint8_t* b, size_t n) {
@@ -76,8 +70,7 @@ static bool screenPinLive() {
 static bool ownPinMatches(const char* pin) {
   if (!g_hasPin) return false;
   uint8_t h[32];
-  hashPin(pin, g_salt, h);
-  return ctEqual(h, g_hash, 32);
+  return hashPin(pin, g_salt, h) && ctEqual(h, g_hash, 32);
 }
 
 static bool screenPinMatches(const char* pin) {
@@ -359,8 +352,11 @@ static void handleSetConfig() {
   bool pinChanged = false;
   if (pin.length()) {
     if (!validPinFormat(pin, 4, 8)) { server.send(400, "text/plain", "PIN must be 4-8 digits."); return; }
-    for (int i = 0; i < 8; i++) g_salt[i] = (uint8_t)(esp_random() & 0xFF);
-    hashPin(pin.c_str(), g_salt, g_hash);
+    uint8_t salt[8], hash[32];
+    for (int i = 0; i < 8; i++) salt[i] = (uint8_t)(esp_random() & 0xFF);
+    if (!hashPin(pin.c_str(), salt, hash)) { server.send(500, "text/plain", "Could not store the PIN."); return; }
+    memcpy(g_salt, salt, sizeof(salt));
+    memcpy(g_hash, hash, sizeof(hash));
     g_hasPin = true;
     pinChanged = true;
   }
