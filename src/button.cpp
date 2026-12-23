@@ -3,6 +3,7 @@
 #include "buzzer.h"
 #include "button_touch_backend.h"
 #include "config.h"
+#include "led.h"   // isBoardPinFree()
 
 // Touch-driver specifics live in button_touch_<driver>.cpp behind the
 // button_touch_backend.h interface (mirrors the buzzer backends). This file owns
@@ -209,6 +210,10 @@ void sanitizeButtonPin() {
   if (buttonPin == CST92XX_INT) { clash("CST92xx touch INT"); return; }
   if (buttonPin == CST92XX_RST) { clash("CST92xx touch RST"); return; }
 #endif
+#if defined(USE_CHSC6540)
+  if (buttonPin == CHSC6540_SDA) { clash("CHSC6540 touch SDA"); return; }
+  if (buttonPin == CHSC6540_SCL) { clash("CHSC6540 touch SCL"); return; }
+#endif
 #if defined(BOARD_IS_AMOLED175)
   {
     // QSPI display, I2S audio, microSD, USB and flash/PSRAM. The header's
@@ -237,6 +242,9 @@ void sanitizeButtonPin() {
       (p >= 26 && p <= 37);                      // flash/PSRAM
     if (reserved) { clash("WS28C reserved peripheral"); return; }
   }
+#endif
+#if defined(BOARD_IS_VIEWE350)
+  if (!isBoardPinFree(buttonPin)) { clash("onboard peripheral"); return; }
 #endif
 #if defined(USE_XPT2046)
   if (buttonPin == TOUCH_CS)   { clash("XPT2046 CS");   return; }

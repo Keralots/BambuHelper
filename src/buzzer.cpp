@@ -2,6 +2,7 @@
 #include "buzzer_backend.h"
 #include "settings.h"
 #include "config.h"
+#include "led.h"   // isBoardPinFree()
 #include <time.h>
 
 void sanitizeBuzzerPin() {
@@ -44,6 +45,14 @@ void sanitizeBuzzerPin() {
       buzzerSettings.pin = 0;
       return;
     }
+  }
+#endif
+#if defined(BOARD_IS_VIEWE350)
+  // Onboard buzzer or a free header pin, nothing else.
+  if (buzzerSettings.pin != BUZZER_DEFAULT_PIN && !isBoardPinFree(buzzerSettings.pin)) {
+    Serial.printf("Buzzer: pin %d reserved on this board, disabling\n", buzzerSettings.pin);
+    buzzerSettings.pin = 0;
+    return;
   }
 #endif
 #if defined(BOARD_IS_WS200)

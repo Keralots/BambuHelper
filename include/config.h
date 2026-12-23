@@ -424,7 +424,8 @@
 // Fielded 16 MB devices never reflashed since v3.7.4 still carry the old
 // 1.75 MB OTA slot and will be told to repartition by the portal's update
 // checker; that is a known, accepted one-time migration.
-#if defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_WS154) || defined(BOARD_IS_WS200) || \
+#if defined(BOARD_IS_VIEWE350) || \
+    defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_WS154) || defined(BOARD_IS_WS200) || \
     defined(BOARD_IS_WS280) || defined(BOARD_IS_WS350) || \
     defined(BOARD_IS_JC3248W535) || defined(BOARD_IS_SC01PLUS) || \
     defined(BOARD_IS_ES3N28P) || defined(BOARD_IS_SC05X) || \
@@ -501,7 +502,7 @@
 // =============================================================================
 //  Physical button
 // =============================================================================
-#if defined(BOARD_IS_DIY) || defined(BOARD_IS_FNK0104S)
+#if defined(BOARD_IS_DIY) || defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_VIEWE350)
 #define BUTTON_DEFAULT_PIN    0       // no physical button assumed; user configures in web UI
 #elif defined(DISPLAY_240x320)
 #define BUTTON_DEFAULT_PIN    0       // CYD: GPIO4 is RGB LED, not usable
@@ -612,6 +613,9 @@
 // Waveshare AMOLED 1.75: sound is the ES8311 I2S codec, which ignores the pin.
 // The generic S3 default (GPIO 5) is a QSPI data line here.
 #define BUZZER_DEFAULT_PIN    0
+#elif defined(BOARD_IS_VIEWE350)
+// VIEWE UEDX32480035E: onboard passive buzzer behind a transistor.
+#define BUZZER_DEFAULT_PIN    38
 #elif defined(BOARD_IS_ES3C35P)
 // LCDwiki ES3C35P: no buzzer; audio is an ES8311 codec + amp, which has no GPIO
 // backend here. The generic S3 default (GPIO 5) is this board's SD CLK. Disable (0).

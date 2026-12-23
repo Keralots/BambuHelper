@@ -254,6 +254,17 @@ bool isBoardPinFree(uint8_t pin) {
   if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM (qio_opi)
   if (pin > 48) return false;
 
+#elif defined(BOARD_IS_VIEWE350)
+  // VIEWE UEDX32480035E-WB-A (ST7365P SPI + CHSC6540 I2C); header leaves 5-12 free
+  if (pin >= 1 && pin <= 4) return false;                                          // touch SDA/RST/SCL/INT
+  if (pin == 13) return false;                                                     // backlight
+  if ((pin >= 14 && pin <= 18) || pin == 21) return false;                         // microSD
+  if (pin == 38) return false;                                                     // onboard buzzer
+  if ((pin >= 39 && pin <= 42) || (pin >= 45 && pin <= 48)) return false;          // display SPI + IM0/IM1 straps
+  if (pin == 19 || pin == 20) return false;                                        // USB CDC D-/D+
+  if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM (qio_opi)
+  if (pin > 48) return false;
+
 #elif defined(BOARD_IS_SC01PLUS)
   // Panlee WT32-SC01 Plus (ST7796 8-bit 8080 parallel + FT6336 I2C)
   if (pin == 0 || pin == 3 || pin == 8 || pin == 9 ||
