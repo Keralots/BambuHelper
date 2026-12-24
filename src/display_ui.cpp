@@ -6366,7 +6366,7 @@ void updateDisplay() {
   // Round displays have no top LED bar (the rim ring replaces it), no shimmer.
   bool shimmer = currentScreen == SCREEN_PRINTING && !glowIsActive();
 #if HAS_UI_LVGL
-  if (uiLvglShowsPrint()) shimmer = false;
+  if (uiLvglOwnsScreen()) shimmer = false;
 #endif
   if (shimmer) {
     // The glow band owns the top edge while it runs - shimmer would fight it.
@@ -6517,6 +6517,12 @@ void updateDisplay() {
 #if HAS_TOUCH_ZONES
   if (forceRedraw) touchZonesClear();     // renderers re-register on this pass
 #endif
+  // On the large screens LVGL draws these itself (a screenshot still wants them).
+#if HAS_UI_LVGL
+  const bool lvglDraws = uiLvglOwnsScreen() && !screenCaptureActive();
+#else
+  const bool lvglDraws = false;
+#endif
   switch (currentScreen) {
     case SCREEN_SPLASH:
       // Splash shown in initDisplay(), auto-advance handled by main.cpp
@@ -6543,7 +6549,7 @@ void updateDisplay() {
       break;
 
     case SCREEN_IDLE:
-      drawIdle();
+      if (!lvglDraws) drawIdle();
       break;
 
     case SCREEN_DRY_PEEK:
@@ -6555,10 +6561,7 @@ void updateDisplay() {
       break;
 
     case SCREEN_PRINTING:
-#if HAS_UI_LVGL
-      if (uiLvglShowsPrint() && !screenCaptureActive()) break;   // the large screen draws its own
-#endif
-      drawPrinting();
+      if (!lvglDraws) drawPrinting();
       break;
 
     case SCREEN_SPLIT:
@@ -6598,7 +6601,7 @@ void updateDisplay() {
       break;
 
     case SCREEN_FINISHED:
-      drawFinished();
+      if (!lvglDraws) drawFinished();
       break;
 
     case SCREEN_CLOCK:

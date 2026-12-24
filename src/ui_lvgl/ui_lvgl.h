@@ -9,7 +9,7 @@
 // LVGL frontend of the large-screen boards. LVGL runs in its own task, so a
 // blocking network call in loop() never freezes the screen; only that task may
 // call lv_*. The classic screens still draw, into a 480x480 canvas in PSRAM
-// that this frontend shows until it has a screen of its own for each of them.
+// that this frontend shows wherever it has no screen of its own.
 
 // Panel up, touch up, task started. Called once from initDisplay().
 bool uiLvglBegin();
@@ -23,8 +23,8 @@ bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1);
 enum class UiTouch : uint8_t { Up, Down, Unknown };
 UiTouch uiLvglCanvasTouch();
 
-// The print view is on the glass, so the classic print screen need not draw.
-bool uiLvglShowsPrint();
+// The LVGL frontend draws the screen loop() is on, so the classic one need not.
+bool uiLvglOwnsScreen();
 
 // The frame being shown, native RGB565; nullptr before the first one.
 const uint16_t* uiLvglFrame(int16_t* w, int16_t* h);

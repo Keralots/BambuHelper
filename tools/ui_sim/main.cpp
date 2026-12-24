@@ -51,7 +51,6 @@ static void ams(UiModel& m, const char* title, int hum, int temp, std::vector<T>
   snprintf(a.temp, sizeof(a.temp), "%d\xC2\xB0", temp);
   a.humidityColor = hum <= 35 ? 0x00FF00 : hum <= 50 ? 0xFFFF00 : 0xFF7D00;
   a.trays = (uint8_t)t.size();
-  a.firstSlot = 1;
   a.active = (int8_t)active;
   for (size_t i = 0; i < t.size(); i++) {
     a.tray[i].present = t[i].type != nullptr;
@@ -177,5 +176,37 @@ int main(int argc, char** argv) {
   strcpy(w.speed, "Ludicrous"); w.speedColor = 0xFF0000; strcpy(w.power, "1180 W"); w.layer = 1105; w.layers = 12319;
   strcpy(w.door, "Door open"); w.doorColor = 0xFF7D00;
   gaugesUpdate(w, nullptr); run(1500); save(out, "6_worst_case");
+
+  UiModel r = p;
+  r.mode = UI_READY; r.progress = 0; r.job[0] = 0; r.plateGen = 0;
+  for (int i = 0; i < 6; i++) r.gauge[i].used = false;
+  gauge(r, 3, .07f, 0xFF7D00, "22", "", "Nozzle"); gauge(r, 4, .2f, 0x00FFFF, "25", "", "Bed"); gauge(r, 5, .5f, 0x00FF00, "30", "", "Chamber");
+  strcpy(r.state, "IDLE"); strcpy(r.info, "Ready"); strcpy(r.clock, "14:52"); strcpy(r.date, "Thursday, 24 December"); r.power[0] = 0;
+  gaugesUpdate(r, nullptr); run(1500); save(out, "7_ready");
+  strcpy(r.clock, "12:08"); strcpy(r.ampm, "PM"); r.amsCount = 0; memset(r.ams, 0, sizeof(r.ams)); r.filament[0] = 0;
+  gaugesUpdate(r, nullptr); run(1500); save(out, "8_ready_no_ams");
+
+  UiModel f = p;
+  f.mode = UI_DONE; f.progress = 1; f.info[0] = 0;
+  for (int i = 0; i < 6; i++) f.gauge[i].used = false;
+  gauge(f, 3, .4f, 0xFF7D00, "121", "", "Nozzle"); gauge(f, 4, .4f, 0x00FFFF, "48", "", "Bed"); gauge(f, 5, .5f, 0x00FF00, "30", "", "Chamber");
+  strcpy(f.state, "FINISH"); strcpy(f.headline, "Print complete!"); f.headlineColor = 0x00FF00; f.layer = f.layers;
+  strcpy(f.details, "Finished at 18:52 \xC2\xB7 216 layers \xC2\xB7 0.42 kWh");
+  makePlate(f, 0xD8A040);
+  gaugesUpdate(f, plate); run(1500); save(out, "9_done");
+
+  const std::vector<T> N = {{"PLA Basic", 0xFFFFFF, 77}, {"PLA Basic", 0x6F5034, 14}, {"PLA Basic", 0x0086D6, 85}, {"PETG Basic", 0xFFFFFF, 49},
+                            {"PLA Basic", 0xEC008C, 98}, {"PLA", 0xBB3D43, 82}, {"PLA Basic", 0xF4EE2A, 99}, {"PLA", 0x161616, 71}, {"PLA", 0xFFFFFF, -1}};
+  UiModel h3 = p;
+  strcpy(h3.printer, "H3C"); h3.amsCount = 0; memset(h3.ams, 0, sizeof(h3.ams));
+  ams(h3, "AMS 3H", 25, 34, N, 0);
+  h3.ams[0].drying = true; strcpy(h3.ams[0].dryLeft, "4h 43m \xC2\xB7 55\xC2\xB0"); h3.ams[0].tray[5].drying = h3.ams[0].tray[7].drying = true;
+  makePlate(h3, 0xD8A040);
+  gaugesUpdate(h3, plate); run(1500); save(out, "a_h3c");
+  UiModel p3 = p;
+  strcpy(p3.printer, "P3C"); p3.amsCount = 0; memset(p3.ams, 0, sizeof(p3.ams));
+  ams(p3, "AMS", 25, 34, std::vector<T>(N.begin(), N.begin() + 7), 3);
+  ams(p3, "AMS HT", 25, 34, {{"PETG", 0x8E9290, 100}});
+  gaugesUpdate(p3, nullptr); run(1500); save(out, "b_p3c_plus_ht");
   return 0;
 }

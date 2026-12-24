@@ -10,7 +10,7 @@
 
 static const int UI_GAUGES = 6;
 static const int UI_AMS_UNITS = 6;
-static const int UI_TRAYS = 4;
+static const int UI_TRAYS = 9;                  // AMS 3H; the others have 4 or 1
 static const int UI_HISTORY = 180;              // one sample per 10 s = 30 min
 static const int16_t UI_NO_SAMPLE = INT16_MIN;
 
@@ -26,6 +26,7 @@ struct UiTray {
   uint32_t color;
   int8_t   remain;          // percent, -1 = unknown
   char     type[16], left[8];
+  bool     drying;          // this very slot, where the unit says so
 };
 
 struct UiAms {
@@ -33,14 +34,16 @@ struct UiAms {
   char     humidity[8], temp[8];   // "" = not reported
   uint32_t humidityColor;
   bool     drying;
-  char     dryLeft[12];
-  uint8_t  trays;           // 1 or 4
-  uint8_t  firstSlot;       // number of the first tray: 1, or 5 / 9 on a split unit
+  char     dryLeft[24];     // time, and the heated zone's temperature if it has one
+  uint8_t  trays;
   int8_t   active;          // feeding tray, -1 = none
   UiTray   tray[UI_TRAYS];
 };
 
+enum UiMode : uint8_t { UI_PRINT, UI_READY, UI_DONE };
+
 struct UiModel {
+  UiMode   mode;
   uint32_t bg, panel, track, text, dim, accent;
 
   char     printer[24];
@@ -52,7 +55,10 @@ struct UiModel {
 
   float    progress;        // 0..1
   uint32_t progressColor;
-  UiGauge  gauge[UI_GAUGES];
+  UiGauge  gauge[UI_GAUGES];   // ready / done: only the lower row, 3..5
+  char     clock[8], ampm[4], date[40];        // ready
+  char     headline[32], details[64];          // done
+  uint32_t headlineColor;
   char     info[48];        // finish time, stage or alert
   uint32_t infoColor;
 

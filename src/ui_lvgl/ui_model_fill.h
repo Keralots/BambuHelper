@@ -4,7 +4,7 @@
 #include "ui_model.h"
 
 // loop() side of the model. Everything but the plate picture.
-void uiModelFill(UiModel& m, uint8_t slot);
+void uiModelFill(UiModel& m, uint8_t slot, UiMode mode);
 // Temperature history of every printer; call on each pass, it paces itself.
 void uiModelSample();
 

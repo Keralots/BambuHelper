@@ -66,6 +66,9 @@ struct AmsUnit {
   uint8_t  trayCount;             // actual trays parsed (4 for AMS2, 1 for AMS HT)
   uint8_t  trayBase;              // first tray id of this group: 0, or 4 / 8 on a split unit
   uint8_t  zone;                  // zone_info id the readings come from, AMS_ZONE_NONE = unit fields
+#if HAS_UI_LVGL
+  uint16_t dryMask;               // first group only: slots in the heated zone (bit = tray id)
+#endif
 };
 #define AMS_ZONE_NONE  255
 

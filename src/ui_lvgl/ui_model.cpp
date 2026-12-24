@@ -4,6 +4,7 @@
 #include "ui_model_fill.h"
 #include <Arduino.h>
 #include <math.h>
+#include <algorithm>
 #include "bambu_mqtt.h"
 #include "bambu_state.h"
 #include "display_gauges.h"
@@ -176,30 +177,51 @@ static void fillAms(UiModel& m, const AmsState& a) {
   for (int i = 0; i < a.unitCount && i < AMS_MAX_UNITS; i++) hts += a.units[i].id >= 128;
   for (int i = 0; i < a.unitCount && i < AMS_MAX_UNITS && m.amsCount < UI_AMS_UNITS; i++) {
     const AmsUnit& u = a.units[i];
-    if (!u.present) continue;
+    if (!u.present || u.trayBase) continue;      // later groups of a split unit join its first
     UiAms& o = m.ams[m.amsCount++];
-    char part[16];
+    int groups = 1;
+    while (i + groups < a.unitCount && i + groups < AMS_MAX_UNITS && a.units[i + groups].present &&
+           a.units[i + groups].id == u.id && a.units[i + groups].trayBase) groups++;
     if (u.id >= 128) {
       ht++;
       if (hts > 1) snprintf(o.title, sizeof(o.title), "%s HT %d", base, ht);
       else snprintf(o.title, sizeof(o.title), "%s HT", base);
-    } else if (formatAmsSplitLabel(part, sizeof(part), a, i)) {
-      snprintf(o.title, sizeof(o.title), "%s %s", base, part);
+    } else if (u.id == 32) {
+      snprintf(o.title, sizeof(o.title), "%s 3H", base);
+    } else if (groups > 1 || u.id >= 26) {
+      strlcpy(o.title, base, sizeof(o.title));
     } else {
-      snprintf(o.title, sizeof(o.title), "%s %c", base, u.id < 26 ? 'A' + u.id : '?');
+      snprintf(o.title, sizeof(o.title), "%s %c", base, 'A' + u.id);
     }
     utf8TrimPartial(o.title);
-    if (u.humidityRaw >= 1 && u.humidityRaw <= 100) snprintf(o.humidity, sizeof(o.humidity), "%u%%", u.humidityRaw);
-    o.humidityColor = rgb888(amsHumidityColor(u.humidityRaw, u.humidity, true));
-    if (u.temp > 0) snprintf(o.temp, sizeof(o.temp), "%.0f\xC2\xB0", u.temp);
-    o.drying = u.dryRemainMin > 0;
-    if (o.drying) duration(u.dryRemainMin, o.dryLeft, sizeof(o.dryLeft));
-    o.trays = u.trayCount == 1 ? 1 : UI_TRAYS;
-    o.firstSlot = u.trayBase + 1;
+    // A split unit has a heated zone (0) for drying and an ambient one with most slots.
+    const AmsUnit* air = &u;
+    const AmsUnit* heat = nullptr;
+    int trays = 0;
+    for (int g = 0; g < groups; g++) {
+      const AmsUnit& x = a.units[i + g];
+      if (x.zone != 0 && air->zone == 0) air = &x;
+      if (x.dryRemainMin > 0) heat = &x;
+      trays += x.trayCount;
+    }
+    if (air->humidityRaw >= 1 && air->humidityRaw <= 100) snprintf(o.humidity, sizeof(o.humidity), "%u%%", air->humidityRaw);
+    o.humidityColor = rgb888(amsHumidityColor(air->humidityRaw, air->humidity, true));
+    if (air->temp > 0) snprintf(o.temp, sizeof(o.temp), "%.0f\xC2\xB0", air->temp);
+    o.drying = heat != nullptr;
+    if (heat) {
+      duration(heat->dryRemainMin, o.dryLeft, sizeof(o.dryLeft));
+      const size_t n = strlen(o.dryLeft);
+      if (heat != air && heat->temp > 0) snprintf(o.dryLeft + n, sizeof(o.dryLeft) - n, " \xC2\xB7 %.0f\xC2\xB0", heat->temp);
+    }
+    o.trays = groups > 1 ? (trays > UI_TRAYS ? UI_TRAYS : trays) : u.trayCount == 1 ? 1 : AMS_TRAYS_PER_UNIT;
     o.active = -1;
     if (i < AMS_TRAY_UNITS) {
-      for (int t = 0; t < o.trays; t++) fillTray(o.tray[t], a.trays[i * AMS_TRAYS_PER_UNIT + t]);
-      if (a.activeTray < AMS_MAX_TRAYS && a.activeTray / AMS_TRAYS_PER_UNIT == i) o.active = a.activeTray % AMS_TRAYS_PER_UNIT;
+      for (int t = 0; t < o.trays && i * AMS_TRAYS_PER_UNIT + t < AMS_MAX_TRAYS; t++) {
+        fillTray(o.tray[t], a.trays[i * AMS_TRAYS_PER_UNIT + t]);
+        o.tray[t].drying = heat && (u.dryMask >> t & 1);
+      }
+      const int act = a.activeTray - i * AMS_TRAYS_PER_UNIT;
+      if (a.activeTray < AMS_MAX_TRAYS && act >= 0 && act < o.trays) o.active = act;
     } else if (a.activeTray == AMS_TRAY_OVERFLOW && a.ovUnitId == u.id && a.ovTrayId < UI_TRAYS) {
       fillTray(o.tray[a.ovTrayId], a.ovTray);
       o.active = a.ovTrayId;
@@ -248,8 +270,54 @@ static void infoLine(UiModel& m, const BambuState& s) {
   }
 }
 
-void uiModelFill(UiModel& m, uint8_t slot) {
+static void readyPart(UiModel& m, const BambuState& s) {
+  const time_t t = time(nullptr);
+  if (t >= (time_t)NTP_SYNCED_EPOCH) {
+    struct tm e;
+    localtime_r(&t, &e);
+    clockText(t, m.clock, sizeof(m.clock));
+    if (!netSettings.use24h) strlcpy(m.ampm, e.tm_hour < 12 ? "AM" : "PM", sizeof(m.ampm));
+    strftime(m.date, sizeof(m.date), "%A, %e %B", &e);
+  }
+  uint16_t dry = 0;
+  for (int i = 0; i < s.ams.unitCount && i < AMS_MAX_UNITS; i++) dry = std::max(dry, s.ams.units[i].dryRemainMin);
+  m.infoColor = m.accent;
+  if (dry) {
+    char left[12];
+    duration(dry, left, sizeof(left));
+    snprintf(m.info, sizeof(m.info), "Drying \xC2\xB7 %s", left);
+    m.infoColor = 0xFFB020;
+  } else if (!s.connected) {
+    strlcpy(m.info, "Offline", sizeof(m.info));
+    m.infoColor = m.dim;
+  } else if (printerWasCanceled(s)) {
+    strlcpy(m.info, "Canceled", sizeof(m.info));
+    m.infoColor = rgb888(CLR_YELLOW);
+  } else if (s.gcodeStateId == GCODE_FAILED) {
+    strlcpy(m.info, "Error", sizeof(m.info));
+    m.infoColor = rgb888(CLR_RED);
+  } else {
+    char at[16];
+    if (s.gcodeStateId == GCODE_FINISH && formatFinishClock(at, sizeof(at), s)) snprintf(m.info, sizeof(m.info), "Finished at %s", at);
+    else strlcpy(m.info, s.gcodeStateId == GCODE_FINISH ? "Print complete" : "Ready", sizeof(m.info));
+  }
+}
+
+static void donePart(UiModel& m, const BambuState& s, uint8_t slot) {
+  strlcpy(m.headline, "Print complete!", sizeof(m.headline));
+  m.headlineColor = rgb888(dispSettings.finishColor);
+  char at[16];
+  size_t n = 0;
+  if (formatFinishClock(at, sizeof(at), s)) n = snprintf(m.details, sizeof(m.details), "Finished at %s", at);
+  if (s.totalLayers && n < sizeof(m.details))
+    n += snprintf(m.details + n, sizeof(m.details) - n, "%s%u layers", n ? " \xC2\xB7 " : "", s.totalLayers);
+  const float kwh = tasmotaGetPrintKwhUsedForSlot(slot);
+  if (kwh > 0 && n < sizeof(m.details)) snprintf(m.details + n, sizeof(m.details) - n, "%s%.2f kWh", n ? " \xC2\xB7 " : "", kwh);
+}
+
+void uiModelFill(UiModel& m, uint8_t slot, UiMode mode) {
   memset(&m, 0, sizeof(m));
+  m.mode = mode;
   const PrinterSlot& p = printers[slot];
   const BambuState& s = p.state;
   const DisplaySettings& d = dispSettings;
@@ -276,8 +344,26 @@ void uiModelFill(UiModel& m, uint8_t slot) {
 
   m.progress = s.progress > 100 ? 1.0f : s.progress / 100.0f;
   m.progressColor = rgb888(d.progressBarColor);
-  for (int i = 0; i < UI_GAUGES; i++) fillGauge(m.gauge[i], p.config.gaugeSlots[i], s, slot, m);
-  infoLine(m, s);
+  if (mode == UI_PRINT) {
+    for (int i = 0; i < UI_GAUGES; i++) fillGauge(m.gauge[i], p.config.gaugeSlots[i], s, slot, m);
+    infoLine(m, s);
+  } else {
+    // The two tiles picked for these screens, and the chamber where it is known.
+    const uint8_t* pick = p.config.idleSlots;
+    fillGauge(m.gauge[3], pick[0], s, slot, m);
+    fillGauge(m.gauge[4], pick[1], s, slot, m);
+    if (s.chamberTemp > 0 && pick[0] != GAUGE_CHAMBER_TEMP && pick[1] != GAUGE_CHAMBER_TEMP)
+      fillGauge(m.gauge[5], GAUGE_CHAMBER_TEMP, s, slot, m);
+    if (mode == UI_READY) {
+      readyPart(m, s);
+      m.progress = 0;
+      m.job[0] = 0;
+    } else {
+      donePart(m, s, slot);
+      m.progress = 1;
+      m.progressColor = rgb888(d.finishColor);
+    }
+  }
   if (s.ams.present) fillAms(m, s.ams);
   feeding(m, s.ams);
 

@@ -704,6 +704,9 @@ static int amsApplyZones(AmsUnit* g, uint8_t groups, JsonArray zones) {
         g[i].zone = zid;
       }
     }
+#if HAS_UI_LVGL
+    if (zid == 0 && slots) g[0].dryMask = slots;
+#endif
     if (zid == 0) dry = z["dry_time"] | -1;
   }
   for (JsonObject z : zones) {
@@ -1037,6 +1040,9 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
                 }
                 amsSetReadings(g[i], unit);
               }
+#if HAS_UI_LVGL
+              if (zones.isNull() && (!prevUnits[unitIdx].present || prevUnits[unitIdx].id != uid)) g[0].dryMask = 0;
+#endif
               int dry = zones.isNull() ? -1 : amsApplyZones(g, groups, zones);
               if (dry < 0 && !unit["dry_time"].isNull()) dry = unit["dry_time"].as<uint16_t>();
 

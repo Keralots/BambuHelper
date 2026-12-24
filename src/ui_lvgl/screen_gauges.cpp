@@ -14,6 +14,11 @@ LV_FONT_DECLARE(ui_font_22b)
 LV_FONT_DECLARE(ui_font_32)
 LV_FONT_DECLARE(ui_font_44)
 LV_FONT_DECLARE(ui_font_54)
+LV_FONT_DECLARE(ui_font_clock)
+LV_FONT_DECLARE(ui_font_icons)
+
+#define ICON_HEAT "\xF3\xB1\xA9\x85"      // mdi heat-wave
+static const uint32_t HEAT = 0xFFB020;
 
 // --- Geometry ---------------------------------------------------------------
 static const int W = 1024, H = 600;
@@ -84,7 +89,7 @@ static int textW(const char* t, const lv_font_t* f) {
 
 // --- Objects ----------------------------------------------------------------
 struct GaugeUi { lv_obj_t *arc, *value, *sub, *label; float cur, target; int deg; };
-struct AmsUi { lv_obj_t* panel; lv_obj_t *title, *humidity, *temp; lv_obj_t* card[UI_TRAYS]; };
+struct AmsUi { lv_obj_t* panel; lv_obj_t *heat, *title, *humidity, *temp; lv_obj_t* card[UI_TRAYS]; };
 
 enum TopView : uint8_t { TOP_PLATE, TOP_CHART, TOP_VIEWS };
 
@@ -93,6 +98,8 @@ static struct {
   lv_obj_t *screen, *bar, *barFill, *name, *job, *state, *dot, *pages;
   GaugeUi gauge[UI_GAUGES];
   lv_obj_t* info;
+  lv_obj_t *clock, *ampm, *date;     // ready
+  lv_obj_t *headline, *details;      // done
   lv_obj_t* column;                 // rebuilt when the AMS set changes
   AmsUi ams[UI_AMS_UNITS];
   lv_obj_t *top, *plateBox, *plateDone, *plateLeft, *plateImgDone, *plateImgLeft, *layerNow, *layerOf, *plateFil;
@@ -113,7 +120,11 @@ struct Column { int rows, rowH, topH; };
 
 static Column columnFor(const UiModel& m) {
   int full = 0, single = 0;
-  for (int i = 0; i < m.amsCount && i < UI_AMS_UNITS; i++) (m.ams[i].trays > 1 ? full : single)++;
+  for (int i = 0; i < m.amsCount && i < UI_AMS_UNITS; i++) {
+    if (m.ams[i].trays > 4) full += 2;       // two staggered rows of cards
+    else if (m.ams[i].trays > 1) full++;
+    else single++;
+  }
   Column c = {full + (single + 1) / 2, 0, 0};
   if (c.rows == 0) c.topH = COL_H;
   else if (c.rows == 1) c.rowH = full ? 240 : 130;
@@ -137,7 +148,7 @@ static uint32_t signatureOf(const UiModel& m) {
 }
 
 // --- AMS --------------------------------------------------------------------
-// Card children: level, number, type, amount left.
+// Card children: level, number, type, amount left, drying mark.
 static lv_obj_t* makeCard(lv_obj_t* parent, int x, int y, int w, int h) {
   lv_obj_t* card = box(parent, x, y, w, h);
   lv_obj_set_style_radius(card, 8, 0);
@@ -149,6 +160,7 @@ static lv_obj_t* makeCard(lv_obj_t* parent, int x, int y, int w, int h) {
   lv_obj_set_pos(text(card, &ui_font_16b), 8, 4);
   text(card, &ui_font_16b);
   text(card, &ui_font_16);
+  lv_obj_align(text(card, &ui_font_icons), LV_ALIGN_TOP_RIGHT, -5, 5);
   return card;
 }
 
@@ -169,7 +181,9 @@ static void updateCard(lv_obj_t* card, const UiTray& t, int number, bool active,
   lv_obj_t* num = lv_obj_get_child(card, 1);
   lv_obj_t* type = lv_obj_get_child(card, 2);
   lv_obj_t* left = lv_obj_get_child(card, 3);
+  lv_obj_t* heat = lv_obj_get_child(card, 4);
   const int lineH = 19, textH = 2 * lineH + 6;
+  show(heat, t.present && t.drying);
   const bool twoLines = h >= textH;
 
   lv_obj_set_style_outline_width(card, active ? 3 : 0, 0);
@@ -205,6 +219,7 @@ static void updateCard(lv_obj_t* card, const UiTray& t, int number, bool active,
   // Each line takes the ink of whatever is behind its middle.
   auto inkAt = [&](int fromBottom) { return inkOn(lh >= fromBottom ? levelColor : body); };
   setText(num, b, inkAt(h - 14));
+  setText(heat, ICON_HEAT, inkAt(h - 14) == 0xFFFFFF ? HEAT : 0x8A3C00);
   char name[20];
   fitType(t.type, w - 14, name, sizeof(name));
   show(type, twoLines || !t.left[0]);
@@ -218,7 +233,7 @@ static void updateCard(lv_obj_t* card, const UiTray& t, int number, bool active,
 
 static void updateAms(AmsUi& a, const UiAms& u, const UiModel& m) {
   const char* title = u.title;
-  char dry[40];
+  char dry[56];
   if (u.drying) {
     snprintf(dry, sizeof(dry), "%s  %s", u.title, u.dryLeft);
     title = dry;
@@ -226,11 +241,13 @@ static void updateAms(AmsUi& a, const UiAms& u, const UiModel& m) {
   // Half-width panels have no room for the "AMS" in front of "HT 2".
   if (lv_obj_get_style_width(a.panel, LV_PART_MAIN) < COL_W)
     if (const char* sp = strchr(title, ' ')) title = sp + 1;
-  setText(a.title, title, u.drying ? 0xFFB020 : m.text);
+  show(a.heat, u.drying);
+  setText(a.heat, ICON_HEAT, HEAT);
+  setText(a.title, title, u.drying ? HEAT : m.text);
   setText(a.humidity, u.humidity, u.humidityColor);
   setText(a.temp, u.temp, m.dim);
   for (int i = 0; i < u.trays && i < UI_TRAYS; i++)
-    if (a.card[i]) updateCard(a.card[i], u.tray[i], u.trays > 1 ? u.firstSlot + i : 0, u.active == i, m);
+    if (a.card[i]) updateCard(a.card[i], u.tray[i], u.trays > 1 ? i + 1 : 0, u.active == i, m);
 }
 
 static void makeAms(AmsUi& a, const UiAms& u, int x, int y, int w, int h, const UiModel& m) {
@@ -242,14 +259,25 @@ static void makeAms(AmsUi& a, const UiAms& u, int x, int y, int w, int h, const 
   lv_obj_t* row = box(a.panel, 12, head - 26, w - 24, 22);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(row, 10, 0);
+  a.heat = text(row, &ui_font_icons);
+  lv_obj_set_style_margin_right(a.heat, 8, 0);     // margins: a flex gap also counts hidden items
   a.title = text(row, &ui_font_16b);
   lv_obj_set_flex_grow(a.title, 1);
   lv_label_set_long_mode(a.title, LV_LABEL_LONG_MODE_DOTS);
   lv_obj_set_height(a.title, 20);
   a.humidity = text(row, &ui_font_16);
   a.temp = text(row, &ui_font_16);
-  const int n = u.trays > 1 ? UI_TRAYS : 1;
+  lv_obj_set_style_margin_left(a.humidity, 8, 0);
+  lv_obj_set_style_margin_left(a.temp, 10, 0);
+  const int n = u.trays > UI_TRAYS ? UI_TRAYS : u.trays > 1 ? u.trays : 1;
+  if (n > 4) {
+    // As on the printer's own screen: 2 4 6 8 over 1 3 5 7 9, half a step apart.
+    const int step = 2 * (w - 24 + GAP) / (n + 1), cw = step - GAP;
+    const int ch = (h - head - 10 - GAP) / 2;
+    for (int i = 0; i < n; i++)
+      a.card[i] = makeCard(a.panel, 12 + i / 2 * step + (i % 2 ? step / 2 : 0), head + (i % 2 ? 0 : ch + GAP), cw, ch);
+    return;
+  }
   const int cardW = (w - 24 - GAP * (n - 1)) / n;
   for (int i = 0; i < n; i++) a.card[i] = makeCard(a.panel, 12 + i * (cardW + GAP), head, cardW, h - head - 10);
 }
@@ -410,8 +438,9 @@ static void buildColumn(const UiModel& m) {
   int singles = 0, half = 0;
   for (int i = 0; i < m.amsCount && i < UI_AMS_UNITS; i++) {
     if (m.ams[i].trays <= 1) { singles++; continue; }
-    makeAms(ui.ams[i], m.ams[i], 0, y, COL_W, c.rowH, m);
-    y += c.rowH + GAP;
+    const int h = m.ams[i].trays > 4 ? 2 * c.rowH + GAP : c.rowH;
+    makeAms(ui.ams[i], m.ams[i], 0, y, COL_W, h, m);
+    y += h + GAP;
   }
   // One-slot units share a row in pairs.
   for (int i = 0; i < m.amsCount && i < UI_AMS_UNITS; i++) {
@@ -553,6 +582,23 @@ lv_obj_t* gaugesCreate(GaugesTapCb onName) {
   lv_obj_set_style_text_align(ui.info, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_long_mode(ui.info, LV_LABEL_LONG_MODE_DOTS);
 
+  // Upper half of the ready / done screens, in place of the first gauge row.
+  lv_obj_t* row = box(ui.screen, 0, 74, INFO_W, 140);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+  lv_obj_set_style_pad_column(row, 12, 0);
+  ui.clock = text(row, &ui_font_clock);
+  ui.ampm = text(row, &ui_font_32);
+  lv_obj_set_style_pad_bottom(ui.ampm, 24, 0);
+  const struct { lv_obj_t** l; const lv_font_t* f; int y; } LINES[] = {
+    {&ui.date, &ui_font_22, 222}, {&ui.headline, &ui_font_44, 118}, {&ui.details, &ui_font_22, 182}};
+  for (const auto& d : LINES) {
+    *d.l = text(ui.screen, d.f);
+    lv_obj_set_pos(*d.l, 0, d.y);
+    lv_obj_set_width(*d.l, INFO_W);
+    lv_obj_set_style_text_align(*d.l, LV_TEXT_ALIGN_CENTER, 0);
+  }
+
   ui.column = box(ui.screen, COL_X, COL_Y, COL_W, COL_H);
 
   ui.foot = box(ui.screen, 0, FOOT_Y, W, H - FOOT_Y);
@@ -613,6 +659,12 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
     lv_obj_set_width(ui.barFill, (int)(W * ui.barCur + 0.5f));
   }
   setText(ui.info, m.info, m.infoColor);
+  setText(ui.clock, m.clock, m.text);
+  setText(ui.ampm, m.ampm, m.dim);
+  show(ui.ampm, m.ampm[0]);
+  setText(ui.date, m.date, m.dim);
+  setText(ui.headline, m.headline, m.headlineColor);
+  setText(ui.details, m.details, m.dim);
 
   for (int i = 0; i < m.amsCount && i < UI_AMS_UNITS; i++) if (ui.ams[i].panel) updateAms(ui.ams[i], m.ams[i], m);
   updateTop(m, plate);
@@ -623,6 +675,7 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
   setText(ui.filament, m.filament, m.text);
   snprintf(b, sizeof(b), "L%u/%u", m.layer, m.layers);
   setText(ui.layer, b, m.text);
+  show(lv_obj_get_parent(ui.layer), m.mode == UI_PRINT);
   show(lv_obj_get_parent(ui.power), m.power[0]);
   setText(ui.powerIcon, LV_SYMBOL_CHARGE, 0xFFD400);
   setText(ui.power, m.power, m.text);
