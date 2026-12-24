@@ -144,7 +144,6 @@ BOARDS = {
         'board_id': 'ws_lcd_28c',
     },
     'ws_p4_7b': {
-        'build_dir': '.pio-core4/build/ws_p4_7b',    # tools/pio.ps1 keeps core4 builds apart
         'bootloader_offset': 0x2000,    # ESP32-P4
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
