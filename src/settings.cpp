@@ -626,6 +626,9 @@ void loadSettings() {
   }
   dispSettings.hideClockDate = prefs.getBool("dsp_clkhd", def.hideClockDate);
   dispSettings.showClockInfo = prefs.getBool("dsp_clkif", def.showClockInfo);
+#if HAS_UI_LVGL
+  dispSettings.uiPanel = prefs.getUChar("dsp_uipnl", 0) == 1;
+#endif
   dispSettings.amsTrayTypes = prefs.getBool("dsp_amst", def.amsTrayTypes);
   dispSettings.amsGrams = prefs.getBool("dsp_amsg", def.amsGrams);
   dispSettings.buttonPowerControl = prefs.getBool("dsp_btpw", def.buttonPowerControl);
@@ -1009,6 +1012,9 @@ void saveSettings() {
   prefs.putUChar("dsp_clkds", dispSettings.clockDateSize);
   prefs.putBool("dsp_clkhd", dispSettings.hideClockDate);
   prefs.putBool("dsp_clkif", dispSettings.showClockInfo);
+#if HAS_UI_LVGL
+  prefs.putUChar("dsp_uipnl", dispSettings.uiPanel);
+#endif
   prefs.putBool("dsp_amst", dispSettings.amsTrayTypes);
   prefs.putBool("dsp_amsg", dispSettings.amsGrams);
   prefs.putBool("dsp_btpw", dispSettings.buttonPowerControl);

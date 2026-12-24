@@ -567,6 +567,7 @@ R"rawliteral(
     <div class="card-head"><div><h3>Style</h3><p>Which gauges show is set per printer under <a href="#" onclick="loadSection('printer');return false">Printer &rarr; Gauge Layout</a>.</p></div></div>
 %ROUND_SKIN_ROW%
 %CARD_SKIN_ROW%
+%UI_PANEL_ROW%
     <label class="check-row">
       <input type="checkbox" id="abar" value="1" %ABAR% onchange="toggleSetting('abar',this.checked)">
       <label for="abar">Animated progress bar (shimmer effect)</label>
@@ -1514,7 +1515,7 @@ R"rawliteral(
 <div class="scrim" id="scrim"></div>
 <div class="toast" id="toast" role="status" aria-live="polite">Saved!</div>
 
-<script>var DEV={board:'%BOARD%',fw:'%FW_VER%',flashMb:'%FLASHMB%',otaSlot:'%OTASLOT%',round:'%ISROUND%',fixedAudio:'%FIXED_AUDIO%',audioVol:'%AUDIO_VOL%',hmsFull:'%HMSFULL%',boardBtn:'%BOARDBTN%'};</script>
+<script>var DEV={board:'%BOARD%',fw:'%FW_VER%',flashMb:'%FLASHMB%',otaSlot:'%OTASLOT%',round:'%ISROUND%',lvgl:'%ISLVGL%',fixedAudio:'%FIXED_AUDIO%',audioVol:'%AUDIO_VOL%',hmsFull:'%HMSFULL%',boardBtn:'%BOARDBTN%'};</script>
 <script src="/app.js?v=%JSVER%"></script>
 </body>
 </html>

@@ -113,6 +113,9 @@ struct DisplaySettings {
   uint8_t  clockTimeSize;  // 0=Auto, 1=Normal(1.0x), 2=Medium(1.5x), 3=Large(2.0x). Auto = Large on >=480, Medium on >=320, else Normal.
   uint8_t  clockDateSize;  // 0=Auto (match effective time size), 1=Normal(1.0x), 2=Medium(1.5x), 3=Large(2.0x). Clamped down if the date wouldn't fit.
   bool     hideClockDate;  // minimalist mode: time only, no date line
+#if HAS_UI_LVGL
+  uint8_t  uiPanel;        // panel over the AMS: 0 = plate preview, chart without one; 1 = chart
+#endif
   bool     showClockInfo;  // footer on the idle/clock screen: each configured printer's name + LAN IP
   bool     amsTrayTypes;   // show per-tray filament-type label under AMS bars (portrait strip); off = taller bars, no text
   bool     amsGrams;       // filament left as grams (remain% x tray_weight) where the spool reports a weight

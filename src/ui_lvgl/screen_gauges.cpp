@@ -111,7 +111,8 @@ static struct {
   lv_obj_t *alert, *alertText, *alertCode;   // over the foot while an error is active
   lv_image_dsc_t plate;
   uint32_t signature, plateGen, historyGen;
-  bool     built, viewPicked;
+  bool     built, viewPicked, chartFirst;
+  char     jobSeen[128];            // a tap on the panel lasts for one job
   TopView  view;
   int16_t  topH;
   uint8_t  easing;
@@ -397,11 +398,15 @@ static void updateTop(const UiModel& m, const uint16_t* plate) {
     lv_image_set_src(ui.plateImgLeft, &ui.plate);
     lv_obj_invalidate(ui.top);
   }
-  const uint32_t before = ui.plateGen;
   ui.plateGen = have ? m.plateGen : 0;
   // Preview while there is a picture, chart otherwise, until someone taps.
-  if (!ui.viewPicked || (ui.view == TOP_PLATE && !have) || (!before && have && ui.view == TOP_PLATE)) {
-    ui.view = have ? TOP_PLATE : TOP_CHART;
+  if (m.chartFirst != ui.chartFirst || strcmp(m.job, ui.jobSeen)) {
+    ui.chartFirst = m.chartFirst;
+    snprintf(ui.jobSeen, sizeof(ui.jobSeen), "%s", m.job);
+    ui.viewPicked = false;
+  }
+  if (!ui.viewPicked || (ui.view == TOP_PLATE && !have)) {
+    ui.view = have && !m.chartFirst ? TOP_PLATE : TOP_CHART;
     showTopView();
   }
   const int px = lv_obj_get_style_x(ui.plateLeft, LV_PART_MAIN), py = 10;

@@ -403,6 +403,7 @@ void uiModelFill(UiModel& m, uint8_t slot, UiMode mode) {
     m.alertColor = rgb888(c);
   }
 
+  m.chartFirst = d.uiPanel == 1;
   m.easing = d.gaugeSmoothing;
   m.tempMax = d.nozzleScaleMax ? d.nozzleScaleMax : GAUGE_NOZZLE_SCALE_DEFAULT;
   m.historyColor[0] = rgb888(d.nozzle.arc);

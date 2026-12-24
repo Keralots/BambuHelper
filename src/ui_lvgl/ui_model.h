@@ -76,6 +76,7 @@ struct UiModel {
   int8_t   rssi;            // the printer's own WiFi, 0 = unknown
 
   uint32_t plateGen;        // 0 = no picture, changes with the pixels
+  bool     chartFirst;      // chart rather than the preview until a tap
   int16_t  plateSize;       // side in px; native RGB565, passed separately
 
   char     alert[160];      // worst active error, "" = none; takes the bottom bar

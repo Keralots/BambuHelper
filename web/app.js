@@ -1419,6 +1419,20 @@ function applyCardsHints(){
   });
 }
 
+/* The 7" boards draw their own screens; settings of the classic ones that have
+   no effect there stay out of sight (and keep their saved values). */
+function applyLargeScreen(){
+  if (DEV.lvgl !== '1') return;
+  [['rotation','.card'],['glowm','.card'],['abar','.check-row'],['timem','.field'],['hidelp','.check-row'],
+   ['clk_size','.field'],['clk_dsize','.field']].forEach(function(p){
+    var el = document.getElementById(p[0]), box = el && el.closest(p[1]);
+    if (!box) return;
+    box.style.display = 'none';
+    var next = box.nextElementSibling;
+    if (next && next.classList.contains('help-text')) next.style.display = 'none';
+  });
+}
+
 function toggleSetting(key, on){
   var val = (on === true) ? '1' : (on === false) ? '0' : String(on);
   fetch('/save/toggle',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'key='+key+'&val='+encodeURIComponent(val)})
@@ -2106,6 +2120,7 @@ applyThemeMode(document.documentElement.getAttribute('data-theme') || 'dark');
   initHelpTips();
   initDirtyTracking();
   applyCardsHints();
+  applyLargeScreen();
   // Initial section: URL hash, else last visited (localStorage), else printer.
   // Printer Errors only exists on boards that compiled its markup in, so it
   // joins the list only when the page actually carries it.

@@ -942,6 +942,9 @@ static void handleToggleSetting() {
   else if (key == "l8s")     dispSettings.landscape8Slots = on;
   else if (key == "p9s")     dispSettings.portrait9Slots = on;
   else if (key == "clkinfo") dispSettings.showClockInfo = on;
+#if HAS_UI_LVGL
+  else if (key == "uipanel") dispSettings.uiPanel = on;
+#endif
   else if (key == "amst")    dispSettings.amsTrayTypes = on;
   else if (key == "amsg")    dispSettings.amsGrams = on;
   else if (key == "btnpwr") {
@@ -1863,6 +1866,9 @@ static void handleSettingsExport() {
   disp["clockDateSize"] = dispSettings.clockDateSize;
   disp["hideClockDate"] = dispSettings.hideClockDate;
   disp["showClockInfo"] = dispSettings.showClockInfo;
+#if HAS_UI_LVGL
+  disp["uiPanel"] = dispSettings.uiPanel;
+#endif
   disp["amsTrayTypes"] = dispSettings.amsTrayTypes;
   disp["amsGrams"] = dispSettings.amsGrams;
   disp["landscape8Slots"] = dispSettings.landscape8Slots;
@@ -2248,6 +2254,9 @@ static void handleSettingsImportFinish() {
     }
     if (disp["hideClockDate"].is<bool>()) dispSettings.hideClockDate = disp["hideClockDate"].as<bool>();
     if (disp["showClockInfo"].is<bool>()) dispSettings.showClockInfo = disp["showClockInfo"].as<bool>();
+#if HAS_UI_LVGL
+    if (disp["uiPanel"].is<uint8_t>()) dispSettings.uiPanel = disp["uiPanel"].as<uint8_t>() == 1;
+#endif
     if (disp["amsTrayTypes"].is<bool>())  dispSettings.amsTrayTypes = disp["amsTrayTypes"].as<bool>();
     if (disp["amsGrams"].is<bool>())      dispSettings.amsGrams = disp["amsGrams"].as<bool>();
     if (disp["landscape8Slots"].is<bool>()) dispSettings.landscape8Slots = disp["landscape8Slots"].as<bool>();
