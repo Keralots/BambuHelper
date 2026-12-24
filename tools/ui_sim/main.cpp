@@ -219,6 +219,7 @@ int main(int argc, char** argv) {
   strcpy(al.alert, "AMS A Slot 4 filament has run out. Please insert a new filament and resume the print from the printer's screen.");
   strcpy(al.alertCode, "0700-2300-0001-0004"); al.alertColor = 0xFF7D00;
   strcpy(al.state, "ERR"); al.stateColor = 0xFF7D00;
+  al.ams[3].drying = true; strcpy(al.ams[3].dryLeft, "11h 20m");
   gaugesUpdate(al, nullptr); run(1500); save(out, "c_alert");
 
   static UiErrors e;

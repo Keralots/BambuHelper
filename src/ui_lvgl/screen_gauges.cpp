@@ -243,8 +243,11 @@ static void updateAms(AmsUi& a, const UiAms& u, const UiModel& m) {
     title = dry;
   }
   // Half-width panels have no room for the "AMS" in front of "HT 2".
-  if (lv_obj_get_style_width(a.panel, LV_PART_MAIN) < COL_W)
+  const bool half = lv_obj_get_style_width(a.panel, LV_PART_MAIN) < COL_W;
+  if (half)
     if (const char* sp = strchr(title, ' ')) title = sp + 1;
+  show(a.humidity, !(half && u.drying));           // the time left needs their place
+  show(a.temp, !(half && u.drying));
   show(a.heat, u.drying);
   setText(a.heat, ICON_HEAT, HEAT);
   setText(a.title, title, u.drying ? HEAT : m.text);
