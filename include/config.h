@@ -656,6 +656,19 @@
 #define BUZZER_DEFAULT_PIN    5       // S3: GPIO 5
 #endif
 
+// Codec / I2S amp boards play at a set volume; a buzzer pin knows only on and off.
+#if defined(BOARD_HAS_ES8311_AUDIO) || defined(BOARD_HAS_NS4168_AUDIO)
+#define AUDIO_HAS_VOLUME  1
+#else
+#define AUDIO_HAS_VOLUME  0
+#endif
+// Percent. The 7B's kit speaker is loud: 100 there is far past comfortable.
+#if defined(BOARD_IS_WS_P4_7B)
+#define AUDIO_VOLUME_DEFAULT  15
+#else
+#define AUDIO_VOLUME_DEFAULT  100
+#endif
+
 #if defined(DISPLAY_CYD)
 // 2.8" ESP32-32E CYD clone (lcdwiki.com/2.8inch_ESP32-32E_Display): same
 // display/touch/backlight pinout as the classic ESP32-2432S028, but the

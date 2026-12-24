@@ -1431,6 +1431,10 @@ static void handleLightSet() {
 static void handleBuzzerTest() {
   uint8_t snd = 0;
   if (server.hasArg("sound")) snd = server.arg("sound").toInt();
+#if AUDIO_HAS_VOLUME
+  // Heard before it is saved, like the edge glow test.
+  if (server.hasArg("vol")) buzzerSettings.volume = (uint8_t)constrain(server.arg("vol").toInt(), 0, 100);
+#endif
   if (snd <= 2) buzzerPlay((BuzzerEvent)snd);
   else if (snd == 4) buzzerPlay(BUZZ_BED_COOLDOWN);
   server.send(200, "application/json", "{\"status\":\"ok\"}");
@@ -1575,6 +1579,9 @@ static void handleSaveRotation() {
     uint8_t bp = server.arg("buzpin").toInt();
     if (bp > 0 && bp <= 48) buzzerSettings.pin = bp;
   }
+#if AUDIO_HAS_VOLUME
+  if (server.hasArg("buzvol")) buzzerSettings.volume = (uint8_t)constrain(server.arg("buzvol").toInt(), 0, 100);
+#endif
   if (server.hasArg("buzqs")) {
     int qs = server.arg("buzqs").toInt();
     if (qs >= 0 && qs <= 23) buzzerSettings.quietStartHour = qs;
@@ -1985,6 +1992,9 @@ static void handleSettingsExport() {
   JsonObject buz = doc["buzzer"].to<JsonObject>();
   buz["enabled"] = buzzerSettings.enabled;
   buz["pin"] = buzzerSettings.pin;
+#if AUDIO_HAS_VOLUME
+  buz["volume"] = buzzerSettings.volume;
+#endif
   buz["quietStart"] = buzzerSettings.quietStartHour;
   buz["quietEnd"] = buzzerSettings.quietEndHour;
   buz["buttonClick"] = buzzerSettings.buttonClick;
@@ -2416,6 +2426,9 @@ static void handleSettingsImportFinish() {
       uint8_t qe = buz["quietEnd"].as<uint8_t>();
       if (qe <= 23) buzzerSettings.quietEndHour = qe;
     }
+#if AUDIO_HAS_VOLUME
+    if (buz["volume"].is<uint8_t>())  buzzerSettings.volume = min<uint8_t>(buz["volume"].as<uint8_t>(), 100);
+#endif
     if (buz["buttonClick"].is<bool>()) buzzerSettings.buttonClick = buz["buttonClick"].as<bool>();
     if (buz["bedCooldownAlert"].is<bool>()) buzzerSettings.bedCooldownAlert = buz["bedCooldownAlert"].as<bool>();
     if (buz["bedCooldownThresholdC"].is<uint8_t>()) {

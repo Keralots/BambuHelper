@@ -829,6 +829,8 @@ void loadSettings() {
     Serial.printf("Buzzer: migrated stale pin 26 -> %d\n", buzzerSettings.pin);
   }
 #endif
+  buzzerSettings.volume = prefs.getUChar("buz_vol", AUDIO_VOLUME_DEFAULT);
+  if (buzzerSettings.volume > 100) buzzerSettings.volume = 100;
   buzzerSettings.quietStartHour = prefs.getUChar("buz_qstart", 0);
   buzzerSettings.quietEndHour = prefs.getUChar("buz_qend", 0);
   buzzerSettings.buttonClick = prefs.getBool("buz_click", false);
@@ -1283,6 +1285,9 @@ void saveBuzzerSettings() {
   prefs.begin(NVS_NAMESPACE, false);
   prefs.putBool("buz_on", buzzerSettings.enabled);
   prefs.putUChar("buz_pin", buzzerSettings.pin);
+#if AUDIO_HAS_VOLUME
+  prefs.putUChar("buz_vol", buzzerSettings.volume);
+#endif
   prefs.putUChar("buz_qstart", buzzerSettings.quietStartHour);
   prefs.putUChar("buz_qend", buzzerSettings.quietEndHour);
   prefs.putBool("buz_click", buzzerSettings.buttonClick);

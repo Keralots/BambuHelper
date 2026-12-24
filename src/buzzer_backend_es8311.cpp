@@ -34,8 +34,17 @@ constexpr uint8_t ES_REG_DAC_37 = 0x37;
 constexpr uint32_t kSampleRate     = 16000;
 constexpr size_t   kFramesPerChunk = 128;           // per DMA buffer
 constexpr size_t   kChunkSamples   = kFramesPerChunk * 2;  // stereo
-constexpr int16_t  kToneAmplitude  = 9000;
-constexpr uint8_t  kCodecVolume    = 75;            // percent
+#ifndef AUDIO_TONE_PEAK
+#define AUDIO_TONE_PEAK  9000
+#endif
+#ifndef AUDIO_CODEC_VOLUME
+#define AUDIO_CODEC_VOLUME  75
+#endif
+#ifndef AUDIO_PA_SETTLE_MS
+#define AUDIO_PA_SETTLE_MS  100
+#endif
+constexpr int16_t  kToneAmplitude  = AUDIO_TONE_PEAK;
+constexpr uint8_t  kCodecVolume    = AUDIO_CODEC_VOLUME;   // percent
 
 // Envelope for click-free transitions between tones
 constexpr uint16_t kEnvMax  = 256;
@@ -55,6 +64,7 @@ volatile uint16_t gCurrentFreq  = 0;
 volatile uint32_t gPhaseStep    = 0;
 volatile uint16_t gTargetGain   = 0;
 volatile uint16_t gCurrentGain  = 0;
+volatile int32_t  gPeak         = 0;
 
 // Internal state
 bool     gWireReady   = false;
@@ -225,7 +235,7 @@ void fillChunk(int16_t* out) {
     if (gCurrentGain > 0 && step != 0) {
       uint8_t idx = (uint8_t)(gPhase >> 24);
       int32_t raw = gWaveTable[idx];
-      int64_t scaled = (int64_t)raw * kToneAmplitude * gCurrentGain;
+      int64_t scaled = (int64_t)raw * gPeak * gCurrentGain;
       sample = (int16_t)(scaled / ((int64_t)32767 * kEnvMax));
       gPhase += step;
     }
@@ -272,7 +282,7 @@ void ensureTaskStarted() {
 // audibly clipped while immediately repeated sounds played fine. The delay is
 // invisible to melody timing (buzzer.cpp arms the step timer after this
 // returns), it only postpones the first sound's onset.
-constexpr uint32_t kPaSettleMs = 100;
+constexpr uint32_t kPaSettleMs = AUDIO_PA_SETTLE_MS;
 
 bool ensureAudioRunning() {
   if (gAudioState == AUDIO_RUNNING) return true;
@@ -361,6 +371,7 @@ void buzzerBackendInit() {
 
 void buzzerBackendApplyStep(uint16_t freq) {
   if (freq > 0) {
+    gPeak = audioTonePeak(kToneAmplitude);
     if (!ensureAudioRunning()) return;
     gIdleStartMs = 0;  // reset idle timer
     if (gPhaseStep == 0) {

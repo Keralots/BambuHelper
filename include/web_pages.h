@@ -1012,6 +1012,10 @@ static const char PAGE_HTML_2[] PROGMEM = R"rawliteral(
         <input type="number" id="buzpin" class="mono" min="1" max="48" value="%BUZ_PIN%" style="max-width:120px">
       </div>
       <div id="buzFixedAudioInfo" class="help-text" style="display:none">Built-in sound hardware. No GPIO configuration needed.</div>
+      <div class="field" id="buzVolRow" style="display:none">
+        <label for="buzvol">Volume: <span id="buzVolVal">%BUZ_VOL%</span>%</label>
+        <input type="range" id="buzvol" min="0" max="100" step="5" value="%BUZ_VOL%" oninput="document.getElementById('buzVolVal').textContent=this.value">
+      </div>
       <div class="field">
         <label>Quiet hours (optional)</label>
         <div class="hstack" style="gap:var(--sp-2)">
@@ -1510,7 +1514,7 @@ R"rawliteral(
 <div class="scrim" id="scrim"></div>
 <div class="toast" id="toast" role="status" aria-live="polite">Saved!</div>
 
-<script>var DEV={board:'%BOARD%',fw:'%FW_VER%',flashMb:'%FLASHMB%',otaSlot:'%OTASLOT%',round:'%ISROUND%',fixedAudio:'%FIXED_AUDIO%',hmsFull:'%HMSFULL%',boardBtn:'%BOARDBTN%'};</script>
+<script>var DEV={board:'%BOARD%',fw:'%FW_VER%',flashMb:'%FLASHMB%',otaSlot:'%OTASLOT%',round:'%ISROUND%',fixedAudio:'%FIXED_AUDIO%',audioVol:'%AUDIO_VOL%',hmsFull:'%HMSFULL%',boardBtn:'%BOARDBTN%'};</script>
 <script src="/app.js?v=%JSVER%"></script>
 </body>
 </html>

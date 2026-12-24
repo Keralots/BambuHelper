@@ -21,6 +21,7 @@ constexpr uint32_t kSampleRate     = 16000;
 constexpr size_t   kFramesPerChunk = 128;           // per DMA buffer
 constexpr size_t   kChunkSamples   = kFramesPerChunk * 2;  // stereo
 constexpr int16_t  kToneAmplitude  = 9000;
+volatile int32_t   gPeak           = 0;
 
 // Envelope for click-free transitions between tones
 constexpr uint16_t kEnvMax  = 256;
@@ -109,7 +110,7 @@ void fillChunk(int16_t* out) {
     if (gCurrentGain > 0 && step != 0) {
       uint8_t idx = (uint8_t)(gPhase >> 24);
       int32_t raw = gWaveTable[idx];
-      int64_t scaled = (int64_t)raw * kToneAmplitude * gCurrentGain;
+      int64_t scaled = (int64_t)raw * gPeak * gCurrentGain;
       sample = (int16_t)(scaled / ((int64_t)32767 * kEnvMax));
       gPhase += step;
     }
@@ -225,6 +226,7 @@ void buzzerBackendInit() {
 
 void buzzerBackendApplyStep(uint16_t freq) {
   if (freq > 0) {
+    gPeak = audioTonePeak(kToneAmplitude);
     if (!ensureAudioRunning()) return;
     gIdleStartMs = 0;  // reset idle timer
     if (gPhaseStep == 0) {

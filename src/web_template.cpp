@@ -801,6 +801,8 @@ static bool resolvePlaceholder(const char* name, String& out) {
 #endif
     return true;
   }
+  if (strcmp(name, "BUZ_VOL") == 0)       { out = String(buzzerSettings.volume); return true; }
+  if (strcmp(name, "AUDIO_VOL") == 0)     { out = AUDIO_HAS_VOLUME ? "1" : "0"; return true; }
   if (strcmp(name, "BUZ_QS") == 0)        { out = String(buzzerSettings.quietStartHour); return true; }
   if (strcmp(name, "BUZ_QE") == 0)        { out = String(buzzerSettings.quietEndHour); return true; }
   if (strcmp(name, "BUZ_CLICK") == 0)     { out = buzzerSettings.buttonClick ? "checked" : ""; return true; }

@@ -308,6 +308,7 @@ struct BuzzerSettings {
   bool buttonClick;          // play click sound on button press
   bool bedCooldownAlert;          // play second alert when bed cools after print
   uint8_t bedCooldownThresholdC;  // bed temperature threshold (20-80 C)
+  uint8_t volume;                 // percent, AUDIO_HAS_VOLUME boards only
 };
 
 // Status LED settings (optional, PWM dimmable)
