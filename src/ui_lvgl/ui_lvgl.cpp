@@ -71,6 +71,10 @@ static void*     s_glowBuf = nullptr;
 static std::atomic<bool> s_dark{false};              // panel off: every tap is a wake-up
 static std::atomic<bool> s_nerd{false};              // name tapped: classic screen + stats
 static std::atomic<uint8_t> s_shown{PAGE_CLASSIC};   // what is on the glass
+static std::atomic<bool> s_toClassic{false};         // waiting for loop() to repaint the canvas
+static std::atomic<bool> s_classicFresh{false};      // ... which it has
+static bool      s_sendingInFrame = false;           // UI task
+static std::atomic<bool> s_sendingShown{false};      // "Sending..." was presented
 static uint32_t  s_tapUntil = 0;                     // a button of ours stands in for a classic tap
 static std::atomic<const uint16_t*> s_front{nullptr};
 
@@ -99,7 +103,10 @@ static void flushCb(lv_display_t* d, const lv_area_t*, uint8_t* px) {
   if (lv_display_flush_is_last(d)) {
     const uint32_t t0 = micros();
     s_front = (const uint16_t*)px;
-    if (panelDsiPresent((const uint16_t*)px)) s_frames++;
+    if (panelDsiPresent((const uint16_t*)px)) {
+      s_frames++;
+      if (s_sendingInFrame && s_shown == PAGE_MESSAGE) s_sendingShown = true;
+    }
     else {
       s_health.missedSync++;
       s_redrawAll = true;   // the two framebuffers may no longer match
@@ -316,10 +323,25 @@ static void uiTask(void*) {
       else if (s_page == PAGE_CLOCK) clockUpdate(s_clock);
       else if (s_page == PAGE_MESSAGE) messageUpdate(s_message);
       else gaugesUpdate(s_model, s_plate);
+      s_sendingInFrame = s_page == PAGE_MESSAGE && s_message.sending;
     }
     const Page want = s_nerd ? PAGE_CLASSIC : s_page;
-    if (want != s_shown) {
+    // The canvas is stale while a page of ours is up: have it repainted first.
+    static uint32_t askedAt = 0;
+    bool ready = true;
+    if (want == PAGE_CLASSIC && s_shown != PAGE_CLASSIC) {
+      if (!s_toClassic) {
+        s_classicFresh = false;
+        s_toClassic = true;
+        askedAt = now;
+      }
+      ready = s_classicFresh || now - askedAt > 800;     // loop() may be stuck in a network call
+    } else {
+      s_toClassic = false;
+    }
+    if (want != s_shown && ready) {
       s_shown = want;
+      s_toClassic = false;
       if (want == PAGE_CLASSIC) placeClassic();      // the background colour may have changed
       lv_screen_load(s_pages[want]);
     }
@@ -388,7 +410,7 @@ static void collectStatus(Status& st) {
 }
 
 // Builds the model and hands it over. The picture is copied only when it changed.
-static void pushModel(UiMode mode) {
+static bool pushModel(UiMode mode) {
   static UiModel next;
   static uint32_t plateSeen = 0;
   const uint8_t slot = rotState.displayIndex < MAX_PRINTERS ? rotState.displayIndex : 0;
@@ -403,7 +425,7 @@ static void pushModel(UiMode mode) {
       next.plateSize = size;
     }
   }
-  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return;
+  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return false;
   if (px && gen != plateSeen) {
     for (int32_t i = 0; i < (int32_t)size * size; i++) s_plate[i] = (uint16_t)(px[i] >> 8 | px[i] << 8);   // sprite bytes are swapped
     plateSeen = gen;
@@ -412,49 +434,50 @@ static void pushModel(UiMode mode) {
   s_modelNew = true;
   s_page = PAGE_GAUGES;
   xSemaphoreGive(s_lock);
+  return true;
 }
 
-static void pushClock() {
+static bool pushClock() {
   static UiClock next;
   uiClockFill(next);
-  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return;
+  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return false;
   s_clock = next;
   s_modelNew = true;
   s_page = PAGE_CLOCK;
   xSemaphoreGive(s_lock);
+  return true;
 }
 
 // The plug confirm fires its blocking command only once "Sending..." is up.
-static void pushMessage(const UiMessage& next) {
-  static bool sendingPushed = false;
-  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return;
-  PowerConfirmView v;
-  const bool sending = getScreenState() == SCREEN_POWER_CONFIRM && powerConfirmGetView(&v) && v.phase == 2;
-  if (sending && sendingPushed && !s_modelNew && s_shown == PAGE_MESSAGE) powerConfirmMarkSendingDrawn();
-  sendingPushed = sending;
+static bool pushMessage() {
+  static UiMessage next;
+  if (!uiMessageFill(next)) return true;
+  if (!next.sending) s_sendingShown = false;
+  else if (s_sendingShown) powerConfirmMarkSendingDrawn();
+  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return false;
   s_message = next;
   s_modelNew = true;
   s_page = PAGE_MESSAGE;
   xSemaphoreGive(s_lock);
+  return true;
 }
 
-static void pushErrors() {
+static bool pushErrors() {
   static UiErrors next;
   uiErrorsFill(next, rotState.displayIndex < MAX_PRINTERS ? rotState.displayIndex : 0);
-  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return;
+  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return false;
   s_errors = next;
   s_modelNew = true;
   s_page = PAGE_ERRORS;
   xSemaphoreGive(s_lock);
+  return true;
 }
 
 // Which of our screens stands in for the classic one loop() is on.
-static UiMessage s_nextMessage;          // loop() side
-
 static Page pageFor(UiMode* mode) {
   if (getScreenState() == SCREEN_HMS) return PAGE_ERRORS;
   if (getScreenState() == SCREEN_CLOCK) return dispSettings.pongClock ? PAGE_CLASSIC : PAGE_CLOCK;
-  if (uiMessageFill(s_nextMessage)) return PAGE_MESSAGE;
+  if (uiIsMessage()) return PAGE_MESSAGE;
   switch (getScreenState()) {
     case SCREEN_PRINTING: *mode = UI_PRINT; return PAGE_GAUGES;
     case SCREEN_FINISHED: *mode = UI_DONE;  return PAGE_GAUGES;
@@ -463,7 +486,7 @@ static Page pageFor(UiMode* mode) {
   }
 }
 
-bool uiLvglOwnsScreen() { return s_shown != PAGE_CLASSIC; }
+bool uiLvglOwnsScreen() { return s_shown != PAGE_CLASSIC && !s_toClassic; }
 
 const uint16_t* uiLvglFrame(int16_t* w, int16_t* h) {
   *w = DSI_W;
@@ -490,6 +513,7 @@ bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1) {
   }
 
   uiModelSample();
+  s_dark = getScreenState() == SCREEN_OFF || isNightBlackout();
   {
     GlowLook g = {};
     uint16_t c = 0;
@@ -500,32 +524,42 @@ bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1) {
     portEXIT_CRITICAL(&s_glowMux);
   }
   static uint32_t lastModel = 0;
-  static bool shownBefore = false;
-  s_dark = getScreenState() == SCREEN_OFF || isNightBlackout();
-  static UiMode lastMode = UI_PRINT;
-  UiMode mode = lastMode;
+  static ScreenState lastScreen = SCREEN_SPLASH;
+  static uint8_t lastSlot = 0;
+  UiMode mode = UI_PRINT;
   const Page page = pageFor(&mode);
   if (page != PAGE_CLASSIC) {
     // The hold ring of the plug confirm wants a smoother pace than the rest.
     const uint32_t every = getScreenState() == SCREEN_POWER_CONFIRM ? 40 : 250;
-    if (now - lastModel >= every || mode != lastMode || page != s_page) {
-      lastModel = now;
-      lastMode = mode;
-      if (page == PAGE_ERRORS) pushErrors();
-      else if (page == PAGE_CLOCK) pushClock();
-      else if (page == PAGE_MESSAGE) pushMessage(s_nextMessage);
-      else pushModel(mode);
+    if (now - lastModel >= every || page != s_page || getScreenState() != lastScreen || rotState.displayIndex != lastSlot) {
+      const bool done = page == PAGE_ERRORS ? pushErrors() : page == PAGE_CLOCK ? pushClock()
+                      : page == PAGE_MESSAGE ? pushMessage() : pushModel(mode);
+      if (done) {
+        lastModel = now;
+        lastScreen = getScreenState();
+        lastSlot = rotState.displayIndex;
+      }
     }
   } else if (s_page != PAGE_CLASSIC && xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) == pdTRUE) {
     s_page = PAGE_CLASSIC;
     xSemaphoreGive(s_lock);
   }
-  // The classic screen slept while ours was up: repaint it whole.
-  if (shownBefore && !uiLvglOwnsScreen()) triggerDisplayTransition();
-  shownBefore = uiLvglOwnsScreen();
+  // The classic screen slept while ours was up: repaint it whole, and let the UI
+  // switch to it once a frame drawn after the request has been handed over.
+  static bool asked = false;
+  static uint32_t askedMs = 0;
+  const bool toClassic = s_toClassic;
+  if (toClassic && !asked) {
+    triggerDisplayTransition();
+    askedMs = now;
+  }
+  asked = toClassic;
+  // Long enough for a throttled display pass; nothing left to hand over = done.
+  const bool repainted = toClassic && now - askedMs > DISPLAY_UPDATE_MS + 50;
 
   const bool rows = canvas && y0 <= y1;
   const bool status = now - lastStatus >= 2000;
+  if (repainted && !rows) s_classicFresh = true;
   if (!rows && !status && !statusPending) return true;
   if (status) {
     collectStatus(next);      // may talk to the C6: outside the lock
@@ -539,6 +573,7 @@ bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1) {
     memcpy(s_canvas + (size_t)y0 * CANVAS_W, canvas + (size_t)y0 * CANVAS_W, (size_t)(y1 - y0 + 1) * CANVAS_W * 2);
     if (y0 < s_dirtyY0) s_dirtyY0 = y0;
     if (y1 > s_dirtyY1) s_dirtyY1 = y1;
+    if (repainted) s_classicFresh = true;
   }
   xSemaphoreGive(s_lock);
   return true;

@@ -538,6 +538,7 @@ static void powerConfirm(UiMessage& m) {
   const char* name = v.name && v.name[0] ? v.name : "printer";
   if (v.phase == 2) {
     strlcpy(m.big, "Sending...", sizeof(m.big));
+    m.sending = true;
     return;
   }
   if (v.phase == 3) {
@@ -554,6 +555,21 @@ static void powerConfirm(UiMessage& m) {
   if (v.warn) lineOf(m, "It is printing right now", 0xFFFFFF);
   lineOf(m, "Hold anywhere to confirm, tap to cancel", m.dim);
   if (v.offline) lineOf(m, "The plug does not answer", v.warn ? 0xFFFFFF : rgb888(CLR_ORANGE));
+}
+
+bool uiIsMessage() {
+  switch (getScreenState()) {
+    case SCREEN_AP_MODE:
+    case SCREEN_CONNECTING_WIFI:
+    case SCREEN_WIFI_CONNECTED:
+    case SCREEN_CONNECTING_MQTT:
+    case SCREEN_OTA_UPDATE:
+    case SCREEN_PORTAL_PIN:
+    case SCREEN_POWER_CONFIRM: return true;
+    case SCREEN_IDLE:          return displayedPrinterOff() || !isPrinterConfigured(rotState.displayIndex);
+    case SCREEN_PRINTING:      return displayedPrinterOff();
+    default:                   return false;
+  }
 }
 
 bool uiMessageFill(UiMessage& m) {
@@ -635,7 +651,7 @@ bool uiMessageFill(UiMessage& m) {
       return true;
     case SCREEN_PORTAL_PIN: {
       const char* pin = portalAuthScreenPin();
-      if (!pin) return true;                    // main.cpp closes the screen next loop
+      if (!pin) return false;                   // main.cpp closes the screen next loop
       strlcpy(m.title, "Portal PIN", sizeof(m.title));
       strlcpy(m.big, pin, sizeof(m.big));
       m.digits = true;

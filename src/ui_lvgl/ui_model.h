@@ -134,6 +134,7 @@ struct UiMessage {
   uint32_t lineColor[UI_MESSAGE_LINES];
   UiArt    art;
   float    value;           // 0..1 for bar and ring
+  bool     sending;         // the plug command waits until this frame is on the glass
   char     qr[160], qrHint[48];
 };
 

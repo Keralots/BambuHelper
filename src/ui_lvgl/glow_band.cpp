@@ -88,6 +88,8 @@ static void paint(uint32_t now) {
         }
       }
       a = a * g.look.fade / 255;
+      // In a corner both edges shine: fade by the distance to the nearer one.
+      const int edge = s % 2 ? T : LV_MIN(i, len - 1 - i);
       for (int t = 0; t < T; t++) {
         uint32_t pa, pc = c;
         if (a == 0) {
@@ -99,7 +101,7 @@ static void paint(uint32_t now) {
           pa = a * (near <= 1 ? 255 : near <= 3 ? 130 : 24) >> 8;
           if (g.look.rainbow) pc = hue(b1 <= b2 ? h1 : h2);
         } else {
-          pa = a * rowA[t] >> 8;
+          pa = a * rowA[LV_MIN(t, edge)] >> 8;
         }
         const uint32_t v = pa << 24 | pc;
         switch (s) {
