@@ -47,10 +47,12 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tools'))
+import toolchain  # noqa: E402
+
 # Canonical board configurations. board_id must match BOARD_VARIANT used by OTA.
 BOARDS = {
     'esp32s3': {
-        'build_dir': '.pio/build/esp32s3',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -58,7 +60,6 @@ BOARDS = {
         'board_id': 'esp32s3',
     },
     'esp32s3_round': {
-        'build_dir': '.pio/build/esp32s3_round',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -66,7 +67,6 @@ BOARDS = {
         'board_id': 'esp32s3_round',
     },
     'esp32s3_zero': {
-        'build_dir': '.pio/build/esp32s3_zero',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -74,7 +74,6 @@ BOARDS = {
         'board_id': 'esp32s3_zero',
     },
     'esp32s3_zero_320': {
-        'build_dir': '.pio/build/esp32s3_zero_320',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -82,7 +81,6 @@ BOARDS = {
         'board_id': 'esp32s3_zero_320',
     },
     'cyd': {
-        'build_dir': '.pio/build/cyd',
         'bootloader_offset': 0x1000,    # Standard ESP32 starts at 0x1000
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -90,7 +88,6 @@ BOARDS = {
         'board_id': 'cyd',
     },
     'tzt_2432': {
-        'build_dir': '.pio/build/tzt_2432',
         'bootloader_offset': 0x1000,    # Standard ESP32 starts at 0x1000
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -98,7 +95,6 @@ BOARDS = {
         'board_id': 'tzt_2432',
     },
     'cyd_2432s024': {
-        'build_dir': '.pio/build/cyd_2432s024',
         'bootloader_offset': 0x1000,    # Standard ESP32 starts at 0x1000
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -106,7 +102,6 @@ BOARDS = {
         'board_id': 'cyd_2432s024',
     },
     'ws_lcd_200': {
-        'build_dir': '.pio/build/ws_lcd_200',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -114,7 +109,6 @@ BOARDS = {
         'board_id': 'ws_lcd_200',
     },
     'ws_lcd_154': {
-        'build_dir': '.pio/build/ws_lcd_154',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -122,7 +116,6 @@ BOARDS = {
         'board_id': 'ws_lcd_154',
     },
     'ws_lcd_280': {
-        'build_dir': '.pio/build/ws_lcd_280',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -130,7 +123,6 @@ BOARDS = {
         'board_id': 'ws_lcd_280',
     },
     'ws_lcd_350': {
-        'build_dir': '.pio/build/ws_lcd_350',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -138,7 +130,6 @@ BOARDS = {
         'board_id': 'ws_lcd_350',
     },
     'freenove_fnk0104s': {               # community (#212)
-        'build_dir': '.pio/build/freenove_fnk0104s',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -146,7 +137,6 @@ BOARDS = {
         'board_id': 'freenove_fnk0104s',
     },
     'ws_lcd_28c': {                      # community / untested (issue #171)
-        'build_dir': '.pio/build/ws_lcd_28c',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -162,7 +152,6 @@ BOARDS = {
         'board_id': 'ws_p4_7b',
     },
     'ws_amoled_175': {                   # community
-        'build_dir': '.pio/build/ws_amoled_175',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -170,7 +159,6 @@ BOARDS = {
         'board_id': 'ws_amoled_175',
     },
     'jc3248w535': {
-        'build_dir': '.pio/build/jc3248w535',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -178,7 +166,6 @@ BOARDS = {
         'board_id': 'jc3248w535',
     },
     'wt32_sc01_plus': {                  # community / experimental (issue #123)
-        'build_dir': '.pio/build/wt32_sc01_plus',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -186,7 +173,6 @@ BOARDS = {
         'board_id': 'wt32_sc01_plus',
     },
     'es3n28p': {                         # community (issue #125), hw-unconfirmed
-        'build_dir': '.pio/build/es3n28p',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -194,7 +180,6 @@ BOARDS = {
         'board_id': 'es3n28p',
     },
     'sc05_x': {                          # community / experimental (ZX2D80CE02S)
-        'build_dir': '.pio/build/sc05_x',
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -202,7 +187,6 @@ BOARDS = {
         'board_id': 'sc05_x',
     },
     'esp32c3': {
-        'build_dir': '.pio/build/esp32c3',
         'bootloader_offset': 0x0,       # ESP32-C3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -210,7 +194,6 @@ BOARDS = {
         'board_id': 'esp32c3',
     },
     'esp32c3_round': {
-        'build_dir': '.pio/build/esp32c3_round',
         'bootloader_offset': 0x0,       # ESP32-C3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
@@ -329,9 +312,9 @@ def build_outputs(version, board, ota_only=False, full_only=False):
 def create_ota_binary(out_dir, out_path, board):
     """Copy firmware.bin as OTA update file."""
     cfg = BOARDS[board]
-    firmware = os.path.join(cfg['build_dir'], 'firmware.bin')
+    firmware = os.path.join(toolchain.build_dir(cfg['build_env']), 'firmware.bin')
     if not os.path.exists(firmware):
-        print(f"Error: {firmware} not found. Run 'pio run -e {cfg['build_env']}' first.")
+        print(f"Error: {firmware} not found. Build {cfg['build_env']} first.")
         return False
 
     os.makedirs(out_dir, exist_ok=True)
@@ -347,7 +330,7 @@ def create_ota_binary(out_dir, out_path, board):
 def merge_binaries(out_dir, out_path, board):
     """Merge bootloader + partitions + boot_app0 + firmware into a single flashable binary."""
     cfg = BOARDS[board]
-    build_dir = cfg['build_dir']
+    build_dir = toolchain.build_dir(cfg['build_env'])
     bootloader = os.path.join(build_dir, 'bootloader.bin')
     partitions = os.path.join(build_dir, 'partitions.bin')
     firmware = os.path.join(build_dir, 'firmware.bin')
@@ -375,7 +358,7 @@ def merge_binaries(out_dir, out_path, board):
 
     for path in [bootloader, partitions, firmware]:
         if not os.path.exists(path):
-            print(f"Error: {path} not found. Run 'pio run -e {cfg['build_env']}' first.")
+            print(f"Error: {path} not found. Build {cfg['build_env']} first.")
             return False
 
     os.makedirs(out_dir, exist_ok=True)
