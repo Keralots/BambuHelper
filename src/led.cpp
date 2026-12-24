@@ -1,6 +1,7 @@
 #include "led.h"
 #include "settings.h"
 #include "config.h"
+#include "panel_dsi_boards.h"
 #include "core_compat.h"
 #include <Arduino.h>
 #if HAS_LED_PIXEL
@@ -235,6 +236,9 @@ bool isBoardPinFree(uint8_t pin) {
   if (pin == 19 || pin == 20) return false;                                        // USB CDC D-/D+
   if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM
   if (pin > 48) return false;
+
+#elif PANEL_IS_MIPI_DSI
+  if (dsiBoardPinReserved(pin)) return false;
 
 #elif defined(BOARD_IS_WS350)
   // Waveshare ESP32-S3-Touch-LCD-3.5 (ST7796 SPI + FT6336/TCA9554 I2C)

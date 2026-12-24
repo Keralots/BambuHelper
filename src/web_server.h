@@ -1,8 +1,11 @@
 #ifndef WEB_SERVER_H
 #define WEB_SERVER_H
 
+#include <esp_system.h>
+
 void initWebServer();
 void handleWebServer();
+const char* resetReasonText(esp_reset_reason_t r);
 
 #ifdef ENABLE_OTA_AUTO
 bool        isOtaAutoInProgress();

@@ -214,6 +214,27 @@
 #define PANEL_CO5300_FRAME_SPRITE  0
 #endif
 
+// MIPI-DSI panel (ESP32-P4), driven by src/panel_dsi.cpp instead of a LovyanGFX
+// panel. HAS_UI_LVGL: those boards run the LVGL frontend in src/ui_lvgl/, and the
+// classic screens draw into a PSRAM canvas it shows.
+#if defined(BOARD_IS_WS_P4_7B) || defined(BOARD_IS_VIEWE_P4_7)
+#define PANEL_IS_MIPI_DSI  1
+#define HAS_UI_LVGL        1
+#else
+#define PANEL_IS_MIPI_DSI  0
+#define HAS_UI_LVGL        0
+#endif
+
+// WiFi runs on an ESP32-C6 next to the main chip (ESP-Hosted over SDIO).
+#define WIFI_VIA_COPROCESSOR  PANEL_IS_MIPI_DSI
+
+// Backlight PWM input is inverted (low = full brightness).
+#if defined(BOARD_IS_WS_P4_7B)
+#define BACKLIGHT_ACTIVE_LOW  1
+#else
+#define BACKLIGHT_ACTIVE_LOW  0
+#endif
+
 #if PANEL_REQUIRES_AXS_FRAME_SPRITE || PANEL_CO5300_FRAME_SPRITE
 #define PANEL_HAS_FRAME_SPRITE  1
 #else
@@ -430,7 +451,8 @@
     defined(BOARD_IS_ES3N28P) || defined(BOARD_IS_SC05X) || \
     defined(BOARD_IS_ES3C35P) || \
     defined(BOARD_IS_SENSECAP) || defined(BOARD_IS_AMOLED216) || \
-    defined(BOARD_IS_WS28C) || defined(BOARD_IS_AMOLED175)
+    defined(BOARD_IS_WS28C) || defined(BOARD_IS_AMOLED175) || \
+    HAS_UI_LVGL
 #define HAS_FULL_HMS_TABLE  1
 #else
 #define HAS_FULL_HMS_TABLE  0
@@ -509,6 +531,8 @@
 #define BUTTON_DEFAULT_PIN    0       // 2.8C: touch is the input; GPIO4 is the battery ADC
 #elif defined(BOARD_IS_AMOLED175)
 #define BUTTON_DEFAULT_PIN    0       // AMOLED 1.75: touch is the input; GPIO4 is QSPI D0
+#elif HAS_UI_LVGL
+#define BUTTON_DEFAULT_PIN    0       // touch is the input
 #elif defined(BOARD_IS_SENSECAP)
 #define BUTTON_DEFAULT_PIN    38      // SenseCAP Indicator: GPIO38 (inverted, normally HIGH)
 #else
@@ -518,7 +542,7 @@
 // =============================================================================
 //  Display refresh
 // =============================================================================
-#if defined(BOARD_IS_SENSECAP) || defined(BOARD_IS_WS28C)
+#if defined(BOARD_IS_SENSECAP) || defined(BOARD_IS_WS28C) || HAS_UI_LVGL
 #define DISPLAY_UPDATE_MS          100    // ~10 Hz refresh (PSRAM framebuffer can handle it)
 #else
 #define DISPLAY_UPDATE_MS          250    // ~4 Hz refresh rate
@@ -559,7 +583,7 @@
 // =============================================================================
 //  Buzzer (optional passive buzzer)
 // =============================================================================
-#if defined(BOARD_IS_DIY) || defined(BOARD_IS_FNK0104S)
+#if defined(BOARD_IS_DIY) || defined(BOARD_IS_FNK0104S) || PANEL_IS_MIPI_DSI
 // No buzzer assumed on this board profile; GPIO assignments remain available
 // for the display, touch controller and future peripherals.
 #define BUZZER_DEFAULT_PIN    0

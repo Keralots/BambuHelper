@@ -25,6 +25,7 @@
 #include "hms_lookup.h"
 #include "portal_auth.h"
 #include "touch_zones.h"
+#include "ui_lvgl/ui_lvgl.h"
 #include <WebServer.h>
 #include <ArduinoJson.h>
 #include <Update.h>
@@ -576,6 +577,17 @@ static void handleStatus() {
   doc["ip"] = WiFi.localIP().toString();
   doc["mac"] = WiFi.macAddress();
   doc["board"] = BOARD_VARIANT;   // which build this is, for remote diagnosis
+#if HAS_UI_LVGL
+  {
+    const UiHealth h = uiLvglHealth();
+    JsonObject ui = doc["ui"].to<JsonObject>();
+    ui["fps"] = h.fps;
+    ui["render_max_ms"] = h.renderMaxMs;
+    ui["loop_max_ms"] = h.loopMaxMs;
+    ui["loop_worst_ms"] = h.loopWorstMs;
+    ui["missed_sync"] = h.missedSync;
+  }
+#endif
   doc["flash_kb"] = ESP.getFlashChipSize() / 1024;
 #if defined(BOARD_HAS_PSRAM) || defined(CONFIG_SPIRAM_SUPPORT)
   doc["psram_kb"] = ESP.getPsramSize() / 1024;
@@ -632,7 +644,7 @@ static void handleReset() {
 }
 
 // Why the chip last booted - tells a brownout from a panic from an OTA reboot.
-static const char* resetReasonText(esp_reset_reason_t r) {
+const char* resetReasonText(esp_reset_reason_t r) {
   switch (r) {
     case ESP_RST_POWERON:   return "poweron";
     case ESP_RST_EXT:       return "external";

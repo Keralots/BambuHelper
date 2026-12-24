@@ -1310,6 +1310,61 @@ public:
 };
 static LGFX_FNK0104S _tft_instance;
 
+#elif HAS_UI_LVGL
+// No panel behind this one: the classic screens draw into a PSRAM canvas that
+// the LVGL frontend shows (src/ui_lvgl/). Native RGB565, as LVGL reads it.
+#include <lgfx/v1/panel/Panel_FrameBufferBase.hpp>
+class Panel_Canvas : public lgfx::Panel_FrameBufferBase {
+public:
+  lgfx::color_depth_t setColorDepth(lgfx::color_depth_t) override {
+    _write_depth = _read_depth = lgfx::rgb565_nonswapped;
+    return _write_depth;
+  }
+
+  bool init(bool) override {
+    if (!_fb) _fb = (uint16_t*)heap_caps_aligned_calloc(64, 1, LY_W * LY_H * 2, MALLOC_CAP_SPIRAM);
+    if (!_lines_buffer) _lines_buffer = (uint8_t**)heap_caps_malloc(LY_H * sizeof(uint8_t*), MALLOC_CAP_INTERNAL);
+    if (!_fb || !_lines_buffer) return false;
+    for (int y = 0; y < LY_H; y++) _lines_buffer[y] = (uint8_t*)(_fb + y * LY_W);
+    setColorDepth(lgfx::rgb565_nonswapped);
+    clearDirty();
+    return Panel_FrameBufferBase::init(false);
+  }
+
+  // Nothing to push. Keeps the written range for dirtyRows().
+  void display(uint_fast16_t, uint_fast16_t, uint_fast16_t, uint_fast16_t) override {}
+
+  const uint16_t* pixels() const { return _fb; }
+  // Rows written since clearDirty(); false = none.
+  bool dirtyRows(int16_t* y0, int16_t* y1) const {
+    if (_range_mod.empty()) return false;
+    *y0 = _range_mod.top < 0 ? 0 : _range_mod.top;
+    *y1 = _range_mod.bottom >= LY_H ? LY_H - 1 : _range_mod.bottom;
+    return *y0 <= *y1;
+  }
+  void clearDirty() {
+    _range_mod.left = _range_mod.top = INT16_MAX;
+    _range_mod.right = _range_mod.bottom = -1;
+  }
+
+private:
+  uint16_t* _fb = nullptr;
+};
+
+class LGFX_Canvas : public lgfx::LGFX_Device {
+  Panel_Canvas _panel;
+public:
+  LGFX_Canvas() {
+    auto cfg = _panel.config();
+    cfg.memory_width = cfg.panel_width = LY_W;
+    cfg.memory_height = cfg.panel_height = LY_H;
+    _panel.config(cfg);
+    setPanel(&_panel);
+  }
+  Panel_Canvas& canvas() { return _panel; }
+};
+static LGFX_Canvas _tft_instance;
+
 #else
   #error "No board variant defined. Set BOARD_IS_<NAME> in your env's build_flags - see platformio.ini / boards/*.ini for the list of supported boards."
 #endif

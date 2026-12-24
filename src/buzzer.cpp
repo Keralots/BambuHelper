@@ -2,6 +2,7 @@
 #include "buzzer_backend.h"
 #include "settings.h"
 #include "config.h"
+#include "panel_dsi_boards.h"
 #include <time.h>
 
 void sanitizeBuzzerPin() {
@@ -16,6 +17,13 @@ void sanitizeBuzzerPin() {
     buzzerSettings.pin = 0;
     return;
   }
+#if PANEL_IS_MIPI_DSI
+  if (dsiBoardPinReserved(buzzerSettings.pin)) {
+    Serial.printf("Buzzer: pin %d is used by the board, disabling\n", buzzerSettings.pin);
+    buzzerSettings.pin = 0;
+    return;
+  }
+#endif
 #if defined(BOARD_IS_WS350)
   // ws_lcd_350 has no buzzer hardware and the GPIO backend drives the pin LOW
   // on init/stop even when the buzzer is disabled. The display SPI (SCLK=5,

@@ -3,6 +3,8 @@
 #include "buzzer.h"
 #include "button_touch_backend.h"
 #include "config.h"
+#include "panel_dsi_boards.h"
+#include "ui_lvgl/ui_lvgl.h"
 
 // Touch-driver specifics live in button_touch_<driver>.cpp behind the
 // button_touch_backend.h interface (mirrors the buzzer backends). This file owns
@@ -223,6 +225,9 @@ void sanitizeButtonPin() {
     if (reserved) { clash("AMOLED175 onboard peripheral"); return; }
   }
 #endif
+#if PANEL_IS_MIPI_DSI
+  if (dsiBoardPinReserved(buttonPin)) { clash("board peripheral"); return; }
+#endif
 #if defined(BOARD_IS_WS28C)
   {
     // ST7701 RGB bus + the octal-PSRAM/USB pins. LCD reset, LCD CS, touch
@@ -254,7 +259,9 @@ void initButton() {
   if (buttonType == BTN_DISABLED) return;
   sanitizeButtonPin();
   if (buttonType == BTN_TOUCHSCREEN) {
+#if !HAS_UI_LVGL   // there the UI task owns the controller
     touchInit();  // bus/pins + first probe live in the selected backend
+#endif
     return;
   }
   if (buttonPin == 0) return;
@@ -274,7 +281,13 @@ bool wasButtonPressed() {
 
   bool raw = false;
   if (buttonType == BTN_TOUCHSCREEN) {
+#if HAS_UI_LVGL
+    const UiTouch ut = uiLvglCanvasTouch();
+    TouchPoll tp = {ut == UiTouch::Unknown ? TouchEvent::Unavailable : TouchEvent::None, ut == UiTouch::Down};
+    if (ut == UiTouch::Unknown) pressStartMs = 0;   // never let a silent controller complete a hold
+#else
     TouchPoll tp = touchPoll();
+#endif
     // A failed bus/read must NOT disturb debounce or hold state - it is not a
     // release (a genuinely held finger whose poll failed mid-hold stays held).
     if (tp.ev == TouchEvent::Unavailable) return false;

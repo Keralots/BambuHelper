@@ -22,6 +22,7 @@
 #include "wifi_manager.h"
 #include "touch_zones.h"
 #include "button.h"
+#include "ui_lvgl/ui_lvgl.h"
 #include <WiFi.h>
 #include <time.h>
 #if PANEL_HAS_IO_EXPANDER
@@ -186,6 +187,12 @@ void markFrameDirty() {
 }
 
 void flushFrame() {
+#if HAS_UI_LVGL
+  Panel_Canvas& cv = _tft_instance.canvas();
+  int16_t y0 = 1, y1 = 0;
+  const bool rows = cv.dirtyRows(&y0, &y1);
+  if (uiLvglLoopTick(cv.pixels(), y0, y1) && rows) cv.clearDirty();
+#endif
 #if PANEL_HAS_FRAME_SPRITE
   if (!_frame_sprite.getBuffer()) return;
   unsigned long now = millis();
@@ -352,7 +359,7 @@ void setBacklight(uint8_t level) {
   _tft_instance.setBrightness(level);   // AMOLED: DCS 0x51, no PWM pin
 #else
   int8_t pin = activeBacklightPin();
-  if (pin >= 0) analogWrite(pin, level);
+  if (pin >= 0) analogWrite(pin, BACKLIGHT_ACTIVE_LOW ? 255 - level : level);
 #endif
   lastAppliedBrightness = level;
 }
@@ -550,7 +557,17 @@ void initDisplay() {
   // _tft_instance reference + tft_ptr already point at the same storage.
 #endif
   Serial.println("Display: calling _tft_instance.init()...");
+#if HAS_UI_LVGL
+  if (!_tft_instance.init()) {
+    // Without its canvas nothing can draw; a restart beats a write through null rows.
+    Serial.println("Display: no PSRAM for the canvas, restarting");
+    delay(5000);
+    ESP.restart();
+  }
+  if (!uiLvglBegin()) Serial.println("Display: LVGL frontend did not start");
+#else
   _tft_instance.init();  // LovyanGFX configures SPI from the board class above
+#endif
   applyPanelInversion();
 #if defined(BOARD_IS_WS28C)
   ioExpanderSet(WS28C_EXP_LCD_CS, true);   // init commands done
