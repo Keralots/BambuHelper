@@ -1,3 +1,4 @@
+#include "core_compat.h"
 #include "portal_auth.h"
 #include "display_ui.h"
 #include "display_gauges.h"
@@ -562,7 +563,7 @@ void initDisplay() {
     // Without its canvas nothing can draw; a restart beats a write through null rows.
     Serial.println("Display: no PSRAM for the canvas, restarting");
     delay(5000);
-    ESP.restart();
+    compatRestart();
   }
   if (!uiLvglBegin()) Serial.println("Display: LVGL frontend did not start");
 #else

@@ -42,6 +42,22 @@ inline const esp_app_desc_t* compatAppDesc() {
 #endif
 }
 
+// --- Restart. On the ESP32-P4 esp_restart() resets the CPUs only: the display and
+// SDIO DMA run on into the next boot, which now and then died of a store access
+// fault. There the whole chip is reset. ---
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+#include <esp_rom_sys.h>
+void panelDsiPrepareRestart();
+[[noreturn]] inline void compatRestart() {
+  panelDsiPrepareRestart();
+  Serial.flush();
+  esp_rom_software_reset_system();
+  for (;;) {}
+}
+#else
+inline void compatRestart() { ESP.restart(); }
+#endif
+
 // --- TLS root bundle (3.x needs its size) ---
 extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
 #if CORE_IS_V3

@@ -7,6 +7,7 @@
 #include <esp_lcd_panel_io.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_ldo_regulator.h>
+#include <driver/gpio.h>
 #include "panel_dsi_boards.h"
 
 static esp_lcd_panel_handle_t s_panel = nullptr;
@@ -41,11 +42,20 @@ static void resetPanel() {
   delay(DSI_RST_WAIT_MS);
 }
 
+// Backlight off and held there through the reset, or the floating pin lights a
+// white panel until the next boot takes it over.
+void panelDsiPrepareRestart() {
+  pinMode(BACKLIGHT_PIN, OUTPUT);
+  digitalWrite(BACKLIGHT_PIN, BACKLIGHT_ACTIVE_LOW ? HIGH : LOW);
+  gpio_hold_en((gpio_num_t)BACKLIGHT_PIN);
+}
+
 bool panelDsiBegin() {
   // Dark until the first frame: the pin floats after reset, and on an
   // active-low backlight that is a white flash.
   pinMode(BACKLIGHT_PIN, OUTPUT);
   digitalWrite(BACKLIGHT_PIN, BACKLIGHT_ACTIVE_LOW ? HIGH : LOW);
+  gpio_hold_dis((gpio_num_t)BACKLIGHT_PIN);
 
   powerOnRail(DSI_PIN_EN_1V8, 30);
   powerOnRail(DSI_PIN_EN_3V3, 10);

@@ -1358,7 +1358,7 @@ void resetSettings() {
   prefs.begin(NVS_NAMESPACE, false);
   prefs.clear();
   prefs.end();
-  ESP.restart();
+  compatRestart();
 }
 
 // ---------------------------------------------------------------------------

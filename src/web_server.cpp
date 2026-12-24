@@ -3023,6 +3023,6 @@ void handleWebServer() {
 
   if (pendingRestartAt && millis() >= pendingRestartAt) {
     Serial.println("Deferred restart triggered");
-    ESP.restart();
+    compatRestart();
   }
 }
