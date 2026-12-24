@@ -35,6 +35,7 @@ struct UiAms {
   bool     drying;
   char     dryLeft[12];
   uint8_t  trays;           // 1 or 4
+  uint8_t  firstSlot;       // number of the first tray: 1, or 5 / 9 on a split unit
   int8_t   active;          // feeding tray, -1 = none
   UiTray   tray[UI_TRAYS];
 };

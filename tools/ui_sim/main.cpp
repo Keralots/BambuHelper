@@ -51,6 +51,7 @@ static void ams(UiModel& m, const char* title, int hum, int temp, std::vector<T>
   snprintf(a.temp, sizeof(a.temp), "%d\xC2\xB0", temp);
   a.humidityColor = hum <= 35 ? 0x00FF00 : hum <= 50 ? 0xFFFF00 : 0xFF7D00;
   a.trays = (uint8_t)t.size();
+  a.firstSlot = 1;
   a.active = (int8_t)active;
   for (size_t i = 0; i < t.size(); i++) {
     a.tray[i].present = t[i].type != nullptr;

@@ -202,16 +202,17 @@ static void updateCard(lv_obj_t* card, const UiTray& t, int number, bool active,
   lv_obj_set_size(level, w, lh);
   fill(level, levelColor);
 
-  const uint32_t ink = lh >= textH ? inkOn(levelColor) : inkOn(body);
-  setText(num, b, lh >= h - 14 ? inkOn(levelColor) : inkOn(body));
+  // Each line takes the ink of whatever is behind its middle.
+  auto inkAt = [&](int fromBottom) { return inkOn(lh >= fromBottom ? levelColor : body); };
+  setText(num, b, inkAt(h - 14));
   char name[20];
   fitType(t.type, w - 14, name, sizeof(name));
   show(type, twoLines || !t.left[0]);
-  setText(type, name, ink);
+  setText(type, name, inkAt(twoLines ? 5 + lineH + lineH / 2 : 4 + lineH / 2));
   lv_obj_align(type, LV_ALIGN_BOTTOM_LEFT, 8, twoLines ? -5 - lineH : -4);
   show(left, true);
   snprintf(b, sizeof(b), t.remain >= 0 && t.remain <= 10 && w >= 74 ? "%s low" : "%s", t.left);
-  setText(left, b, ink);
+  setText(left, b, inkAt(5 + lineH / 2));
   lv_obj_align(left, LV_ALIGN_BOTTOM_LEFT, 8, -5);
 }
 
@@ -229,7 +230,7 @@ static void updateAms(AmsUi& a, const UiAms& u, const UiModel& m) {
   setText(a.humidity, u.humidity, u.humidityColor);
   setText(a.temp, u.temp, m.dim);
   for (int i = 0; i < u.trays && i < UI_TRAYS; i++)
-    if (a.card[i]) updateCard(a.card[i], u.tray[i], u.trays > 1 ? i + 1 : 0, u.active == i, m);
+    if (a.card[i]) updateCard(a.card[i], u.tray[i], u.trays > 1 ? u.firstSlot + i : 0, u.active == i, m);
 }
 
 static void makeAms(AmsUi& a, const UiAms& u, int x, int y, int w, int h, const UiModel& m) {

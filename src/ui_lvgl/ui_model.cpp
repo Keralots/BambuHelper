@@ -195,6 +195,7 @@ static void fillAms(UiModel& m, const AmsState& a) {
     o.drying = u.dryRemainMin > 0;
     if (o.drying) duration(u.dryRemainMin, o.dryLeft, sizeof(o.dryLeft));
     o.trays = u.trayCount == 1 ? 1 : UI_TRAYS;
+    o.firstSlot = u.trayBase + 1;
     o.active = -1;
     if (i < AMS_TRAY_UNITS) {
       for (int t = 0; t < o.trays; t++) fillTray(o.tray[t], a.trays[i * AMS_TRAYS_PER_UNIT + t]);
@@ -237,6 +238,10 @@ static void infoLine(UiModel& m, const BambuState& s) {
   } else if (s.remainingMinutes) {
     // Room for both forms here, whatever the small screens are set to.
     formatEtaLine(s.remainingMinutes, /*mode=*/2, /*labelRemaining=*/false, 0, m.info, sizeof(m.info));
+    static const char DOT[] = " \xC2\xB7 ";
+    char* cut = strstr(m.info, DOT);        // no clock yet = duration only
+    char* d = cut ? cut + sizeof(DOT) - 1 : m.info;
+    duration(s.remainingMinutes, d, sizeof(m.info) - (d - m.info));
   } else {
     strlcpy(m.info, "ETA: ---", sizeof(m.info));
     m.infoColor = m.dim;
@@ -251,7 +256,7 @@ void uiModelFill(UiModel& m, uint8_t slot) {
 
   m.bg = rgb888(d.bgColor);
   m.track = rgb888(d.trackColor);
-  m.panel = over(m.track, m.bg, 55);
+  m.panel = over(0x93C8F3, m.bg, 11);       // a cool lift over any background
   m.text = rgb888(d.textColor);
   m.dim = rgb888(d.textDimColor);
   m.accent = rgb888(d.statusOkColor);
@@ -294,6 +299,7 @@ void uiModelFill(UiModel& m, uint8_t slot) {
   m.historyColor[0] = rgb888(d.nozzle.arc);
   m.historyColor[1] = rgb888(d.bed.arc);
   m.historyColor[2] = rgb888(d.chamberTemp.arc);
+  if (m.historyColor[2] == m.historyColor[1]) m.historyColor[2] = m.dim;   // bed and chamber share a default
   for (auto& line : m.history) for (int16_t& x : line) x = UI_NO_SAMPLE;
   if (s_hist && s_hist[slot].gen) {
     const History& h = s_hist[slot];
