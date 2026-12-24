@@ -78,11 +78,31 @@ struct UiModel {
   uint32_t plateGen;        // 0 = no picture, changes with the pixels
   int16_t  plateSize;       // side in px; native RGB565, passed separately
 
+  char     alert[160];      // worst active error, "" = none; takes the bottom bar
+  char     alertCode[24];
+  uint32_t alertColor;
+
   uint8_t  easing;          // arc easing: 0 off, 1 slow, 2 normal, 3 fast
   int16_t  tempMax;         // chart scale
   uint32_t historyGen;
   int16_t  history[3][UI_HISTORY];   // nozzle, bed, chamber; oldest first
   uint32_t historyColor[3];
+};
+
+static const int UI_ERRORS = 9;
+
+struct UiError {
+  uint32_t    color;
+  char        label[32], code[24];
+  const char* text;         // static storage
+};
+
+struct UiErrors {
+  uint32_t bg, panel, text, dim, button;
+  char     printer[24];
+  char     url[48];         // portal address for the QR code, "" = none
+  uint8_t  count, more;
+  UiError  item[UI_ERRORS];
 };
 
 #endif  // UI_MODEL_H

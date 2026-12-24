@@ -106,6 +106,7 @@ static struct {
   lv_obj_t *chartBox, *chart, *chartMax, *chartMid;
   lv_chart_series_t* series[3];
   lv_obj_t *foot, *filDot, *filament, *layer, *powerIcon, *power, *door, *speed, *rssiIcon, *rssi;
+  lv_obj_t *alert, *alertText, *alertCode;   // over the foot while an error is active
   lv_image_dsc_t plate;
   uint32_t signature, plateGen, historyGen;
   bool     built, viewPicked;
@@ -621,6 +622,18 @@ lv_obj_t* gaugesCreate(GaugesTapCb onName) {
   ui.rssiIcon = text(it, &lv_font_montserrat_20);
   ui.rssi = text(it, &ui_font_20);
 
+  ui.alert = box(ui.screen, 0, FOOT_Y, W, H - FOOT_Y);
+  lv_obj_set_flex_flow(ui.alert, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(ui.alert, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_hor(ui.alert, 24, 0);
+  lv_obj_set_style_pad_column(ui.alert, 24, 0);
+  ui.alertText = text(ui.alert, &ui_font_22b);
+  lv_obj_set_flex_grow(ui.alertText, 1);
+  lv_obj_set_height(ui.alertText, lv_font_get_line_height(&ui_font_22b));
+  lv_label_set_long_mode(ui.alertText, LV_LABEL_LONG_MODE_DOTS);
+  ui.alertCode = text(ui.alert, &ui_font_16b);
+  show(ui.alert, false);
+
   lv_timer_create(easeTimer, 33, nullptr);
   return ui.screen;
 }
@@ -668,6 +681,13 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
 
   for (int i = 0; i < m.amsCount && i < UI_AMS_UNITS; i++) if (ui.ams[i].panel) updateAms(ui.ams[i], m.ams[i], m);
   updateTop(m, plate);
+
+  show(ui.alert, m.alert[0]);
+  if (m.alert[0]) {
+    fill(ui.alert, m.alertColor);
+    setText(ui.alertText, m.alert, inkOn(m.alertColor));
+    setText(ui.alertCode, m.alertCode, inkOn(m.alertColor));
+  }
 
   char b[24];
   show(lv_obj_get_parent(ui.filament), m.filament[0]);

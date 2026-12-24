@@ -6,6 +6,7 @@
 #include <string.h>
 #include <string>
 #include <vector>
+#include "ui_lvgl/screen_errors.h"
 #include "ui_lvgl/screen_gauges.h"
 
 static const int W = 1024, H = 600;
@@ -208,5 +209,26 @@ int main(int argc, char** argv) {
   ams(p3, "AMS", 25, 34, std::vector<T>(N.begin(), N.begin() + 7), 3);
   ams(p3, "AMS HT", 25, 34, {{"PETG", 0x8E9290, 100}});
   gaugesUpdate(p3, nullptr); run(1500); save(out, "b_p3c_plus_ht");
+
+  UiModel al = h;
+  strcpy(al.alert, "AMS A Slot 4 filament has run out. Please insert a new filament and resume the print from the printer's screen.");
+  strcpy(al.alertCode, "0700-2300-0001-0004"); al.alertColor = 0xFF7D00;
+  strcpy(al.state, "ERR"); al.stateColor = 0xFF7D00;
+  gaugesUpdate(al, nullptr); run(1500); save(out, "c_alert");
+
+  static UiErrors e;
+  e.panel = 0x10161B; e.button = 0x293844; e.text = 0xFFFFFF; e.dim = 0xC6C3C6;
+  strcpy(e.printer, "H2C"); strcpy(e.url, "http://192.168.1.14/");
+  auto err = [&](uint32_t c, const char* l, const char* code, const char* t) {
+    UiError& x = e.item[e.count++]; x.color = c; strcpy(x.label, l); strcpy(x.code, code); x.text = t; };
+  err(0xFF7D00, "AMS SERIOUS", "0700-2300-0001-0004", "AMS A Slot 4 filament has run out. Please insert a new filament.");
+  lv_screen_load(errorsCreate(nullptr));
+  errorsUpdate(e); run(300); save(out, "d_error_one");
+  err(0xFF0000, "PRINT ERROR", "0300-8003", "Spaghetti defects were detected by the AI Print Monitoring. Please check the quality of the printed model before continuing your print.");
+  err(0xFFFF00, "MC COMMON", "0300-9300-0003-0001", "Chamber door is open.");
+  err(0xFF7D00, "MAINBOARD SERIOUS", "0500-0500-0001-0007", "MQTT command verification failed. Please update Studio, including the network plugin, or Handy to the latest version, then restart the software and try again.");
+  err(0xFFFF00, "XCAM COMMON", "0C00-0300-0002-0010", "Your printer seems to be printing without extruding.");
+  e.more = 2;
+  errorsUpdate(e); run(300); save(out, "e_error_list");
   return 0;
 }

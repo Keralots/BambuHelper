@@ -23,6 +23,8 @@
 #define LV_FONT_MONTSERRAT_20      1
 #define LV_FONT_MONTSERRAT_28      1
 
+#define LV_USE_QRCODE              1
+
 #define LV_BUILD_EXAMPLES          0
 #define LV_BUILD_DEMOS             0
 

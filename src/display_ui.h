@@ -208,6 +208,12 @@ const char* nozzleSideLabel(char side);
 const char* nozzleLabel(const BambuState& s);
 const char* chamberFanDefaultLabel(const BambuState& s);
 uint16_t speedLevelColor(uint8_t level);
+#if HAS_HMS_UI
+// Sentence of an error entry, never null; attr 0 = print_error.
+const char* hmsEntryText(const char* serial, uint32_t attr, uint32_t code);
+void hmsEntryLines(uint32_t attr, uint32_t code, char* labelOut, size_t labelLen,
+                   char* codeOut, size_t codeLen, uint16_t* colorOut);
+#endif
 
 // AMS label formatters. All honor the custom gaugeLabels.amsBase override
 // (default "AMS"), keeping the numeric/letter/HT suffix. Exported so the split

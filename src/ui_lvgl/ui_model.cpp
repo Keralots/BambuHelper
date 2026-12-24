@@ -3,6 +3,7 @@
 
 #include "ui_model_fill.h"
 #include <Arduino.h>
+#include <WiFi.h>
 #include <math.h>
 #include <algorithm>
 #include "bambu_mqtt.h"
@@ -380,6 +381,17 @@ void uiModelFill(UiModel& m, uint8_t slot, UiMode mode) {
   m.speedColor = rgb888(speedLevelColor(s.speedLevel));
   m.rssi = s.wifiSignal;
 
+  const ErrorBadge b = errorBadgeFor(s);
+  if (b.active) {
+    char label[32];
+    uint16_t c = CLR_RED;
+    hmsEntryLines(b.attr, b.code, label, sizeof(label), m.alertCode, sizeof(m.alertCode), &c);
+    const char* t = b.attr ? hmsLookupText(p.config.serial, b.attr, b.code) : printErrorLookupText(p.config.serial, b.code);
+    strlcpy(m.alert, t ? t : label, sizeof(m.alert));      // no sentence: at least the module
+    utf8TrimPartial(m.alert);
+    m.alertColor = rgb888(c);
+  }
+
   m.easing = d.gaugeSmoothing;
   m.tempMax = d.nozzleScaleMax ? d.nozzleScaleMax : GAUGE_NOZZLE_SCALE_DEFAULT;
   m.historyColor[0] = rgb888(d.nozzle.arc);
@@ -393,6 +405,31 @@ void uiModelFill(UiModel& m, uint8_t slot, UiMode mode) {
       for (int k = 0; k < UI_HISTORY; k++) m.history[i][k] = h.v[i][(h.head + k) % UI_HISTORY];
     m.historyGen = h.gen * MAX_PRINTERS + slot + 1;   // another printer = another curve
   }
+}
+
+void uiErrorsFill(UiErrors& m, uint8_t slot) {
+  memset(&m, 0, sizeof(m));
+  const PrinterSlot& p = printers[slot];
+  const BambuState& s = p.state;
+  m.bg = rgb888(dispSettings.bgColor);
+  m.panel = over(0x93C8F3, m.bg, 11);
+  m.button = over(0x93C8F3, m.bg, 28);
+  m.text = rgb888(dispSettings.textColor);
+  m.dim = rgb888(dispSettings.textDimColor);
+  strlcpy(m.printer, p.config.name[0] ? p.config.name : "Printer", sizeof(m.printer));
+  utf8TrimPartial(m.printer);
+  if (WiFi.status() == WL_CONNECTED) snprintf(m.url, sizeof(m.url), "http://%s/", WiFi.localIP().toString().c_str());
+  auto add = [&](uint32_t attr, uint32_t code) {
+    if (m.count >= UI_ERRORS) return;
+    UiError& e = m.item[m.count++];
+    uint16_t c = CLR_RED;
+    hmsEntryLines(attr, code, e.label, sizeof(e.label), e.code, sizeof(e.code), &c);
+    e.color = rgb888(c);
+    e.text = hmsEntryText(p.config.serial, attr, code);
+  };
+  if (s.printError) add(0, s.printError);
+  for (int i = 0; i < s.hmsCount; i++) add(s.hms[i].attr, s.hms[i].code);
+  if (s.hmsTotal > s.hmsCount) m.more = s.hmsTotal - s.hmsCount;
 }
 
 #endif  // HAS_UI_LVGL

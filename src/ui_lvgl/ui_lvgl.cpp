@@ -13,6 +13,7 @@
 #include "panel_dsi.h"
 #include "panel_dsi_boards.h"
 #include "display_ui.h"
+#include "screen_errors.h"
 #include "screen_gauges.h"
 #include "settings.h"
 #include "thumb_fetch.h"
@@ -55,10 +56,13 @@ static const int16_t PLATE_MAX = 300;
 static UiModel   s_model = {};
 static uint16_t* s_plate = nullptr;
 static bool      s_modelNew = false;
-static bool      s_own = false;                      // loop() is on a screen we draw
+enum Page : uint8_t { PAGE_CLASSIC, PAGE_GAUGES, PAGE_ERRORS };
+static Page      s_page = PAGE_CLASSIC;              // what stands in for the screen loop() is on
+static UiErrors  s_errors = {};
 static std::atomic<bool> s_dark{false};              // panel off: every tap is a wake-up
 static std::atomic<bool> s_nerd{false};              // name tapped: classic screen + stats
-static std::atomic<bool> s_showsOwn{false};
+static std::atomic<uint8_t> s_shown{PAGE_CLASSIC};   // what is on the glass
+static uint32_t  s_tapUntil = 0;                     // a button of ours stands in for a classic tap
 static std::atomic<const uint16_t*> s_front{nullptr};
 
 static bool s_touched = false;           // UI task only, as are the coordinates
@@ -75,6 +79,7 @@ static lv_obj_t* s_values = nullptr;
 static lv_obj_t* s_dot = nullptr;
 static lv_obj_t* s_classic = nullptr;    // classic canvas, stats for nerds beside it
 static lv_obj_t* s_gauges = nullptr;
+static lv_obj_t* s_errorPage = nullptr;
 static lv_obj_t* s_stats = nullptr;      // everything but the canvas on it
 
 // ---------------------------------------------------------------------------
@@ -116,12 +121,13 @@ static void pollTouch() {
   if (tp.isDown && !s_touched) {
     const int16_t x = s_touchX - CANVAS_X, y = s_touchY - CANVAS_Y;
     if (s_dark) own = false;
-    else if (s_showsOwn) own = gaugesOwnsTouch(s_touchX, s_touchY);
+    else if (s_shown == PAGE_GAUGES) own = gaugesOwnsTouch(s_touchX, s_touchY);
+    else if (s_shown == PAGE_ERRORS) own = errorsOwnsTouch(s_touchX, s_touchY);
     else own = s_nerd && (x < 0 || y < 0 || x >= CANVAS_W || y >= CANVAS_H);
   }
   s_touched = tp.isDown;
   s_ownTouch = own;
-  s_canvasTouch = s_touched && !own ? UiTouch::Down : UiTouch::Up;
+  s_canvasTouch = (s_touched && !own) || (int32_t)(s_tapUntil - millis()) > 0 ? UiTouch::Down : UiTouch::Up;
 }
 
 static void indevCb(lv_indev_t*, lv_indev_data_t* data) {
@@ -152,6 +158,9 @@ static void placeClassic() {
   lv_obj_set_style_bg_color(s_classic, nerd ? lv_color_hex(0x101418)
       : lv_color_make((c >> 11 & 31) * 255 / 31, (c >> 5 & 63) * 255 / 63, (c & 31) * 255 / 31), 0);
 }
+
+// loop() owns the error screen's state: close it the way a tap does.
+static void errorsClosed() { s_tapUntil = millis() + 150; }
 
 static void nameTapped() { s_nerd = true; placeClassic(); }
 static void backTapped(lv_event_t*) { s_nerd = false; placeClassic(); }
@@ -258,6 +267,7 @@ static void uiTask(void*) {
   lv_indev_set_read_cb(indev, indevCb);
   buildScreen();
   s_gauges = gaugesCreate(nameTapped);
+  s_errorPage = errorsCreate(errorsClosed);
 
   uint32_t lastTouch = 0, lastSecond = millis(), lastWindow = millis(), renderMaxUs = 0;
   for (;;) {
@@ -290,13 +300,14 @@ static void uiTask(void*) {
     }
     if (s_modelNew) {
       s_modelNew = false;
-      gaugesUpdate(s_model, s_plate);
+      if (s_page == PAGE_ERRORS) errorsUpdate(s_errors);
+      else gaugesUpdate(s_model, s_plate);
     }
-    const bool wantOwn = s_own && !s_nerd;
-    if (wantOwn != s_showsOwn) {
-      s_showsOwn = wantOwn;
-      if (!wantOwn) placeClassic();      // the background colour may have changed
-      lv_screen_load(wantOwn ? s_gauges : s_classic);
+    const Page want = s_nerd ? PAGE_CLASSIC : s_page;
+    if (want != s_shown) {
+      s_shown = want;
+      if (want == PAGE_CLASSIC) placeClassic();      // the background colour may have changed
+      lv_screen_load(want == PAGE_GAUGES ? s_gauges : want == PAGE_ERRORS ? s_errorPage : s_classic);
     }
     s_waitUs = 0;
     const uint32_t t0 = micros();
@@ -378,22 +389,33 @@ static void pushModel(UiMode mode) {
   }
   s_model = next;
   s_modelNew = true;
-  s_own = true;
+  s_page = PAGE_GAUGES;
+  xSemaphoreGive(s_lock);
+}
+
+static void pushErrors() {
+  static UiErrors next;
+  uiErrorsFill(next, rotState.displayIndex < MAX_PRINTERS ? rotState.displayIndex : 0);
+  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return;
+  s_errors = next;
+  s_modelNew = true;
+  s_page = PAGE_ERRORS;
   xSemaphoreGive(s_lock);
 }
 
 // Which of our screens stands in for the classic one loop() is on.
-static bool ownMode(UiMode* mode) {
-  if (displayedPrinterOff()) return false;
+static Page pageFor(UiMode* mode) {
+  if (getScreenState() == SCREEN_HMS) return PAGE_ERRORS;
+  if (displayedPrinterOff()) return PAGE_CLASSIC;
   switch (getScreenState()) {
-    case SCREEN_PRINTING: *mode = UI_PRINT; return true;
-    case SCREEN_FINISHED: *mode = UI_DONE;  return true;
-    case SCREEN_IDLE:     *mode = UI_READY; return isPrinterConfigured(rotState.displayIndex);
-    default:              return false;
+    case SCREEN_PRINTING: *mode = UI_PRINT; return PAGE_GAUGES;
+    case SCREEN_FINISHED: *mode = UI_DONE;  return PAGE_GAUGES;
+    case SCREEN_IDLE:     *mode = UI_READY; return isPrinterConfigured(rotState.displayIndex) ? PAGE_GAUGES : PAGE_CLASSIC;
+    default:              return PAGE_CLASSIC;
   }
 }
 
-bool uiLvglOwnsScreen() { return s_showsOwn; }
+bool uiLvglOwnsScreen() { return s_shown != PAGE_CLASSIC; }
 
 const uint16_t* uiLvglFrame(int16_t* w, int16_t* h) {
   *w = DSI_W;
@@ -425,19 +447,21 @@ bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1) {
   s_dark = getScreenState() == SCREEN_OFF || isNightBlackout();
   static UiMode lastMode = UI_PRINT;
   UiMode mode = lastMode;
-  if (ownMode(&mode)) {
-    if (now - lastModel >= 250 || mode != lastMode || !s_own) {
+  const Page page = pageFor(&mode);
+  if (page != PAGE_CLASSIC) {
+    if (now - lastModel >= 250 || mode != lastMode || page != s_page) {
       lastModel = now;
       lastMode = mode;
-      pushModel(mode);
+      if (page == PAGE_ERRORS) pushErrors();
+      else pushModel(mode);
     }
-  } else if (s_own && xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) == pdTRUE) {
-    s_own = false;
+  } else if (s_page != PAGE_CLASSIC && xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) == pdTRUE) {
+    s_page = PAGE_CLASSIC;
     xSemaphoreGive(s_lock);
   }
   // The classic screen slept while ours was up: repaint it whole.
-  if (shownBefore && !s_showsOwn) triggerDisplayTransition();
-  shownBefore = s_showsOwn;
+  if (shownBefore && !uiLvglOwnsScreen()) triggerDisplayTransition();
+  shownBefore = uiLvglOwnsScreen();
 
   const bool rows = canvas && y0 <= y1;
   const bool status = now - lastStatus >= 2000;

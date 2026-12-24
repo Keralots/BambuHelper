@@ -5836,7 +5836,7 @@ static uint8_t drawWrappedText(const char* text, int16_t x, int16_t y,
 
 // Official sentence for an entry, or the generic line when this board carries
 // no table for the domain and when Bambu ships the code blank.
-static const char* hmsEntryText(const char* serial, uint32_t attr, uint32_t code) {
+const char* hmsEntryText(const char* serial, uint32_t attr, uint32_t code) {
   if (attr) {
     const char* t = hmsLookupText(serial, attr, code);
     return t ? t : HMS_FALLBACK_TEXT;
@@ -5857,7 +5857,7 @@ static const char* hmsEntryText(const char* serial, uint32_t attr, uint32_t code
 // last group was always ellipsized away, on exactly the boards that carry no
 // text table and have nothing but the code to offer. The code alone is 162 px
 // at worst, inside both that budget and the round screen's 170 px.
-static void hmsEntryLines(uint32_t attr, uint32_t code,
+void hmsEntryLines(uint32_t attr, uint32_t code,
                           char* labelOut, size_t labelLen,
                           char* codeOut, size_t codeLen, uint16_t* colorOut) {
   if (attr) {
@@ -6580,7 +6580,7 @@ void updateDisplay() {
 
     case SCREEN_HMS:
 #if HAS_HMS_UI
-      drawHmsScreen();
+      if (!lvglDraws) drawHmsScreen();
 #endif
       break;
 
