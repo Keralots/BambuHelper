@@ -29,7 +29,11 @@ inline bool isCloudMode(ConnMode m) { return m == CONN_CLOUD || m == CONN_CLOUD_
 // Units past AMS_TRAY_UNITS still report temp/humidity/drying; their trays are
 // not stored, and the feeding one is captured out-of-band in ovTray below.
 #define AMS_MAX_UNITS      6
+#if HAS_UI_LVGL
+#define AMS_TRAY_UNITS     AMS_MAX_UNITS   // the large screen shows every unit's trays
+#else
 #define AMS_TRAY_UNITS     4
+#endif
 #define AMS_TRAYS_PER_UNIT 4
 #define AMS_MAX_TRAYS      (AMS_TRAY_UNITS * AMS_TRAYS_PER_UNIT)
 

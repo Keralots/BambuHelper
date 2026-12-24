@@ -1,0 +1,180 @@
+// Renders the LVGL screens on a PC, one PPM per made-up printer state.
+// Build and run with tools/ui_sim/run.sh.
+#include <lvgl.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <string>
+#include <vector>
+#include "ui_lvgl/screen_gauges.h"
+
+static const int W = 1024, H = 600;
+static uint16_t fb[2][W * H];
+static uint16_t* shown = fb[0];
+static uint32_t now = 1;
+static uint16_t plate[400 * 400];
+
+static void flush(lv_display_t* d, const lv_area_t*, uint8_t* px) {
+  if (lv_display_flush_is_last(d)) shown = (uint16_t*)px;
+  lv_display_flush_ready(d);
+}
+static void run(int ms) { for (int i = 0; i < ms; i += 5) { now += 5; lv_timer_handler(); } }
+
+static void save(const char* dir, const char* name) {
+  FILE* f = fopen((std::string(dir) + "/" + name + ".ppm").c_str(), "wb");
+  if (!f) return;
+  fprintf(f, "P6\n%d %d\n255\n", W, H);
+  for (int i = 0; i < W * H; i++) {
+    const uint16_t v = shown[i];
+    const uint8_t p[3] = {(uint8_t)((v >> 11) * 255 / 31), (uint8_t)((v >> 5 & 63) * 255 / 63), (uint8_t)((v & 31) * 255 / 31)};
+    fwrite(p, 1, 3, f);
+  }
+  fclose(f);
+}
+
+static void gauge(UiModel& m, int i, float frac, uint32_t c, const char* v, const char* sub, const char* label) {
+  UiGauge& g = m.gauge[i];
+  g.used = true;
+  g.frac = frac;
+  g.arc = g.labelColor = c;
+  g.valueColor = 0xFFFFFF;
+  snprintf(g.value, sizeof(g.value), "%s", v);
+  snprintf(g.sub, sizeof(g.sub), "%s", sub);
+  snprintf(g.label, sizeof(g.label), "%s", label);
+}
+
+struct T { const char* type; uint32_t color; int remain; };
+static void ams(UiModel& m, const char* title, int hum, int temp, std::vector<T> t, int active = -1) {
+  UiAms& a = m.ams[m.amsCount++];
+  snprintf(a.title, sizeof(a.title), "%s", title);
+  snprintf(a.humidity, sizeof(a.humidity), "%d%%", hum);
+  snprintf(a.temp, sizeof(a.temp), "%d\xC2\xB0", temp);
+  a.humidityColor = hum <= 35 ? 0x00FF00 : hum <= 50 ? 0xFFFF00 : 0xFF7D00;
+  a.trays = (uint8_t)t.size();
+  a.active = (int8_t)active;
+  for (size_t i = 0; i < t.size(); i++) {
+    a.tray[i].present = t[i].type != nullptr;
+    if (!t[i].type) continue;
+    a.tray[i].color = t[i].color;
+    a.tray[i].remain = (int8_t)t[i].remain;
+    snprintf(a.tray[i].type, sizeof(a.tray[i].type), "%s", t[i].type);
+    if (t[i].remain < 0) strcpy(a.tray[i].left, "?");
+    else snprintf(a.tray[i].left, sizeof(a.tray[i].left), "%u%%", (unsigned)t[i].remain % 101);
+  }
+}
+
+static UiModel base(const char* name, const char* job, float p) {
+  UiModel m;
+  memset(&m, 0, sizeof(m));
+  m.panel = 0x10161B; m.track = 0x1B2731; m.text = 0xFFFFFF; m.dim = 0xC6C3C6; m.accent = 0x00FF00;
+  snprintf(m.printer, sizeof(m.printer), "%s", name);
+  m.printerColor = m.stateColor = m.progressColor = m.infoColor = 0x00FF00;
+  snprintf(m.job, sizeof(m.job), "%s", job);
+  strcpy(m.state, "RUNNING");
+  m.printerCount = 1;
+  m.progress = p;
+  strcpy(m.speed, "Standard"); m.speedColor = 0x00FF00;
+  m.rssi = -58;
+  m.easing = 2;
+  m.tempMax = 300;
+  m.historyGen = 1;
+  m.historyColor[0] = 0xFF7D00; m.historyColor[1] = 0x00FFFF; m.historyColor[2] = 0x00FF00;
+  for (int k = 0; k < UI_HISTORY; k++) {
+    const bool none = k < 40;
+    const float t = (k - 40) / 25.0f;
+    m.history[0][k] = none ? UI_NO_SAMPLE : (int16_t)(t < 1 ? 25 + 197 * t : 220 + 2 * sinf(k));
+    m.history[1][k] = none ? UI_NO_SAMPLE : (int16_t)(t < 1.4f ? 23 + 23 * t : 55);
+    m.history[2][k] = none ? UI_NO_SAMPLE : (int16_t)(22 + k / 20);
+  }
+  return m;
+}
+
+// A plain picture with an edge, enough to judge size and the progress cut.
+static void makePlate(UiModel& m, uint32_t color) {
+  const int s = gaugesPlateSize(m);
+  m.plateSize = (int16_t)s;
+  static uint32_t gen = 0;
+  m.plateGen = s ? ++gen : 0;
+  auto to565 = [](uint32_t c) { return (uint16_t)((c >> 8 & 0xF800) | (c >> 5 & 0x7E0) | (c >> 3 & 0x1F)); };
+  for (int y = 0; y < s; y++)
+    for (int x = 0; x < s; x++) {
+      const float dx = (x - s / 2.0f) / (s / 2.0f), dy = (y - s / 2.0f) / (s / 2.0f);
+      const float r = 0.45f + 0.3f * sinf(3.4f * dy + 0.6f);
+      const bool in = fabsf(dy) < 0.92f && fabsf(dx) < r;
+      const int shade = 100 - (int)(55 * (dx / r + 1) / 2);
+      const uint32_t c = ((color >> 16 & 0xFF) * shade / 100) << 16 | ((color >> 8 & 0xFF) * shade / 100) << 8 | (color & 0xFF) * shade / 100;
+      plate[y * s + x] = to565(in ? c : m.panel);
+    }
+}
+
+int main(int argc, char** argv) {
+  const char* out = argc > 1 ? argv[1] : ".";
+  lv_init();
+  lv_tick_set_cb([]() { return now; });
+  lv_display_t* d = lv_display_create(W, H);
+  lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
+  lv_display_set_buffers(d, fb[0], fb[1], sizeof(fb[0]), LV_DISPLAY_RENDER_MODE_DIRECT);
+  lv_display_set_flush_cb(d, flush);
+  lv_screen_load(gaugesCreate(nullptr));
+
+  const std::vector<T> A = {{"PETG", 0xE0E0E0, -1}, {nullptr, 0, 0}, {"PLA", 0xE8C070, 97}, {"PLA Wood", 0x5A3428, 67}};
+  const std::vector<T> B = {{"PLA", 0xB46A42, 80}, {"PLA", 0xFFFFFF, 88}, {"PLA Basic", 0x00AE42, 71}, {"PLA", 0xFF8A30, 92}};
+  const std::vector<T> C = {{"PLA", 0x9A9AA6, 60}, {"PLA", 0xB0482E, 45}, {"PLA", 0x8A6640, 90}, {"PLA Silk", 0xFFC800, 99}};
+  const std::vector<T> P = {{"PLA Matte", 0x1C1C1E, 64}, {"PLA", 0xFFFFFF, 88}, {"PETG", 0x2A62C8, 31}, {"PLA", 0xD8342C, 8}};
+
+  UiModel h = base("H2C", "Vertical case for Guition, plate 2", 0.63f);
+  gauge(h, 0, .63f, 0x00FF00, "63%", "1h 15m", "Progress");
+  gauge(h, 1, .73f, 0xFF7D00, "220", "/220", "Nozzle L");
+  gauge(h, 2, .14f, 0xFF7D00, "41", "", "Nozzle R");
+  gauge(h, 3, .46f, 0x00FFFF, "55", "/55", "Bed");
+  gauge(h, 4, .70f, 0x00FFFF, "70", "", "Part");
+  gauge(h, 5, .55f, 0x00FF00, "33", "", "Chamber");
+  strcpy(h.info, "21:16 \xC2\xB7 1h 15m");
+  ams(h, "AMS A", 26, 30, A); ams(h, "AMS B", 30, 32, B, 2); ams(h, "AMS C", 33, 27, C);
+  ams(h, "AMS HT 1", 46, 25, {{"PETG", 0x8E9290, 100}}); ams(h, "AMS HT 2", 35, 30, {{"PLA", 0x1C1C1E, -1}});
+  strcpy(h.filament, "PLA Basic"); h.filamentColor = 0x00AE42; h.layer = 105; h.layers = 319;
+  strcpy(h.power, "208 W"); strcpy(h.door, "Door closed"); h.doorColor = 0x00FF00;
+  gaugesUpdate(h, nullptr); run(400); save(out, "1_h2c");
+
+  UiModel p = base("P1S", "Cable clips x12", 0.72f);
+  gauge(p, 0, .72f, 0x00FF00, "72%", "46m", "Progress");
+  gauge(p, 1, .73f, 0xFF7D00, "220", "/220", "Nozzle");
+  gauge(p, 2, .46f, 0x00FFFF, "55", "/55", "Bed");
+  gauge(p, 3, 1, 0x00FFFF, "100", "", "Part");
+  gauge(p, 4, .4f, 0xFF7D00, "40", "", "Aux");
+  gauge(p, 5, .3f, 0x00FF00, "30", "", "Chamber");
+  strcpy(p.info, "18:52 \xC2\xB7 46m");
+  ams(p, "AMS A", 24, 29, P, 0);
+  strcpy(p.filament, "PLA Matte"); p.filamentColor = 0x1C1C1E; p.layer = 182; p.layers = 216; strcpy(p.power, "142 W");
+  UiModel chart = p;
+  gaugesUpdate(chart, nullptr); run(1500); save(out, "2_p1s_chart");
+  makePlate(p, 0xD8A040);
+  gaugesUpdate(p, plate); run(400); save(out, "3_p1s_plate");
+
+  UiModel t = p;
+  t.amsCount = 0; memset(t.ams, 0, sizeof(t.ams));
+  ams(t, "AMS A", 24, 29, P, 0);
+  ams(t, "AMS HT 1", 58, 65, {{"PA6-CF", 0x303030, 55}});
+  t.ams[1].drying = true; strcpy(t.ams[1].dryLeft, "3h 20m");
+  t.printerCount = 2; t.printerIndex = 1;
+  makePlate(t, 0x4060D0);
+  gaugesUpdate(t, plate); run(1500); save(out, "4_two_units");
+
+  UiModel n = p;
+  n.amsCount = 0; memset(n.ams, 0, sizeof(n.ams));
+  strcpy(n.printer, "A1 mini"); strcpy(n.filament, "PETG"); n.filamentColor = 0x2A62C8; n.power[0] = 0;
+  makePlate(n, 0x2A62C8);
+  gaugesUpdate(n, plate); run(1500); save(out, "5_no_ams");
+
+  UiModel w = h;
+  strcpy(w.printer, "Drukarka w gara\xC5\xBCu"); 
+  strcpy(w.job, "necron_obelisk_lamp_3mf_Colour Filter and a very long name that never ends, p\xC5\x82yta 12 z 14");
+  strcpy(w.state, "PAUSE"); w.stateColor = w.infoColor = 0xFFFF00; strcpy(w.info, "PAUSED"); w.printerCount = 4;
+  gauge(w, 0, 1, 0x00FF00, "100%", "123h 59m", "Post\xC4\x99p druku");
+  gauge(w, 5, 1, 0xFFFF00, "1.2kW", "", "Power");
+  w.gauge[4].used = false;
+  strcpy(w.speed, "Ludicrous"); w.speedColor = 0xFF0000; strcpy(w.power, "1180 W"); w.layer = 1105; w.layers = 12319;
+  strcpy(w.door, "Door open"); w.doorColor = 0xFF7D00;
+  gaugesUpdate(w, nullptr); run(1500); save(out, "6_worst_case");
+  return 0;
+}

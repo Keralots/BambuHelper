@@ -23,6 +23,12 @@ bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1);
 enum class UiTouch : uint8_t { Up, Down, Unknown };
 UiTouch uiLvglCanvasTouch();
 
+// The print view is on the glass, so the classic print screen need not draw.
+bool uiLvglShowsPrint();
+
+// The frame being shown, native RGB565; nullptr before the first one.
+const uint16_t* uiLvglFrame(int16_t* w, int16_t* h);
+
 // Health numbers for /status and the bring-up screen.
 struct UiHealth {
   uint16_t fps;           // frames shown in the last second

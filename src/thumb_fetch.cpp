@@ -151,7 +151,7 @@ void thumbService() {
   for (uint8_t i = 0; i < MAX_PRINTERS; i++) {
     ThumbSlot& t = g_slots[i];
     const BambuState& s = printers[i].state;
-    want[i] = cardThumb || hasPlateTile(printers[i].config);
+    want[i] = HAS_UI_LVGL || cardThumb || hasPlateTile(printers[i].config);   // the large screen has a panel for it
     if (!want[i] || !taskIdUsable(s.taskId)) {
       if (t.task[0]) resetSlot(t);
       continue;

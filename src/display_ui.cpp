@@ -33,7 +33,7 @@
 
 // Chamber Fan gauge default label: H2C/X2D feed it the exhaust fan (func 2),
 // H3C its real chamber fan (func 10).
-static const char* chamberFanDefaultLabel(const BambuState& s) {
+const char* chamberFanDefaultLabel(const BambuState& s) {
   const bool exhaust = (s.airductFuncs & (1u << 2)) && !(s.airductFuncs & (1u << 10));
   return exhaust ? "Exhaust" : "Chamber";
 }
@@ -781,7 +781,7 @@ const char* nozzleSideLabel(char side) {
   return buf;
 }
 
-static const char* nozzleLabel(const BambuState& s) {
+const char* nozzleLabel(const BambuState& s) {
   if (!s.dualNozzle) return nozzleSideLabel(0);
   return nozzleSideLabel(s.activeNozzle == 0 ? 'R' : 'L');
 }
@@ -799,7 +799,7 @@ static const char* speedLevelName(uint8_t level) {
   }
 }
 
-static uint16_t speedLevelColor(uint8_t level) {
+uint16_t speedLevelColor(uint8_t level) {
   switch (level) {
     case 1: return CLR_BLUE;
     case 2: return CLR_GREEN;
@@ -6327,6 +6327,10 @@ static bool glowScreenEligible() {
 // ---------------------------------------------------------------------------
 //  Main update (called from loop)
 // ---------------------------------------------------------------------------
+#if HAS_UI_LVGL
+static bool screenCaptureActive();
+#endif
+
 void updateDisplay() {
   // Night blackout (nightBrightness == 0): paint the panel black once and stop
   // rendering for the rest of the window. Backlight 0 alone is not enough -
@@ -6360,7 +6364,11 @@ void updateDisplay() {
 #if !DISPLAY_IS_ROUND
   // Shimmer runs at its own cadence (~40fps), independent of display refresh.
   // Round displays have no top LED bar (the rim ring replaces it), no shimmer.
-  if (currentScreen == SCREEN_PRINTING && !glowIsActive()) {
+  bool shimmer = currentScreen == SCREEN_PRINTING && !glowIsActive();
+#if HAS_UI_LVGL
+  if (uiLvglShowsPrint()) shimmer = false;
+#endif
+  if (shimmer) {
     // The glow band owns the top edge while it runs - shimmer would fight it.
     // Card has no LED bar; it shimmers its own progress bar instead.
     if (cardShownLast) {
@@ -6547,6 +6555,9 @@ void updateDisplay() {
       break;
 
     case SCREEN_PRINTING:
+#if HAS_UI_LVGL
+      if (uiLvglShowsPrint() && !screenCaptureActive()) break;   // the large screen draws its own
+#endif
       drawPrinting();
       break;
 
@@ -6630,6 +6641,9 @@ void updateDisplay() {
 // tft_ptr (the JC frame-sprite trick), then repaint the real target from scratch.
 static lgfx::LGFX_Sprite* g_shot = nullptr;
 static lgfx::LovyanGFX* g_shotPrev = nullptr;
+#if HAS_UI_LVGL
+static bool screenCaptureActive() { return g_shot != nullptr; }
+#endif
 
 bool screenCaptureBegin(const uint16_t** buf, int16_t* w, int16_t* h) {
   if (g_shot || currentScreen == SCREEN_POWER_CONFIRM) return false;  // modal waits on a real frame

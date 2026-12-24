@@ -1,0 +1,306 @@
+#include "config.h"
+#if HAS_UI_LVGL
+
+#include "ui_model_fill.h"
+#include <Arduino.h>
+#include <math.h>
+#include "bambu_mqtt.h"
+#include "bambu_state.h"
+#include "display_gauges.h"
+#include "display_ui.h"
+#include "hms_lookup.h"
+#include "settings.h"
+#include "tasmota.h"
+
+static uint32_t rgb888(uint16_t c) {
+  const uint32_t r = c >> 11 & 31, g = c >> 5 & 63, b = c & 31;
+  return (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+}
+
+static uint32_t over(uint32_t a, uint32_t b, int pct) {
+  uint32_t out = 0;
+  for (int s = 0; s <= 16; s += 8)
+    out |= (((a >> s & 0xFF) * pct + (b >> s & 0xFF) * (100 - pct)) / 100) << s;
+  return out;
+}
+
+// --- Temperature history, one ring per printer slot -------------------------
+static const uint32_t SAMPLE_MS = 10000;
+struct History {
+  int16_t  v[3][UI_HISTORY];
+  uint16_t head;            // next slot to write
+  uint32_t gen;             // 0 = never written
+};
+static History* s_hist = nullptr;   // MAX_PRINTERS entries in PSRAM
+
+void uiModelSample() {
+  static uint32_t last = 0;
+  if (last && millis() - last < SAMPLE_MS) return;
+  last = millis();
+  if (!s_hist) {
+    s_hist = (History*)heap_caps_calloc(MAX_PRINTERS, sizeof(History), MALLOC_CAP_SPIRAM);
+    if (!s_hist) return;
+    for (int p = 0; p < MAX_PRINTERS; p++)
+      for (auto& line : s_hist[p].v)
+        for (int16_t& x : line) x = UI_NO_SAMPLE;
+  }
+  for (int p = 0; p < MAX_PRINTERS; p++) {
+    History& h = s_hist[p];
+    const BambuState& s = printers[p].state;
+    const bool live = s.connected && s.lastPrintDataMs;
+    if (!live && !h.gen) continue;
+    const float noz = s.dualNozzle ? s.nozzleTempN[s.activeNozzle ? 1 : 0] : s.nozzleTemp;
+    const float now[3] = {noz, s.bedTemp, s.chamberTemp};
+    for (int i = 0; i < 3; i++)
+      h.v[i][h.head] = live && !(i == 2 && now[i] <= 0) ? (int16_t)lroundf(now[i]) : UI_NO_SAMPLE;
+    h.head = (h.head + 1) % UI_HISTORY;
+    h.gen++;
+  }
+}
+
+// --- Gauges -----------------------------------------------------------------
+static void put(UiGauge& g, float frac, uint32_t color, uint32_t label, uint32_t value, const char* name) {
+  g.used = true;
+  g.frac = frac;
+  g.arc = color;
+  g.labelColor = label;
+  g.valueColor = value;
+  strlcpy(g.label, name, sizeof(g.label));
+}
+
+static void temp(UiGauge& g, float cur, float target, float scale, const GaugeColors& c, const char* name) {
+  const bool warn = tempOverWarn(cur, scale);
+  const uint32_t wc = rgb888(dispSettings.warnColor);
+  put(g, scale > 0 ? cur / scale : 0, warn ? wc : rgb888(c.arc), rgb888(c.label), warn ? wc : rgb888(c.value), name);
+  snprintf(g.value, sizeof(g.value), "%.0f", cur);
+  if (target > 0.5f) snprintf(g.sub, sizeof(g.sub), "/%.0f", target);
+}
+
+static void fan(UiGauge& g, uint8_t pct, const GaugeColors& c, const char* name) {
+  put(g, pct / 100.0f, rgb888(c.arc), rgb888(c.label), rgb888(c.value), name);
+  snprintf(g.value, sizeof(g.value), "%u", pct);
+}
+
+static void duration(uint16_t min, char* out, size_t n) {
+  if (min >= 60) snprintf(out, n, "%uh %um", min / 60, min % 60);
+  else snprintf(out, n, "%um", min);
+}
+
+static void clockText(time_t t, char* out, size_t n) {
+  struct tm e;
+  localtime_r(&t, &e);
+  if (netSettings.use24h) snprintf(out, n, "%02d:%02d", e.tm_hour, e.tm_min);
+  else snprintf(out, n, "%d:%02d", e.tm_hour % 12 ? e.tm_hour % 12 : 12, e.tm_min);
+}
+
+static void fillGauge(UiGauge& g, uint8_t type, const BambuState& s, uint8_t slot, const UiModel& m) {
+  const DisplaySettings& d = dispSettings;
+  switch (type) {
+    case GAUGE_PROGRESS:
+      put(g, s.progress / 100.0f, rgb888(d.progress.arc), rgb888(d.progress.label), rgb888(d.progress.value),
+          gaugeLabelOr(gaugeLabels.progress, "Progress"));
+      snprintf(g.value, sizeof(g.value), "%u%%", s.progress);
+      if (s.remainingMinutes) duration(s.remainingMinutes, g.sub, sizeof(g.sub));
+      return;
+    case GAUGE_NOZZLE:       temp(g, s.nozzleTemp, s.nozzleTarget, d.nozzleScaleMax, d.nozzle, nozzleLabel(s)); return;
+    case GAUGE_NOZZLE_RIGHT: temp(g, s.nozzleTempN[0], s.nozzleTargetN[0], d.nozzleScaleMax, d.nozzle, nozzleSideLabel('R')); return;
+    case GAUGE_NOZZLE_LEFT:  temp(g, s.nozzleTempN[1], s.nozzleTargetN[1], d.nozzleScaleMax, d.nozzle, nozzleSideLabel('L')); return;
+    case GAUGE_BED:          temp(g, s.bedTemp, s.bedTarget, d.bedScaleMax, d.bed, gaugeLabelOr(gaugeLabels.bed, "Bed")); return;
+    case GAUGE_CHAMBER_TEMP: temp(g, s.chamberTemp, 0, d.chamberScaleMax, d.chamberTemp, gaugeLabelOr(gaugeLabels.chamberTemp, "Chamber")); return;
+    case GAUGE_PART_FAN:     fan(g, s.coolingFanPct, d.partFan, gaugeLabelOr(gaugeLabels.partFan, "Part")); return;
+    case GAUGE_AUX_FAN:      fan(g, s.auxFanPct, d.auxFan, gaugeLabelOr(gaugeLabels.auxFan, s.airductFuncs & 1u << 6 ? "L.Aux" : "Aux")); return;
+    case GAUGE_AUX_FAN_RIGHT: fan(g, s.auxFanRightPct, d.auxFanRight, gaugeLabelOr(gaugeLabels.auxFanRight, "R.Aux")); return;
+    case GAUGE_CHAMBER_FAN:  fan(g, s.chamberFanPct, d.chamberFan, gaugeLabelOr(gaugeLabels.chamberFan, chamberFanDefaultLabel(s))); return;
+    case GAUGE_EXHAUST_FAN:  fan(g, s.exhaustFanPct, d.exhaustFan, gaugeLabelOr(gaugeLabels.exhaustFan, "Exhaust")); return;
+    case GAUGE_HEATBREAK:    fan(g, s.heatbreakFanPct, d.heatbreak, gaugeLabelOr(gaugeLabels.heatbreak, "HBreak")); return;
+    case GAUGE_PLATE:        // the picture has its own panel here
+    case GAUGE_LAYER:
+      put(g, s.totalLayers ? (float)s.layerNum / s.totalLayers : 0, rgb888(d.layer.arc), rgb888(d.layer.label),
+          rgb888(d.layer.value), gaugeLabelOr(gaugeLabels.layer, "Layer"));
+      snprintf(g.value, sizeof(g.value), "%u", s.layerNum);
+      if (s.totalLayers) snprintf(g.sub, sizeof(g.sub), "/%u", s.totalLayers);
+      return;
+    case GAUGE_POWER: {
+      const bool on = tasmotaIsActiveForSlot(slot);
+      const float w = on ? tasmotaGetWattsForSlot(slot) : 0;
+      put(g, d.powerScaleW ? w / d.powerScaleW : 0, rgb888(d.power.arc), on ? rgb888(d.power.label) : m.dim,
+          rgb888(d.power.value), gaugeLabelOr(gaugeLabels.power, "Power"));
+      if (!on) strlcpy(g.value, "--", sizeof(g.value));
+      else if (w >= 1000) snprintf(g.value, sizeof(g.value), "%.1f", w / 1000);
+      else snprintf(g.value, sizeof(g.value), "%.0f", w);
+      if (on) strlcpy(g.sub, w >= 1000 ? "kW" : "W", sizeof(g.sub));
+      return;
+    }
+    case GAUGE_CLOCK: {
+      const time_t t = time(nullptr);
+      if (t < (time_t)NTP_SYNCED_EPOCH) return;
+      put(g, 0, m.track, rgb888(d.clockDateColor), rgb888(d.clockTimeColor), gaugeLabelOr(gaugeLabels.clock, "Clock"));
+      clockText(t, g.value, sizeof(g.value));
+      return;
+    }
+    default: break;
+  }
+  // AMS tiles: the units have cards of their own, so only the readings remain.
+  char name[64];
+  if (type >= GAUGE_AMS_FILAMENT_1 && type <= GAUGE_AMS_FILAMENT_4) type = type - GAUGE_AMS_FILAMENT_1 + GAUGE_AMS_HUM_1;
+  if (type >= GAUGE_AMS_BARS_1 && type <= GAUGE_AMS_BARS_4) type = type - GAUGE_AMS_BARS_1 + GAUGE_AMS_HUM_1;
+  if (type >= GAUGE_AMS_HUM_1 && type <= GAUGE_AMS_HUM_4) {
+    const AmsUnit& u = s.ams.units[type - GAUGE_AMS_HUM_1];
+    const uint32_t c = rgb888(amsHumidityColor(u.humidityRaw, u.humidity, u.present));
+    formatAmsNumberLabel(name, sizeof(name), type - GAUGE_AMS_HUM_1);
+    put(g, u.present ? u.humidityRaw / 100.0f : 0, c, c, m.text, name);
+    if (u.present) snprintf(g.value, sizeof(g.value), "%u%%", u.humidityRaw);
+    else strlcpy(g.value, "--", sizeof(g.value));
+  } else if (type >= GAUGE_AMS_TEMP_1 && type <= GAUGE_AMS_TEMP_4) {
+    const AmsUnit& u = s.ams.units[type - GAUGE_AMS_TEMP_1];
+    formatAmsNumberLabel(name, sizeof(name), type - GAUGE_AMS_TEMP_1);
+    temp(g, u.present ? u.temp : 0, 0, d.chamberScaleMax, d.chamberTemp, name);
+  }
+}
+
+// --- AMS --------------------------------------------------------------------
+static void fillTray(UiTray& o, const AmsTray& t) {
+  o.present = t.present;
+  if (!t.present) return;
+  o.color = rgb888(t.colorRgb565);
+  o.remain = t.remain;
+  strlcpy(o.type, t.type, sizeof(o.type));
+  if (t.remain < 0) strlcpy(o.left, "?", sizeof(o.left));
+  else if (dispSettings.amsGrams && t.weightG) snprintf(o.left, sizeof(o.left), "%ug", (unsigned)t.weightG * t.remain / 100);
+  else snprintf(o.left, sizeof(o.left), "%d%%", t.remain);
+}
+
+static void fillAms(UiModel& m, const AmsState& a) {
+  const char* base = gaugeLabelOr(gaugeLabels.amsBase, "AMS");
+  int hts = 0, ht = 0;
+  for (int i = 0; i < a.unitCount && i < AMS_MAX_UNITS; i++) hts += a.units[i].id >= 128;
+  for (int i = 0; i < a.unitCount && i < AMS_MAX_UNITS && m.amsCount < UI_AMS_UNITS; i++) {
+    const AmsUnit& u = a.units[i];
+    if (!u.present) continue;
+    UiAms& o = m.ams[m.amsCount++];
+    char part[16];
+    if (u.id >= 128) {
+      ht++;
+      if (hts > 1) snprintf(o.title, sizeof(o.title), "%s HT %d", base, ht);
+      else snprintf(o.title, sizeof(o.title), "%s HT", base);
+    } else if (formatAmsSplitLabel(part, sizeof(part), a, i)) {
+      snprintf(o.title, sizeof(o.title), "%s %s", base, part);
+    } else {
+      snprintf(o.title, sizeof(o.title), "%s %c", base, u.id < 26 ? 'A' + u.id : '?');
+    }
+    utf8TrimPartial(o.title);
+    if (u.humidityRaw >= 1 && u.humidityRaw <= 100) snprintf(o.humidity, sizeof(o.humidity), "%u%%", u.humidityRaw);
+    o.humidityColor = rgb888(amsHumidityColor(u.humidityRaw, u.humidity, true));
+    if (u.temp > 0) snprintf(o.temp, sizeof(o.temp), "%.0f\xC2\xB0", u.temp);
+    o.drying = u.dryRemainMin > 0;
+    if (o.drying) duration(u.dryRemainMin, o.dryLeft, sizeof(o.dryLeft));
+    o.trays = u.trayCount == 1 ? 1 : UI_TRAYS;
+    o.active = -1;
+    if (i < AMS_TRAY_UNITS) {
+      for (int t = 0; t < o.trays; t++) fillTray(o.tray[t], a.trays[i * AMS_TRAYS_PER_UNIT + t]);
+      if (a.activeTray < AMS_MAX_TRAYS && a.activeTray / AMS_TRAYS_PER_UNIT == i) o.active = a.activeTray % AMS_TRAYS_PER_UNIT;
+    } else if (a.activeTray == AMS_TRAY_OVERFLOW && a.ovUnitId == u.id && a.ovTrayId < UI_TRAYS) {
+      fillTray(o.tray[a.ovTrayId], a.ovTray);
+      o.active = a.ovTrayId;
+    }
+  }
+}
+
+static void feeding(UiModel& m, const AmsState& a) {
+  const AmsTray* t = nullptr;
+  if (a.present && a.activeTray < AMS_MAX_TRAYS) t = &a.trays[a.activeTray];
+  else if (a.activeTray == AMS_TRAY_OVERFLOW) t = &a.ovTray;
+  if (t && t->present) {
+    strlcpy(m.filament, t->type, sizeof(m.filament));
+    m.filamentColor = rgb888(t->colorRgb565);
+  } else if (a.vtPresent && a.activeTray == 254) {
+    strlcpy(m.filament, a.vtType, sizeof(m.filament));
+    m.filamentColor = rgb888(a.vtColorRgb565);
+  }
+}
+
+// --- Whole model ------------------------------------------------------------
+static void infoLine(UiModel& m, const BambuState& s) {
+  m.infoColor = rgb888(dispSettings.etaColor);
+  if (s.gcodeStateId == GCODE_PAUSE) {
+    strlcpy(m.info, "PAUSED", sizeof(m.info));
+    m.infoColor = rgb888(CLR_YELLOW);
+  } else if (printerWasCanceled(s)) {
+    strlcpy(m.info, "CANCELED", sizeof(m.info));
+    m.infoColor = rgb888(CLR_YELLOW);
+  } else if (s.gcodeStateId == GCODE_FAILED) {
+    strlcpy(m.info, "ERROR!", sizeof(m.info));
+    m.infoColor = rgb888(CLR_RED);
+  } else if (const char* stage = runningStageLabel(s)) {
+    strlcpy(m.info, stage, sizeof(m.info));
+    m.infoColor = rgb888(dispSettings.statusOkColor);
+  } else if (s.remainingMinutes) {
+    // Room for both forms here, whatever the small screens are set to.
+    formatEtaLine(s.remainingMinutes, /*mode=*/2, /*labelRemaining=*/false, 0, m.info, sizeof(m.info));
+  } else {
+    strlcpy(m.info, "ETA: ---", sizeof(m.info));
+    m.infoColor = m.dim;
+  }
+}
+
+void uiModelFill(UiModel& m, uint8_t slot) {
+  memset(&m, 0, sizeof(m));
+  const PrinterSlot& p = printers[slot];
+  const BambuState& s = p.state;
+  const DisplaySettings& d = dispSettings;
+
+  m.bg = rgb888(d.bgColor);
+  m.track = rgb888(d.trackColor);
+  m.panel = over(m.track, m.bg, 55);
+  m.text = rgb888(d.textColor);
+  m.dim = rgb888(d.textDimColor);
+  m.accent = rgb888(d.statusOkColor);
+
+  strlcpy(m.printer, p.config.name[0] ? p.config.name : "Printer", sizeof(m.printer));
+  utf8TrimPartial(m.printer);
+  m.printerColor = rgb888(d.printerNameColor);
+  strlcpy(m.job, jobDisplayName(s), sizeof(m.job));
+  utf8TrimPartial(m.job);
+  strlcpy(m.state, stateBadgeText(s), sizeof(m.state));
+  m.stateColor = rgb888(stateBadgeColor(s));
+  for (uint8_t i = 0; i < MAX_PRINTERS; i++) {
+    if (!isPrinterConfigured(i)) continue;
+    if (i == slot) m.printerIndex = m.printerCount;
+    m.printerCount++;
+  }
+
+  m.progress = s.progress > 100 ? 1.0f : s.progress / 100.0f;
+  m.progressColor = rgb888(d.progressBarColor);
+  for (int i = 0; i < UI_GAUGES; i++) fillGauge(m.gauge[i], p.config.gaugeSlots[i], s, slot, m);
+  infoLine(m, s);
+  if (s.ams.present) fillAms(m, s.ams);
+  feeding(m, s.ams);
+
+  m.layer = s.layerNum;
+  m.layers = s.totalLayers;
+  if (tasmotaIsActiveForSlot(slot)) snprintf(m.power, sizeof(m.power), "%.0f W", tasmotaGetWattsForSlot(slot));
+  if (s.doorSensorPresent) {
+    snprintf(m.door, sizeof(m.door), "%s %s", gaugeLabelOr(gaugeLabels.door, "Door"), s.doorOpen ? "open" : "closed");
+    utf8TrimPartial(m.door);
+    m.doorColor = rgb888(s.doorOpen ? d.doorOpenColor : d.doorClosedColor);
+  }
+  static const char* const SPEED[5] = {"", "Silent", "Standard", "Sport", "Ludicrous"};
+  if (s.speedLevel < 5) strlcpy(m.speed, SPEED[s.speedLevel], sizeof(m.speed));
+  m.speedColor = rgb888(speedLevelColor(s.speedLevel));
+  m.rssi = s.wifiSignal;
+
+  m.easing = d.gaugeSmoothing;
+  m.tempMax = d.nozzleScaleMax ? d.nozzleScaleMax : GAUGE_NOZZLE_SCALE_DEFAULT;
+  m.historyColor[0] = rgb888(d.nozzle.arc);
+  m.historyColor[1] = rgb888(d.bed.arc);
+  m.historyColor[2] = rgb888(d.chamberTemp.arc);
+  for (auto& line : m.history) for (int16_t& x : line) x = UI_NO_SAMPLE;
+  if (s_hist && s_hist[slot].gen) {
+    const History& h = s_hist[slot];
+    for (int i = 0; i < 3; i++)
+      for (int k = 0; k < UI_HISTORY; k++) m.history[i][k] = h.v[i][(h.head + k) % UI_HISTORY];
+    m.historyGen = h.gen * MAX_PRINTERS + slot + 1;   // another printer = another curve
+  }
+}
+
+#endif  // HAS_UI_LVGL

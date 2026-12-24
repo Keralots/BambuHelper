@@ -1,0 +1,81 @@
+#ifndef UI_MODEL_H
+#define UI_MODEL_H
+
+// Everything the large-screen print view shows, as plain data. Filled in loop()
+// (ui_model.cpp), read by the LVGL task. No Arduino or LVGL types on purpose:
+// tools/ui_sim renders the same screens on a PC from hand-made models.
+// Colours are 0xRRGGBB.
+
+#include <stdint.h>
+
+static const int UI_GAUGES = 6;
+static const int UI_AMS_UNITS = 6;
+static const int UI_TRAYS = 4;
+static const int UI_HISTORY = 180;              // one sample per 10 s = 30 min
+static const int16_t UI_NO_SAMPLE = INT16_MIN;
+
+struct UiGauge {
+  bool     used;
+  float    frac;            // 0..1
+  uint32_t arc, labelColor, valueColor;
+  char     value[12], sub[12], label[24];
+};
+
+struct UiTray {
+  bool     present;
+  uint32_t color;
+  int8_t   remain;          // percent, -1 = unknown
+  char     type[16], left[8];
+};
+
+struct UiAms {
+  char     title[24];
+  char     humidity[8], temp[8];   // "" = not reported
+  uint32_t humidityColor;
+  bool     drying;
+  char     dryLeft[12];
+  uint8_t  trays;           // 1 or 4
+  int8_t   active;          // feeding tray, -1 = none
+  UiTray   tray[UI_TRAYS];
+};
+
+struct UiModel {
+  uint32_t bg, panel, track, text, dim, accent;
+
+  char     printer[24];
+  uint32_t printerColor;
+  char     job[128];
+  char     state[20];
+  uint32_t stateColor;
+  uint8_t  printerCount, printerIndex;
+
+  float    progress;        // 0..1
+  uint32_t progressColor;
+  UiGauge  gauge[UI_GAUGES];
+  char     info[48];        // finish time, stage or alert
+  uint32_t infoColor;
+
+  uint8_t  amsCount;
+  UiAms    ams[UI_AMS_UNITS];
+
+  char     filament[16];    // "" = nothing feeds
+  uint32_t filamentColor;
+  uint16_t layer, layers;
+  char     power[16];       // "" = no smart plug
+  char     door[24];        // "" = no sensor
+  uint32_t doorColor;
+  char     speed[12];
+  uint32_t speedColor;
+  int8_t   rssi;            // the printer's own WiFi, 0 = unknown
+
+  uint32_t plateGen;        // 0 = no picture, changes with the pixels
+  int16_t  plateSize;       // side in px; native RGB565, passed separately
+
+  uint8_t  easing;          // arc easing: 0 off, 1 slow, 2 normal, 3 fast
+  int16_t  tempMax;         // chart scale
+  uint32_t historyGen;
+  int16_t  history[3][UI_HISTORY];   // nozzle, bed, chamber; oldest first
+  uint32_t historyColor[3];
+};
+
+#endif  // UI_MODEL_H

@@ -850,6 +850,37 @@ static void handleScreenBmp() {
   screenCaptureEnd();
 }
 
+#if HAS_UI_LVGL
+// The frame on the large screen, as LVGL drew it.
+static void handleUiBmp() {
+  int16_t w, h;
+  const uint16_t* px = uiLvglFrame(&w, &h);
+  if (!px) { server.send(503, "text/plain", "No frame yet"); return; }
+  const uint32_t rowBytes = ((uint32_t)w * 3 + 3) & ~3u, total = 54 + rowBytes * h;
+  uint8_t* bmp = (uint8_t*)heap_caps_calloc(1, total, MALLOC_CAP_SPIRAM);
+  if (!bmp) { server.send(503, "text/plain", "Not enough PSRAM"); return; }
+  auto put32 = [&](int off, uint32_t v) { for (int i = 0; i < 4; i++) bmp[off + i] = (uint8_t)(v >> (8 * i)); };
+  bmp[0] = 'B'; bmp[1] = 'M'; bmp[26] = 1; bmp[28] = 24;
+  put32(2, total); put32(10, 54); put32(14, 40); put32(18, w); put32(22, h); put32(34, total - 54);
+  for (int y = 0; y < h; y++) {
+    uint8_t* o = bmp + 54 + (uint32_t)(h - 1 - y) * rowBytes;      // BMP rows run bottom-up
+    for (int x = 0; x < w; x++, o += 3) {
+      const uint16_t v = px[(uint32_t)y * w + x];
+      const uint8_t r = v >> 11 & 31, g = v >> 5 & 63, b = v & 31;
+      o[0] = b << 3 | b >> 2; o[1] = g << 2 | g >> 4; o[2] = r << 3 | r >> 2;
+    }
+  }
+  server.setContentLength(total);
+  server.send(200, "image/bmp", "");
+  const unsigned long t0 = millis();
+  for (uint32_t off = 0; off < total; off += 16384) {
+    if (!server.client().connected() || millis() - t0 > 8000) { server.client().stop(); break; }
+    server.sendContent((const char*)bmp + off, total - off < 16384 ? total - off : 16384);
+  }
+  heap_caps_free(bmp);
+}
+#endif
+
 static void handleDebugToggle() {
   if (server.hasArg("on")) {
     mqttDebugLog = (server.arg("on") == "1");
@@ -2913,6 +2944,9 @@ void initWebServer() {
   onG("/debug", HTTP_GET, handleDebug);
   onG("/card.bmp", HTTP_GET, handleCardBmp);
   onG("/screen.bmp", HTTP_GET, handleScreenBmp);
+#if HAS_UI_LVGL
+  onG("/ui.bmp", HTTP_GET, handleUiBmp);
+#endif
   onG("/debug/toggle", HTTP_POST, handleDebugToggle);
   onG("/save/toggle", HTTP_POST, handleToggleSetting);
   onG("/glow/test", HTTP_POST, handleGlowTest);

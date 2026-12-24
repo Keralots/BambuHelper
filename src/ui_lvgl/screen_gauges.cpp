@@ -1,0 +1,646 @@
+// Before the guard: LVGL's own headers decide whether this file has a body.
+#include "config.h"
+#if HAS_UI_LVGL
+
+#include "screen_gauges.h"
+#include <stdio.h>
+#include <string.h>
+
+LV_FONT_DECLARE(ui_font_16)
+LV_FONT_DECLARE(ui_font_16b)
+LV_FONT_DECLARE(ui_font_20)
+LV_FONT_DECLARE(ui_font_22)
+LV_FONT_DECLARE(ui_font_22b)
+LV_FONT_DECLARE(ui_font_32)
+LV_FONT_DECLARE(ui_font_44)
+LV_FONT_DECLARE(ui_font_54)
+
+// --- Geometry ---------------------------------------------------------------
+static const int W = 1024, H = 600;
+static const int BAR_H = 10;
+static const int GAUGE_R = 86, GAUGE_T = 14;
+static const int GAUGE_X[3] = {116, 318, 520};
+static const int GAUGE_Y[2] = {164, 366};
+static const int INFO_Y = 480, INFO_H = 60, INFO_W = 636;
+static const int COL_X = 640, COL_W = 368, COL_Y = 74, COL_H = 462, GAP = 8;
+static const int FOOT_Y = 548;
+
+// --- Small helpers ----------------------------------------------------------
+static lv_color_t rgb(uint32_t c) { return lv_color_hex(c); }
+
+static int luma(uint32_t c) {
+  return (int)(((c >> 16 & 0xFF) * 299 + (c >> 8 & 0xFF) * 587 + (c & 0xFF) * 114) / 1000);
+}
+static uint32_t inkOn(uint32_t c) { return luma(c) > 140 ? 0x141414 : 0xFFFFFF; }
+
+// `pct` percent of a over b.
+static uint32_t mix(uint32_t a, uint32_t b, int pct) {
+  uint32_t out = 0;
+  for (int s = 0; s <= 16; s += 8)
+    out |= (((a >> s & 0xFF) * pct + (b >> s & 0xFF) * (100 - pct)) / 100) << s;
+  return out;
+}
+
+static lv_obj_t* box(lv_obj_t* parent, int x, int y, int w, int h) {
+  lv_obj_t* o = lv_obj_create(parent);
+  lv_obj_remove_style_all(o);
+  lv_obj_remove_flag(o, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+  lv_obj_set_pos(o, x, y);
+  lv_obj_set_size(o, w, h);
+  return o;
+}
+
+static void fill(lv_obj_t* o, uint32_t c) {
+  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(o, rgb(c), 0);
+}
+
+static lv_obj_t* text(lv_obj_t* parent, const lv_font_t* font) {
+  lv_obj_t* l = lv_label_create(parent);
+  lv_obj_set_style_text_font(l, font, 0);
+  lv_label_set_text(l, "");
+  return l;
+}
+
+// LVGL redraws a label on every set, changed or not.
+static void setText(lv_obj_t* l, const char* t, uint32_t color) {
+  if (strcmp(lv_label_get_text(l), t)) lv_label_set_text(l, t);
+  const lv_color_t c = rgb(color);
+  if (!lv_color_eq(lv_obj_get_style_text_color(l, LV_PART_MAIN), c)) lv_obj_set_style_text_color(l, c, 0);
+}
+
+static void show(lv_obj_t* o, bool on) {
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) == on) {
+    if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+static int textW(const char* t, const lv_font_t* f) {
+  lv_point_t p;
+  lv_text_get_size(&p, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  return p.x;
+}
+
+// --- Objects ----------------------------------------------------------------
+struct GaugeUi { lv_obj_t *arc, *value, *sub, *label; float cur, target; int deg; };
+struct AmsUi { lv_obj_t* panel; lv_obj_t *title, *humidity, *temp; lv_obj_t* card[UI_TRAYS]; };
+
+enum TopView : uint8_t { TOP_PLATE, TOP_CHART, TOP_VIEWS };
+
+static struct {
+  GaugesTapCb onName;
+  lv_obj_t *screen, *bar, *barFill, *name, *job, *state, *dot, *pages;
+  GaugeUi gauge[UI_GAUGES];
+  lv_obj_t* info;
+  lv_obj_t* column;                 // rebuilt when the AMS set changes
+  AmsUi ams[UI_AMS_UNITS];
+  lv_obj_t *top, *plateBox, *plateDone, *plateLeft, *plateImgDone, *plateImgLeft, *layerNow, *layerOf, *plateFil;
+  lv_obj_t *chartBox, *chart, *chartMax, *chartMid;
+  lv_chart_series_t* series[3];
+  lv_obj_t *foot, *filDot, *filament, *layer, *powerIcon, *power, *door, *speed, *rssiIcon, *rssi;
+  lv_image_dsc_t plate;
+  uint32_t signature, plateGen, historyGen;
+  bool     built, viewPicked;
+  TopView  view;
+  int16_t  topH;
+  uint8_t  easing;
+  float    barCur, barTarget;
+} ui;
+
+// --- Right column layout ----------------------------------------------------
+struct Column { int rows, rowH, topH; };
+
+static Column columnFor(const UiModel& m) {
+  int full = 0, single = 0;
+  for (int i = 0; i < m.amsCount && i < UI_AMS_UNITS; i++) (m.ams[i].trays > 1 ? full : single)++;
+  Column c = {full + (single + 1) / 2, 0, 0};
+  if (c.rows == 0) c.topH = COL_H;
+  else if (c.rows == 1) c.rowH = full ? 240 : 130;
+  else if (c.rows == 2) c.rowH = 152;
+  else c.rowH = (COL_H - GAP * (c.rows - 1)) / c.rows;
+  if (c.rows == 1 || c.rows == 2) c.topH = COL_H - c.rows * (c.rowH + GAP);
+  return c;
+}
+
+int16_t gaugesPlateSize(const UiModel& m) {
+  const int h = columnFor(m).topH;
+  if (h <= 0) return 0;
+  return (int16_t)(h - 20 > 300 ? 300 : h - 20);
+}
+
+static uint32_t signatureOf(const UiModel& m) {
+  uint32_t s = m.amsCount + 1;
+  for (int i = 0; i < m.amsCount && i < UI_AMS_UNITS; i++) s = s * 7 + m.ams[i].trays;
+  s = s * 31 + m.bg + 3 * m.panel + 5 * m.track + (uint32_t)m.tempMax;   // colours and scale are set once per build
+  return s;
+}
+
+// --- AMS --------------------------------------------------------------------
+// Card children: level, number, type, amount left.
+static lv_obj_t* makeCard(lv_obj_t* parent, int x, int y, int w, int h) {
+  lv_obj_t* card = box(parent, x, y, w, h);
+  lv_obj_set_style_radius(card, 8, 0);
+  lv_obj_set_style_clip_corner(card, true, 0);
+  lv_obj_set_style_border_post(card, true, 0);     // the level must not cover the border
+  lv_obj_set_style_outline_color(card, rgb(0xFFFFFF), 0);
+  lv_obj_set_style_outline_pad(card, 3, 0);
+  box(card, 0, 0, w, h);
+  lv_obj_set_pos(text(card, &ui_font_16b), 8, 4);
+  text(card, &ui_font_16b);
+  text(card, &ui_font_16);
+  return card;
+}
+
+// "PLA Basic" -> "PLA B" -> "PLA", whichever fits.
+static void fitType(const char* type, int room, char* out, size_t n) {
+  snprintf(out, n, "%s", type);
+  if (textW(out, &ui_font_16b) <= room) return;
+  char* sp = strchr(out, ' ');
+  if (!sp) return;
+  if (sp[1]) sp[2] = 0;
+  if ((unsigned char)sp[1] < 0x80 && textW(out, &ui_font_16b) <= room) return;
+  *sp = 0;
+}
+
+static void updateCard(lv_obj_t* card, const UiTray& t, int number, bool active, const UiModel& m) {
+  const int w = lv_obj_get_style_width(card, LV_PART_MAIN), h = lv_obj_get_style_height(card, LV_PART_MAIN);
+  lv_obj_t* level = lv_obj_get_child(card, 0);
+  lv_obj_t* num = lv_obj_get_child(card, 1);
+  lv_obj_t* type = lv_obj_get_child(card, 2);
+  lv_obj_t* left = lv_obj_get_child(card, 3);
+  const int lineH = 19, textH = 2 * lineH + 6;
+  const bool twoLines = h >= textH;
+
+  lv_obj_set_style_outline_width(card, active ? 3 : 0, 0);
+  show(num, number > 0 && h >= textH + 18);
+  char b[20];
+  snprintf(b, sizeof(b), "%d", number);
+
+  if (!t.present) {
+    fill(card, mix(m.track, m.panel, 40));
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_border_color(card, rgb(mix(m.dim, m.panel, 35)), 0);
+    show(level, false);
+    show(left, false);
+    setText(num, b, mix(m.dim, m.panel, 75));
+    setText(type, "Empty", mix(m.dim, m.panel, 75));
+    lv_obj_align(type, LV_ALIGN_BOTTOM_MID, 0, -6);
+    return;
+  }
+
+  // An unknown level fills the whole card, in a weaker colour.
+  const int pct = t.remain < 0 ? 100 : t.remain > 100 ? 100 : t.remain;
+  const uint32_t levelColor = t.remain < 0 ? mix(t.color, m.panel, 60) : t.color;
+  const uint32_t body = mix(t.color, m.panel, 30);
+  const int lh = h * pct / 100;
+  fill(card, body);
+  lv_obj_set_style_border_width(card, luma(t.color) < 45 ? 1 : 0, 0);
+  lv_obj_set_style_border_color(card, rgb(0x4A5359), 0);
+  show(level, lh > 0);
+  lv_obj_set_pos(level, 0, h - lh);
+  lv_obj_set_size(level, w, lh);
+  fill(level, levelColor);
+
+  const uint32_t ink = lh >= textH ? inkOn(levelColor) : inkOn(body);
+  setText(num, b, lh >= h - 14 ? inkOn(levelColor) : inkOn(body));
+  char name[20];
+  fitType(t.type, w - 14, name, sizeof(name));
+  show(type, twoLines || !t.left[0]);
+  setText(type, name, ink);
+  lv_obj_align(type, LV_ALIGN_BOTTOM_LEFT, 8, twoLines ? -5 - lineH : -4);
+  show(left, true);
+  snprintf(b, sizeof(b), t.remain >= 0 && t.remain <= 10 && w >= 74 ? "%s low" : "%s", t.left);
+  setText(left, b, ink);
+  lv_obj_align(left, LV_ALIGN_BOTTOM_LEFT, 8, -5);
+}
+
+static void updateAms(AmsUi& a, const UiAms& u, const UiModel& m) {
+  const char* title = u.title;
+  char dry[40];
+  if (u.drying) {
+    snprintf(dry, sizeof(dry), "%s  %s", u.title, u.dryLeft);
+    title = dry;
+  }
+  // Half-width panels have no room for the "AMS" in front of "HT 2".
+  if (lv_obj_get_style_width(a.panel, LV_PART_MAIN) < COL_W)
+    if (const char* sp = strchr(title, ' ')) title = sp + 1;
+  setText(a.title, title, u.drying ? 0xFFB020 : m.text);
+  setText(a.humidity, u.humidity, u.humidityColor);
+  setText(a.temp, u.temp, m.dim);
+  for (int i = 0; i < u.trays && i < UI_TRAYS; i++)
+    if (a.card[i]) updateCard(a.card[i], u.tray[i], u.trays > 1 ? i + 1 : 0, u.active == i, m);
+}
+
+static void makeAms(AmsUi& a, const UiAms& u, int x, int y, int w, int h, const UiModel& m) {
+  a = {};
+  a.panel = box(ui.column, x, y, w, h);
+  lv_obj_set_style_radius(a.panel, 14, 0);
+  fill(a.panel, m.panel);
+  const int head = h >= 200 ? 38 : h >= 90 ? 30 : 25;
+  lv_obj_t* row = box(a.panel, 12, head - 26, w - 24, 22);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, 10, 0);
+  a.title = text(row, &ui_font_16b);
+  lv_obj_set_flex_grow(a.title, 1);
+  lv_label_set_long_mode(a.title, LV_LABEL_LONG_MODE_DOTS);
+  lv_obj_set_height(a.title, 20);
+  a.humidity = text(row, &ui_font_16);
+  a.temp = text(row, &ui_font_16);
+  const int n = u.trays > 1 ? UI_TRAYS : 1;
+  const int cardW = (w - 24 - GAP * (n - 1)) / n;
+  for (int i = 0; i < n; i++) a.card[i] = makeCard(a.panel, 12 + i * (cardW + GAP), head, cardW, h - head - 10);
+}
+
+// --- Top panel: plate preview / temperature chart ---------------------------
+static void showTopView() {
+  if (!ui.top) return;
+  show(ui.plateBox, ui.view == TOP_PLATE);
+  show(ui.chartBox, ui.view == TOP_CHART);
+}
+
+static void topTapped(lv_event_t*) {
+  ui.view = (TopView)((ui.view + 1) % TOP_VIEWS);
+  if (ui.view == TOP_PLATE && !ui.plateGen) ui.view = TOP_CHART;   // nothing to preview
+  ui.viewPicked = true;
+  showTopView();
+}
+
+static lv_obj_t* legend(lv_obj_t* parent, const char* name) {
+  lv_obj_t* row = box(parent, 0, 0, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, 6, 0);
+  lv_obj_t* mark = box(row, 0, 0, 14, 4);
+  lv_obj_set_style_radius(mark, 2, 0);
+  setText(text(row, &ui_font_16), name, 0xDDE3E7);
+  return mark;
+}
+
+static void makeTop(int h, const UiModel& m) {
+  ui.top = box(ui.column, 0, 0, COL_W, h);
+  lv_obj_set_style_radius(ui.top, 14, 0);
+  fill(ui.top, m.panel);
+  lv_obj_add_flag(ui.top, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(ui.top, topTapped, LV_EVENT_CLICKED, nullptr);
+
+  // The picture twice, each in a box that clips it: solid below the progress
+  // line, faint above it.
+  const int side = gaugesPlateSize(m);
+  const bool stacked = h > 330;       // room for the numbers under the picture
+  const int px = stacked ? (COL_W - side) / 2 : 12, py = 10;
+  ui.plateBox = box(ui.top, 0, 0, COL_W, h);
+  ui.plateLeft = box(ui.plateBox, px, py, side, side);
+  ui.plateImgLeft = lv_image_create(ui.plateLeft);
+  lv_obj_set_style_image_opa(ui.plateImgLeft, LV_OPA_20, 0);
+  ui.plateDone = box(ui.plateBox, px, py, side, side);
+  ui.plateImgDone = lv_image_create(ui.plateDone);
+
+  lv_obj_t* nums = box(ui.plateBox, stacked ? 24 : px + side + 14, stacked ? py + side + 14 : 0,
+                       stacked ? COL_W - 48 : COL_W - px - side - 26, stacked ? h - side - 30 : h);
+  lv_obj_set_flex_flow(nums, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(nums, LV_FLEX_ALIGN_CENTER, stacked ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  setText(text(nums, &ui_font_16), "Layer", m.dim);
+  ui.layerNow = text(nums, &ui_font_44);
+  lv_obj_set_style_margin_top(ui.layerNow, -6, 0);
+  ui.layerOf = text(nums, &ui_font_16);
+  lv_obj_set_style_margin_top(ui.layerOf, -6, 0);
+  ui.plateFil = text(nums, &ui_font_16b);
+  lv_obj_set_style_margin_top(ui.plateFil, 8, 0);
+  show(ui.plateFil, h >= 180);
+
+  ui.chartBox = box(ui.top, 0, 0, COL_W, h);
+  lv_obj_t* leg = box(ui.chartBox, 14, 10, COL_W - 28, 22);
+  lv_obj_set_flex_flow(leg, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(leg, 18, 0);
+  static const char* const NAMES[3] = {"Nozzle", "Bed", "Chamber"};
+  for (int i = 0; i < 3; i++) fill(legend(leg, NAMES[i]), m.historyColor[i]);
+  const int cy = 42, ch = h - 76;
+  ui.chart = lv_chart_create(ui.chartBox);
+  lv_obj_remove_style_all(ui.chart);
+  lv_obj_remove_flag(ui.chart, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_pos(ui.chart, 48, cy);
+  lv_obj_set_size(ui.chart, COL_W - 64, ch);
+  lv_obj_set_style_line_color(ui.chart, rgb(mix(m.track, 0xFFFFFF, 90)), LV_PART_MAIN);
+  lv_obj_set_style_line_width(ui.chart, 1, LV_PART_MAIN);
+  lv_obj_set_style_line_width(ui.chart, 3, LV_PART_ITEMS);
+  lv_obj_set_style_size(ui.chart, 0, 0, LV_PART_INDICATOR);
+  lv_chart_set_type(ui.chart, LV_CHART_TYPE_LINE);
+  lv_chart_set_div_line_count(ui.chart, 3, 0);
+  lv_chart_set_point_count(ui.chart, UI_HISTORY);
+  lv_chart_set_axis_range(ui.chart, LV_CHART_AXIS_PRIMARY_Y, 0, m.tempMax);
+  for (int i = 0; i < 3; i++)
+    ui.series[i] = lv_chart_add_series(ui.chart, rgb(m.historyColor[i]), LV_CHART_AXIS_PRIMARY_Y);
+  char b[8];
+  for (int i = 0; i < 3; i++) {
+    lv_obj_t* l = text(ui.chartBox, &ui_font_16);
+    snprintf(b, sizeof(b), "%d", m.tempMax * (2 - i) / 2);
+    setText(l, b, m.dim);
+    lv_obj_set_width(l, 34);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_pos(l, 8, cy + ch * i / 2 - 10);
+  }
+  lv_obj_t* from = text(ui.chartBox, &ui_font_16);
+  setText(from, "-30 min", m.dim);
+  lv_obj_align(from, LV_ALIGN_BOTTOM_LEFT, 48, -5);
+  lv_obj_t* now = text(ui.chartBox, &ui_font_16);
+  setText(now, "now", m.dim);
+  lv_obj_align(now, LV_ALIGN_BOTTOM_RIGHT, -16, -5);
+}
+
+static void updateTop(const UiModel& m, const uint16_t* plate) {
+  if (!ui.top) return;
+  const int side = gaugesPlateSize(m);
+  const bool have = plate && m.plateGen && m.plateSize == side;
+  if (have && m.plateGen != ui.plateGen) {
+    ui.plate = {};
+    ui.plate.header.magic = LV_IMAGE_HEADER_MAGIC;
+    ui.plate.header.cf = LV_COLOR_FORMAT_RGB565;
+    ui.plate.header.w = ui.plate.header.h = (uint32_t)side;
+    ui.plate.header.stride = (uint32_t)side * 2;
+    ui.plate.data_size = (uint32_t)side * side * 2;
+    ui.plate.data = (const uint8_t*)plate;
+    lv_image_set_src(ui.plateImgDone, &ui.plate);
+    lv_image_set_src(ui.plateImgLeft, &ui.plate);
+    lv_obj_invalidate(ui.top);
+  }
+  const uint32_t before = ui.plateGen;
+  ui.plateGen = have ? m.plateGen : 0;
+  // Preview while there is a picture, chart otherwise, until someone taps.
+  if (!ui.viewPicked || (ui.view == TOP_PLATE && !have) || (!before && have && ui.view == TOP_PLATE)) {
+    ui.view = have ? TOP_PLATE : TOP_CHART;
+    showTopView();
+  }
+  const int px = lv_obj_get_style_x(ui.plateLeft, LV_PART_MAIN), py = 10;
+  const int cut = side - (int)(side * m.progress + 0.5f);
+  lv_obj_set_size(ui.plateLeft, side, cut);
+  lv_obj_set_pos(ui.plateDone, px, py + cut);
+  lv_obj_set_size(ui.plateDone, side, side - cut);
+  lv_obj_set_pos(ui.plateImgDone, 0, -cut);
+  char b[24];
+  snprintf(b, sizeof(b), "%u", m.layer);
+  setText(ui.layerNow, b, m.text);
+  snprintf(b, sizeof(b), "of %u", m.layers);
+  setText(ui.layerOf, b, m.dim);
+  setText(ui.plateFil, m.filament, m.text);
+
+  if (m.historyGen != ui.historyGen) {
+    ui.historyGen = m.historyGen;
+    for (int i = 0; i < 3; i++) {
+      int32_t* y = lv_chart_get_series_y_array(ui.chart, ui.series[i]);
+      for (int k = 0; k < UI_HISTORY; k++)
+        y[k] = m.history[i][k] == UI_NO_SAMPLE ? LV_CHART_POINT_NONE : m.history[i][k];
+    }
+    lv_chart_refresh(ui.chart);
+  }
+}
+
+static void buildColumn(const UiModel& m) {
+  lv_obj_clean(ui.column);
+  ui.top = nullptr;
+  ui.historyGen = 0;
+  ui.plateGen = 0;
+  memset(ui.ams, 0, sizeof(ui.ams));
+  const Column c = columnFor(m);
+  ui.topH = (int16_t)c.topH;
+  if (c.topH) makeTop(c.topH, m);
+  int y = c.topH ? c.topH + GAP : 0;
+  int singles = 0, half = 0;
+  for (int i = 0; i < m.amsCount && i < UI_AMS_UNITS; i++) {
+    if (m.ams[i].trays <= 1) { singles++; continue; }
+    makeAms(ui.ams[i], m.ams[i], 0, y, COL_W, c.rowH, m);
+    y += c.rowH + GAP;
+  }
+  // One-slot units share a row in pairs.
+  for (int i = 0; i < m.amsCount && i < UI_AMS_UNITS; i++) {
+    if (m.ams[i].trays > 1) continue;
+    const bool alone = half % 2 == 0 && half == singles - 1;
+    const int w = alone ? COL_W : (COL_W - GAP) / 2;
+    makeAms(ui.ams[i], m.ams[i], half % 2 ? w + GAP : 0, y, w, c.rowH, m);
+    if (half % 2) y += c.rowH + GAP;
+    half++;
+  }
+}
+
+// --- Gauges -----------------------------------------------------------------
+static void makeGauge(GaugeUi& g, int cx, int cy) {
+  g.arc = lv_arc_create(ui.screen);
+  lv_obj_remove_style_all(g.arc);
+  lv_obj_remove_flag(g.arc, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_pos(g.arc, cx - GAUGE_R, cy - GAUGE_R);
+  lv_obj_set_size(g.arc, 2 * GAUGE_R, 2 * GAUGE_R);
+  lv_arc_set_bg_angles(g.arc, 150, 30);
+  lv_arc_set_angles(g.arc, 150, 150);
+  lv_obj_set_style_arc_width(g.arc, GAUGE_T, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(g.arc, GAUGE_T, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_opa(g.arc, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_arc_opa(g.arc, LV_OPA_COVER, LV_PART_INDICATOR);
+  const struct { lv_obj_t** l; const lv_font_t* f; int w; } LABELS[] = {
+    {&g.value, &ui_font_54, 2 * (GAUGE_R - GAUGE_T) + 4}, {&g.sub, &ui_font_22, 120}, {&g.label, &ui_font_22, 2 * GAUGE_R + 20}};
+  for (const auto& d : LABELS) {
+    *d.l = text(ui.screen, d.f);
+    lv_obj_set_width(*d.l, d.w);
+    lv_obj_set_style_text_align(*d.l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(*d.l, LV_LABEL_LONG_MODE_CLIP);
+  }
+  lv_obj_set_pos(g.label, cx - GAUGE_R - 10, cy + GAUGE_R - 27);
+  lv_obj_set_pos(g.sub, cx - 60, cy + 21);
+  g.deg = -1;
+}
+
+static void setArc(GaugeUi& g) {
+  const int deg = (int)(g.cur * 240 + 0.5f);
+  if (deg == g.deg) return;
+  g.deg = deg;
+  lv_arc_set_angles(g.arc, 150, (150 + deg) % 360);
+  lv_obj_set_style_arc_opa(g.arc, deg > 0 ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_INDICATOR);
+}
+
+static void setArcColor(lv_obj_t* arc, uint32_t color, lv_part_t part) {
+  if (!lv_color_eq(lv_obj_get_style_arc_color(arc, part), rgb(color)))
+    lv_obj_set_style_arc_color(arc, rgb(color), part);
+}
+
+static void updateGauge(GaugeUi& g, const UiGauge& d, int i, const UiModel& m) {
+  show(g.arc, d.used);
+  show(g.value, d.used);
+  show(g.sub, d.used && d.sub[0]);
+  show(g.label, d.used);
+  if (!d.used) return;
+  setArcColor(g.arc, m.track, LV_PART_MAIN);
+  setArcColor(g.arc, d.arc, LV_PART_INDICATOR);
+  const lv_font_t* f = &ui_font_54;
+  if (textW(d.value, f) > 2 * (GAUGE_R - GAUGE_T) - 2) f = &ui_font_44;
+  if (textW(d.value, f) > 2 * (GAUGE_R - GAUGE_T) - 2) f = &ui_font_32;
+  if (lv_obj_get_style_text_font(g.value, LV_PART_MAIN) != f) lv_obj_set_style_text_font(g.value, f, 0);
+  setText(g.value, d.value, d.valueColor);
+  // Digits sit a little above the centre when a second line follows.
+  lv_obj_set_pos(g.value, GAUGE_X[i % 3] - (GAUGE_R - GAUGE_T) - 2,
+                 GAUGE_Y[i / 3] - lv_font_get_line_height(f) / 2 - (d.sub[0] ? 7 : 0));
+  setText(g.sub, d.sub, m.dim);
+  setText(g.label, d.label, d.labelColor);
+  g.target = d.frac < 0 ? 0 : d.frac > 1 ? 1 : d.frac;
+}
+
+// Moves arcs and the bar towards their values; costs nothing once they arrive.
+static void easeTimer(lv_timer_t*) {
+  static const float K[4] = {1.0f, 0.06f, 0.14f, 0.30f};
+  const float k = K[ui.easing & 3];
+  auto step = [k](float& cur, float target) {
+    const float d = target - cur;
+    if (d > -0.003f && d < 0.003f) cur = target;
+    else cur += d * k;
+  };
+  for (GaugeUi& g : ui.gauge) {
+    if (!g.arc || g.cur == g.target) continue;
+    step(g.cur, g.target);
+    setArc(g);
+  }
+  if (ui.barCur != ui.barTarget) {
+    step(ui.barCur, ui.barTarget);
+    lv_obj_set_width(ui.barFill, (int)(W * ui.barCur + 0.5f));
+  }
+}
+
+// --- Screen -----------------------------------------------------------------
+static lv_obj_t* footItem() {
+  lv_obj_t* o = box(ui.foot, 0, 0, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(o, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(o, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(o, 8, 0);
+  return o;
+}
+
+static void nameTapped(lv_event_t*) { if (ui.onName) ui.onName(); }
+
+lv_obj_t* gaugesCreate(GaugesTapCb onName) {
+  memset(&ui, 0, sizeof(ui));
+  ui.onName = onName;
+  ui.screen = lv_obj_create(nullptr);
+  lv_obj_remove_flag(ui.screen, LV_OBJ_FLAG_SCROLLABLE);
+  ui.bar = box(ui.screen, 0, 0, W, BAR_H);
+  ui.barFill = box(ui.bar, 0, 0, 0, BAR_H);
+
+  lv_obj_t* head = box(ui.screen, 24, 18, W - 48, 48);
+  lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(head, 20, 0);
+  ui.name = text(head, &ui_font_32);
+  lv_obj_add_flag(ui.name, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(ui.name, nameTapped, LV_EVENT_CLICKED, nullptr);
+  ui.job = text(head, &ui_font_22);
+  lv_obj_set_flex_grow(ui.job, 1);
+  lv_obj_set_height(ui.job, lv_font_get_line_height(&ui_font_22));
+  lv_label_set_long_mode(ui.job, LV_LABEL_LONG_MODE_DOTS);
+  ui.pages = box(head, 0, 0, LV_SIZE_CONTENT, 12);
+  lv_obj_set_flex_flow(ui.pages, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(ui.pages, 8, 0);
+  for (int i = 0; i < 4; i++) lv_obj_set_style_radius(box(ui.pages, 0, 0, 12, 12), 6, 0);
+  lv_obj_t* st = box(head, 0, 0, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(st, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(st, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(st, 12, 0);
+  ui.dot = box(st, 0, 0, 13, 13);
+  lv_obj_set_style_radius(ui.dot, 7, 0);
+  ui.state = text(st, &ui_font_22b);
+
+  for (int i = 0; i < UI_GAUGES; i++) makeGauge(ui.gauge[i], GAUGE_X[i % 3], GAUGE_Y[i / 3]);
+  ui.info = text(ui.screen, &ui_font_44);
+  lv_obj_set_pos(ui.info, 0, INFO_Y);
+  lv_obj_set_size(ui.info, INFO_W, INFO_H);
+  lv_obj_set_style_text_align(ui.info, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(ui.info, LV_LABEL_LONG_MODE_DOTS);
+
+  ui.column = box(ui.screen, COL_X, COL_Y, COL_W, COL_H);
+
+  ui.foot = box(ui.screen, 0, FOOT_Y, W, H - FOOT_Y);
+  lv_obj_set_flex_flow(ui.foot, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(ui.foot, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_hor(ui.foot, 24, 0);
+  lv_obj_t* it = footItem();
+  ui.filDot = box(it, 0, 0, 20, 20);
+  lv_obj_set_style_radius(ui.filDot, 10, 0);
+  lv_obj_set_style_border_width(ui.filDot, 2, 0);
+  lv_obj_set_style_border_color(ui.filDot, rgb(0xC4CCD2), 0);
+  ui.filament = text(it, &ui_font_20);
+  ui.layer = text(footItem(), &ui_font_20);
+  it = footItem();
+  ui.powerIcon = text(it, &lv_font_montserrat_20);
+  ui.power = text(it, &ui_font_20);
+  ui.door = text(footItem(), &ui_font_20);
+  ui.speed = text(footItem(), &ui_font_20);
+  it = footItem();
+  ui.rssiIcon = text(it, &lv_font_montserrat_20);
+  ui.rssi = text(it, &ui_font_20);
+
+  lv_timer_create(easeTimer, 33, nullptr);
+  return ui.screen;
+}
+
+void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
+  const bool first = !ui.built;
+  const uint32_t sig = signatureOf(m);
+  if (first || sig != ui.signature) {
+    ui.signature = sig;
+    ui.built = true;
+    fill(ui.screen, m.bg);
+    fill(ui.bar, m.track);
+    fill(ui.foot, mix(m.panel, m.bg, 75));
+    buildColumn(m);
+  }
+  ui.easing = m.easing;
+
+  if (!lv_color_eq(lv_obj_get_style_bg_color(ui.barFill, LV_PART_MAIN), rgb(m.progressColor)) || first)
+    fill(ui.barFill, m.progressColor);
+  ui.barTarget = m.progress;
+  setText(ui.name, m.printer, m.printerColor);
+  setText(ui.job, m.job, mix(m.text, m.bg, 87));
+  setText(ui.state, m.state, m.stateColor);
+  fill(ui.dot, m.stateColor);
+  for (int i = 0; i < 4; i++) {
+    lv_obj_t* p = lv_obj_get_child(ui.pages, i);
+    show(p, m.printerCount > 1 && i < m.printerCount);
+    fill(p, i == m.printerIndex ? m.accent : 0x59636B);
+  }
+  show(ui.pages, m.printerCount > 1);
+
+  for (int i = 0; i < UI_GAUGES; i++) updateGauge(ui.gauge[i], m.gauge[i], i, m);
+  if (first) {   // no sweep from zero on the first frame
+    for (GaugeUi& g : ui.gauge) { g.cur = g.target; setArc(g); }
+    ui.barCur = ui.barTarget;
+    lv_obj_set_width(ui.barFill, (int)(W * ui.barCur + 0.5f));
+  }
+  setText(ui.info, m.info, m.infoColor);
+
+  for (int i = 0; i < m.amsCount && i < UI_AMS_UNITS; i++) if (ui.ams[i].panel) updateAms(ui.ams[i], m.ams[i], m);
+  updateTop(m, plate);
+
+  char b[24];
+  show(lv_obj_get_parent(ui.filament), m.filament[0]);
+  fill(ui.filDot, m.filamentColor);
+  setText(ui.filament, m.filament, m.text);
+  snprintf(b, sizeof(b), "L%u/%u", m.layer, m.layers);
+  setText(ui.layer, b, m.text);
+  show(lv_obj_get_parent(ui.power), m.power[0]);
+  setText(ui.powerIcon, LV_SYMBOL_CHARGE, 0xFFD400);
+  setText(ui.power, m.power, m.text);
+  show(lv_obj_get_parent(ui.door), m.door[0]);
+  setText(ui.door, m.door, m.doorColor);
+  show(lv_obj_get_parent(ui.speed), m.speed[0]);
+  setText(ui.speed, m.speed, m.speedColor);
+  show(lv_obj_get_parent(ui.rssi), m.rssi != 0);
+  setText(ui.rssiIcon, LV_SYMBOL_WIFI, m.dim);
+  snprintf(b, sizeof(b), "%d dBm", m.rssi);
+  setText(ui.rssi, b, m.dim);
+}
+
+bool gaugesOwnsTouch(int16_t x, int16_t y) {
+  if (ui.topH && x >= COL_X && x < COL_X + COL_W && y >= COL_Y && y < COL_Y + ui.topH) return true;
+  if (!ui.name) return false;
+  lv_area_t a;
+  lv_obj_get_coords(ui.name, &a);
+  return x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2;
+}
+
+#endif  // HAS_UI_LVGL

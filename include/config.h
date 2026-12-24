@@ -386,7 +386,7 @@
 
 // Plate thumbnail in the Card left column, fetched from Bambu Cloud. Needs
 // PSRAM for the 512x512 decode and the downloaded PNG.
-#if HAS_CARD_SKIN && defined(BOARD_HAS_PSRAM)
+#if (HAS_CARD_SKIN && defined(BOARD_HAS_PSRAM)) || HAS_UI_LVGL
 #define HAS_CARD_THUMB  1
 #else
 #define HAS_CARD_THUMB  0

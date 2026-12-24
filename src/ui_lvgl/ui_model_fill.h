@@ -1,0 +1,11 @@
+#ifndef UI_MODEL_FILL_H
+#define UI_MODEL_FILL_H
+
+#include "ui_model.h"
+
+// loop() side of the model. Everything but the plate picture.
+void uiModelFill(UiModel& m, uint8_t slot);
+// Temperature history of every printer; call on each pass, it paces itself.
+void uiModelSample();
+
+#endif  // UI_MODEL_FILL_H

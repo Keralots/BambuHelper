@@ -12,6 +12,10 @@
 #include "bambu_state.h"
 #include "panel_dsi.h"
 #include "panel_dsi_boards.h"
+#include "display_ui.h"
+#include "screen_gauges.h"
+#include "thumb_fetch.h"
+#include "ui_model_fill.h"
 #include "web_server.h"
 #include "wifi_manager.h"
 #if WIFI_VIA_COPROCESSOR
@@ -43,8 +47,20 @@ struct Status {
 };
 static Status s_status = {};
 
+// Print view: the model and the plate picture, handed over under s_lock.
+static const int16_t PLATE_MAX = 300;
+static UiModel   s_model = {};
+static uint16_t* s_plate = nullptr;
+static bool      s_modelNew = false;
+static bool      s_printing = false;                 // loop() shows the print screen
+static std::atomic<bool> s_dark{false};              // panel off: every tap is a wake-up
+static std::atomic<bool> s_classicWanted{false};     // name tapped: classic screen instead
+static std::atomic<bool> s_showsPrint{false};
+static std::atomic<const uint16_t*> s_front{nullptr};
+
 static bool s_touched = false;           // UI task only, as are the coordinates
 static int16_t s_touchX = 0, s_touchY = 0;
+static bool s_ownTouch = false;
 static std::atomic<UiTouch> s_canvasTouch{UiTouch::Unknown};
 static UiHealth s_health = {};           // written by its owner task, word-sized fields
 static uint32_t s_frames = 0;
@@ -54,6 +70,9 @@ static uint32_t s_waitUs = 0;            // refresh wait inside the current fram
 static lv_obj_t* s_view = nullptr;       // the classic canvas
 static lv_obj_t* s_values = nullptr;
 static lv_obj_t* s_dot = nullptr;
+static lv_obj_t* s_bringup = nullptr;    // classic canvas + health numbers
+static lv_obj_t* s_gauges = nullptr;
+static lv_obj_t* s_back = nullptr;       // to the print view, while printing
 
 // ---------------------------------------------------------------------------
 //  LVGL glue
@@ -63,6 +82,7 @@ static uint32_t tickCb() { return millis(); }
 static void flushCb(lv_display_t* d, const lv_area_t*, uint8_t* px) {
   if (lv_display_flush_is_last(d)) {
     const uint32_t t0 = micros();
+    s_front = (const uint16_t*)px;
     if (panelDsiPresent((const uint16_t*)px)) s_frames++;
     else {
       s_health.missedSync++;
@@ -87,15 +107,24 @@ static void pollTouch() {
     s_touchX = DSI_TOUCH_FLIP ? DSI_W - 1 - tp.x : tp.x;
     s_touchY = DSI_TOUCH_FLIP ? DSI_H - 1 - tp.y : tp.y;
   }
+  // Where a stroke starts decides who gets it: a control of the LVGL screen, or
+  // the classic tap logic (next printer, error screen, wake up).
+  static bool own = false;
+  if (tp.isDown && !s_touched) {
+    const int16_t x = s_touchX - CANVAS_X, y = s_touchY - CANVAS_Y;
+    if (s_dark) own = false;
+    else if (s_showsPrint) own = gaugesOwnsTouch(s_touchX, s_touchY);
+    else own = x < 0 || y < 0 || x >= CANVAS_W || y >= CANVAS_H;
+  }
   s_touched = tp.isDown;
-  const int16_t x = s_touchX - CANVAS_X, y = s_touchY - CANVAS_Y;
-  s_canvasTouch = s_touched && x >= 0 && y >= 0 && x < CANVAS_W && y < CANVAS_H ? UiTouch::Down : UiTouch::Up;
+  s_ownTouch = own;
+  s_canvasTouch = s_touched && !own ? UiTouch::Down : UiTouch::Up;
 }
 
 static void indevCb(lv_indev_t*, lv_indev_data_t* data) {
   data->point.x = s_touchX;
   data->point.y = s_touchY;
-  data->state = s_touched ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+  data->state = s_touched && s_ownTouch ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 // ---------------------------------------------------------------------------
@@ -111,8 +140,11 @@ static lv_obj_t* label(lv_obj_t* parent, const lv_font_t* font, uint32_t color, 
 
 static void sweepCb(void* obj, int32_t x) { lv_obj_set_x((lv_obj_t*)obj, x); }
 
+static void nameTapped() { s_classicWanted = true; }
+static void backTapped(lv_event_t*) { s_classicWanted = false; }
+
 static void buildScreen() {
-  lv_obj_t* scr = lv_screen_active();
+  lv_obj_t* scr = s_bringup = lv_screen_active();
   lv_obj_set_style_bg_color(scr, lv_color_hex(0x101418), 0);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -148,7 +180,16 @@ static void buildScreen() {
   lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
   lv_anim_start(&a);
 
-  s_dot = lv_obj_create(scr);
+  s_back = lv_button_create(scr);
+  lv_obj_set_pos(s_back, DSI_W - 24 - 190, CANVAS_Y);
+  lv_obj_set_size(s_back, 190, 48);
+  lv_obj_add_event_cb(s_back, backTapped, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t* bl = label(s_back, &lv_font_montserrat_20, 0xFFFFFF, 0, 0);
+  lv_label_set_text(bl, "Print view");
+  lv_obj_center(bl);
+  lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
+
+  s_dot = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(s_dot);
   lv_obj_set_size(s_dot, 24, 24);
   lv_obj_set_style_radius(s_dot, LV_RADIUS_CIRCLE, 0);
@@ -198,6 +239,7 @@ static void uiTask(void*) {
   lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(indev, indevCb);
   buildScreen();
+  s_gauges = gaugesCreate(nameTapped);
 
   uint32_t lastTouch = 0, lastSecond = millis(), lastWindow = millis(), renderMaxUs = 0;
   for (;;) {
@@ -225,7 +267,20 @@ static void uiTask(void*) {
       s_health.fps = (uint16_t)(s_frames * 1000 / (now - lastSecond));
       s_frames = 0;
       lastSecond = now;
-      refreshValues();
+      if (!s_showsPrint) refreshValues();
+    }
+    if (s_modelNew) {
+      s_modelNew = false;
+      gaugesUpdate(s_model, s_plate);
+    }
+    const bool wantPrint = s_printing && !s_classicWanted;
+    if (wantPrint != s_showsPrint) {
+      s_showsPrint = wantPrint;
+      lv_screen_load(wantPrint ? s_gauges : s_bringup);
+    }
+    if (s_printing == lv_obj_has_flag(s_back, LV_OBJ_FLAG_HIDDEN)) {
+      if (s_printing) lv_obj_remove_flag(s_back, LV_OBJ_FLAG_HIDDEN);
+      else lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
     }
     s_waitUs = 0;
     const uint32_t t0 = micros();
@@ -246,8 +301,9 @@ static void uiTask(void*) {
 bool uiLvglBegin() {
   if (!panelDsiBegin()) return false;
   s_canvas = (uint16_t*)heap_caps_aligned_calloc(64, 1, (size_t)CANVAS_W * CANVAS_H * 2, MALLOC_CAP_SPIRAM);
+  s_plate = (uint16_t*)heap_caps_aligned_calloc(64, 1, (size_t)PLATE_MAX * PLATE_MAX * 2, MALLOC_CAP_SPIRAM);
   s_lock = xSemaphoreCreateMutex();
-  if (!s_canvas || !s_lock) {
+  if (!s_canvas || !s_plate || !s_lock) {
     Serial.println("UI: out of memory");
     return false;
   }
@@ -283,6 +339,41 @@ static void collectStatus(Status& st) {
   st.messages = getMqttDiag(slot).messagesRx;
 }
 
+// Builds the print model and hands it over. The picture is copied only when it changed.
+static void pushPrintModel() {
+  static UiModel next;
+  static uint32_t plateSeen = 0;
+  const uint8_t slot = rotState.displayIndex < MAX_PRINTERS ? rotState.displayIndex : 0;
+  uiModelFill(next, slot);
+  const uint16_t* px = nullptr;
+  uint32_t gen = 0;
+  const int16_t size = gaugesPlateSize(next);
+  if (size > 0 && size <= PLATE_MAX) {
+    const uint16_t bg = (uint16_t)((next.panel >> 8 & 0xF800) | (next.panel >> 5 & 0x07E0) | (next.panel >> 3 & 0x1F));
+    if (thumbGet(size, bg, &px, &gen)) {
+      next.plateGen = gen;
+      next.plateSize = size;
+    }
+  }
+  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return;
+  if (px && gen != plateSeen) {
+    for (int32_t i = 0; i < (int32_t)size * size; i++) s_plate[i] = (uint16_t)(px[i] >> 8 | px[i] << 8);   // sprite bytes are swapped
+    plateSeen = gen;
+  }
+  s_model = next;
+  s_modelNew = true;
+  s_printing = true;
+  xSemaphoreGive(s_lock);
+}
+
+bool uiLvglShowsPrint() { return s_showsPrint; }
+
+const uint16_t* uiLvglFrame(int16_t* w, int16_t* h) {
+  *w = DSI_W;
+  *h = DSI_H;
+  return s_front;
+}
+
 bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1) {
   static uint32_t lastPass = 0, windowStart = 0, windowMax = 0, lastStatus = 0;
   static Status next = {};
@@ -300,6 +391,24 @@ bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1) {
     windowMax = 0;
     windowStart = now;
   }
+
+  uiModelSample();
+  static uint32_t lastModel = 0;
+  static bool shownBefore = false;
+  s_dark = getScreenState() == SCREEN_OFF || isNightBlackout();
+  if (getScreenState() == SCREEN_PRINTING) {
+    if (now - lastModel >= 250) {
+      lastModel = now;
+      pushPrintModel();
+    }
+  } else if (s_printing && xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) == pdTRUE) {
+    s_printing = false;
+    s_classicWanted = false;
+    xSemaphoreGive(s_lock);
+  }
+  // The classic print screen slept while the print view was up: repaint it whole.
+  if (shownBefore && !s_showsPrint) triggerDisplayTransition();
+  shownBefore = s_showsPrint;
 
   const bool rows = canvas && y0 <= y1;
   const bool status = now - lastStatus >= 2000;

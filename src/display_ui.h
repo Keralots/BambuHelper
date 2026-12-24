@@ -204,6 +204,10 @@ void drawGaugeTile(uint8_t gt, const BambuState& s, uint8_t slotIndex,
 // Nozzle label honoring custom overrides + R/L side ('R'/'L'/0). Exported so the
 // split renderer formats nozzle labels identically. Returns a static buffer.
 const char* nozzleSideLabel(char side);
+// Same wording and colours for the LVGL frontend.
+const char* nozzleLabel(const BambuState& s);
+const char* chamberFanDefaultLabel(const BambuState& s);
+uint16_t speedLevelColor(uint8_t level);
 
 // AMS label formatters. All honor the custom gaugeLabels.amsBase override
 // (default "AMS"), keeping the numeric/letter/HT suffix. Exported so the split
