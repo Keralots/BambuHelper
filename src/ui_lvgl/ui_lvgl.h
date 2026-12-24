@@ -18,6 +18,9 @@ bool uiLvglBegin();
 // nothing new). False = the UI is busy, offer the same rows again next pass.
 bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1);
 
+// Redraws the upload progress from within a blocked loop().
+void uiLvglShowUpload();
+
 // Finger state for the classic button logic; only touches on the canvas count.
 // Unknown = the controller did not answer: not a release, and never a hold.
 enum class UiTouch : uint8_t { Up, Down, Unknown };

@@ -2697,7 +2697,19 @@ static void handleOtaStatus() {
 }
 #endif // ENABLE_OTA_AUTO
 
-static void handleOtaUpload() {
+static int8_t otaUploadPct = -1;
+int otaUploadProgress() { return otaUploadPct; }
+
+// loop() is stuck in the upload, so the UI task gets its numbers from here.
+static void showOtaUpload(int pct) {
+  if (pct == otaUploadPct) return;
+  otaUploadPct = pct;
+#if HAS_UI_LVGL
+  uiLvglShowUpload();
+#endif
+}
+
+static void receiveOtaUpload() {
   HTTPUpload& upload = server.upload();
 
   if (upload.status == UPLOAD_FILE_START) {
@@ -2774,6 +2786,20 @@ static void handleOtaUpload() {
     // request, so request the MQTT re-init here.
     otaMqttReinitPending = true;
     Serial.println("OTA: aborted");
+  }
+}
+
+static void handleOtaUpload() {
+  receiveOtaUpload();
+  const HTTPUpload& upload = server.upload();
+  if (upload.status == UPLOAD_FILE_END) {
+    showOtaUpload(otaError.length() ? -1 : 100);
+  } else if (!otaInProgress) {
+    showOtaUpload(-1);
+  } else {
+    const int total = server.clientContentLength();
+    const int pct = total > 0 ? (int)((uint64_t)upload.totalSize * 100 / total) : 0;
+    showOtaUpload(pct > 99 ? 99 : pct);
   }
 }
 

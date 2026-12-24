@@ -176,14 +176,15 @@ static void fillTray(UiTray& o, const AmsTray& t) {
   else snprintf(o.left, sizeof(o.left), "%d%%", t.remain);
 }
 
-static void fillAms(UiModel& m, const AmsState& a) {
+static uint8_t fillAms(UiAms* out, const AmsState& a) {
   const char* base = gaugeLabelOr(gaugeLabels.amsBase, "AMS");
   int hts = 0, ht = 0;
+  uint8_t count = 0;
   for (int i = 0; i < a.unitCount && i < AMS_MAX_UNITS; i++) hts += a.units[i].id >= 128;
-  for (int i = 0; i < a.unitCount && i < AMS_MAX_UNITS && m.amsCount < UI_AMS_UNITS; i++) {
+  for (int i = 0; i < a.unitCount && i < AMS_MAX_UNITS && count < UI_AMS_UNITS; i++) {
     const AmsUnit& u = a.units[i];
     if (!u.present || u.trayBase) continue;      // later groups of a split unit join its first
-    UiAms& o = m.ams[m.amsCount++];
+    UiAms& o = out[count++];
     int groups = 1;
     while (i + groups < a.unitCount && i + groups < AMS_MAX_UNITS && a.units[i + groups].present &&
            a.units[i + groups].id == u.id && a.units[i + groups].trayBase) groups++;
@@ -215,6 +216,9 @@ static void fillAms(UiModel& m, const AmsState& a) {
     o.drying = heat != nullptr;
     if (heat) {
       duration(heat->dryRemainMin, o.dryLeft, sizeof(o.dryLeft));
+      o.dryRemain = heat->dryRemainMin;
+      o.dryTotal = heat->dryTotalMin;
+      o.dryTemp = heat->temp;
       const size_t n = strlen(o.dryLeft);
       if (heat != air && heat->temp > 0) snprintf(o.dryLeft + n, sizeof(o.dryLeft) - n, " \xC2\xB7 %.0f\xC2\xB0", heat->temp);
     }
@@ -232,6 +236,7 @@ static void fillAms(UiModel& m, const AmsState& a) {
       o.active = a.ovTrayId;
     }
   }
+  return count;
 }
 
 static void feeding(UiModel& m, const AmsState& a) {
@@ -379,7 +384,7 @@ void uiModelFill(UiModel& m, uint8_t slot, UiMode mode) {
       m.progressColor = rgb888(d.finishColor);
     }
   }
-  if (s.ams.present) fillAms(m, s.ams);
+  if (s.ams.present) m.amsCount = fillAms(m.ams, s.ams);
   feeding(m, s.ams);
 
   m.layer = s.layerNum;
@@ -483,6 +488,49 @@ void uiClockFill(UiClock& m) {
   }
 }
 
+// --- Drying -----------------------------------------------------------------
+void uiDryingFill(UiDrying& m, uint8_t slot) {
+  memset(&m, 0, sizeof(m));
+  const DisplaySettings& d = dispSettings;
+  m.bg = rgb888(d.bgColor);
+  m.panel = over(0x93C8F3, m.bg, 11);
+  m.track = rgb888(d.trackColor);
+  m.text = rgb888(d.textColor);
+  m.dim = rgb888(d.textDimColor);
+  strlcpy(m.printer, printers[slot].config.name[0] ? printers[slot].config.name : "Printer", sizeof(m.printer));
+  utf8TrimPartial(m.printer);
+  m.printerColor = rgb888(d.printerNameColor);
+
+  UiAms ams[UI_AMS_UNITS] = {};
+  const int n = fillAms(ams, printers[slot].state.ams);
+  const time_t now = time(nullptr);
+  for (int i = 0; i < n; i++) {
+    const UiAms& a = ams[i];
+    if (!a.drying) continue;
+    UiDryUnit& u = m.unit[m.count++];
+    strlcpy(u.title, a.title, sizeof(u.title));
+    duration(a.dryRemain, u.left, sizeof(u.left));
+    if (now >= (time_t)NTP_SYNCED_EPOCH) {
+      const time_t end = now + a.dryRemain * 60;
+      struct tm today, e;
+      localtime_r(&now, &today);
+      localtime_r(&end, &e);
+      char t[8];
+      clockText(end, t, sizeof(t));
+      snprintf(u.at, sizeof(u.at), "Ends %s%s%s", t, netSettings.use24h ? "" : e.tm_hour < 12 ? " AM" : " PM",
+               e.tm_yday != today.tm_yday ? " tomorrow" : "");
+    }
+    if (a.dryTemp > 0) snprintf(u.temp, sizeof(u.temp), "%.0f \xC2\xB0""C", a.dryTemp);
+    if (a.humidity[0]) snprintf(u.humidity, sizeof(u.humidity), "Humidity %s", a.humidity);
+    u.humidityColor = a.humidityColor;
+    u.progress = a.dryTotal && a.dryRemain <= a.dryTotal ? 1.0f - (float)a.dryRemain / a.dryTotal : -1;
+    bool some = false;               // a split unit heats some of its slots only
+    for (const UiTray& t : a.tray) some |= t.drying;
+    for (int t = 0; t < a.trays; t++)
+      if (a.tray[t].present && (!some || a.tray[t].drying)) u.spool[u.spools++] = a.tray[t].color;
+  }
+}
+
 // --- Messages ---------------------------------------------------------------
 static void lineOf(UiMessage& m, const char* t, uint32_t color) {
   for (int i = 0; i < UI_MESSAGE_LINES; i++) {
@@ -558,7 +606,9 @@ static void powerConfirm(UiMessage& m) {
 }
 
 bool uiIsMessage() {
+  if (otaUploadProgress() >= 0) return true;
   switch (getScreenState()) {
+    case SCREEN_SPLASH:
     case SCREEN_AP_MODE:
     case SCREEN_CONNECTING_WIFI:
     case SCREEN_WIFI_CONNECTED:
@@ -580,6 +630,16 @@ bool uiMessageFill(UiMessage& m) {
   m.text = m.titleColor = m.bigColor = rgb888(d.textColor);
   m.dim = rgb888(d.textDimColor);
   m.accent = rgb888(CLR_BLUE);
+
+  const int upload = otaUploadProgress();
+  if (upload >= 0) {
+    strlcpy(m.title, "Updating the firmware", sizeof(m.title));
+    m.art = UI_ART_BAR;
+    m.value = upload / 100.0f;
+    m.accent = rgb888(d.progressBarColor);
+    lineOf(m, upload < 100 ? "Do not turn the power off" : "Restarting...", upload < 100 ? rgb888(CLR_ORANGE) : m.text);
+    return true;
+  }
 
   static ScreenState last = SCREEN_SPLASH;
   static uint8_t lastSlot = 0xFF;
@@ -607,6 +667,12 @@ bool uiMessageFill(UiMessage& m) {
   }
 
   switch (now) {
+    case SCREEN_SPLASH:
+      strlcpy(m.big, "BambuHelper", sizeof(m.big));
+      m.bigColor = rgb888(CLR_GREEN);
+      lineOf(m, "Printer Monitor", m.dim);
+      lineOf(m, FW_VERSION, m.dim);
+      return true;
     case SCREEN_AP_MODE: {
       char why[32], b[72];
       wifiFailText(why, sizeof(why));

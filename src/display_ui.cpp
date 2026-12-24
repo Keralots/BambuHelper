@@ -645,6 +645,7 @@ void initDisplay() {
   memset(&prevState, 0, sizeof(prevState));
   resetBatteryRedrawCache();
 
+#if !HAS_UI_LVGL
   // Splash screen — center on actual canvas (rotation-aware for 240x320)
   {
     const int16_t sw = uiW();
@@ -659,6 +660,7 @@ void initDisplay() {
     setFont(tft, LY_F_SMALL);
     tft.drawString(FW_VERSION, sw / 2, sh / 2 + LY_SPLASH_VER_DY);
   }
+#endif
 }
 
 // Repaint helper: the clock and the pong screensaver each keep a private
@@ -6404,7 +6406,12 @@ void updateDisplay() {
     }
   }
   // Pong clock runs at ~50fps, independent of display refresh
-  if (currentScreen == SCREEN_CLOCK && dispSettings.pongClock) {
+#if HAS_UI_LVGL
+  const bool classicPong = !uiLvglOwnsScreen();
+#else
+  const bool classicPong = true;
+#endif
+  if (classicPong && currentScreen == SCREEN_CLOCK && dispSettings.pongClock) {
     tickPongClock();
     markFrameDirty();
   }
@@ -6564,7 +6571,7 @@ void updateDisplay() {
       // cleared the panel and set forceRedraw on the state change, so the
       // renderer's prev* caches repaint from scratch on entry and the print
       // screen repaints in full on the way out.
-      drawIdleDrying(displayedPrinter());
+      if (!lvglDraws) drawIdleDrying(displayedPrinter());
       break;
 
     case SCREEN_PRINTING:

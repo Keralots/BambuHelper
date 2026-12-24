@@ -35,6 +35,8 @@ struct UiAms {
   uint32_t humidityColor;
   bool     drying;
   char     dryLeft[24];     // time, and the heated zone's temperature if it has one
+  uint16_t dryRemain, dryTotal;    // minutes, total 0 = unknown
+  float    dryTemp;
   uint8_t  trays;
   int8_t   active;          // feeding tray, -1 = none
   UiTray   tray[UI_TRAYS];
@@ -120,6 +122,23 @@ struct UiClock {
   char     time[8], ampm[4], date[40];
   uint8_t  count;           // 0 = no printer cards
   UiClockPrinter printer[UI_CLOCK_PRINTERS];
+};
+
+struct UiDryUnit {
+  char     title[24], left[16], at[32];
+  char     temp[8], humidity[20];
+  uint32_t humidityColor;
+  float    progress;        // 0..1, -1 = unknown
+  uint8_t  spools;
+  uint32_t spool[UI_TRAYS];
+};
+
+struct UiDrying {
+  uint32_t  bg, panel, track, text, dim;
+  char      printer[24];
+  uint32_t  printerColor;
+  uint8_t   count;
+  UiDryUnit unit[UI_AMS_UNITS];
 };
 
 enum UiArt : uint8_t { UI_ART_NONE, UI_ART_SPINNER, UI_ART_BAR, UI_ART_RING };

@@ -7,6 +7,10 @@ void initWebServer();
 void handleWebServer();
 const char* resetReasonText(esp_reset_reason_t r);
 
+// Firmware upload from the portal: percent, 100 = done and about to restart,
+// -1 = none.
+int otaUploadProgress();
+
 #ifdef ENABLE_OTA_AUTO
 bool        isOtaAutoInProgress();
 int         getOtaAutoProgress();

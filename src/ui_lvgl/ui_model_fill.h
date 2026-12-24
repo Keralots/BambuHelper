@@ -7,6 +7,7 @@
 void uiModelFill(UiModel& m, uint8_t slot, UiMode mode);
 void uiErrorsFill(UiErrors& m, uint8_t slot);
 void uiClockFill(UiClock& m);
+void uiDryingFill(UiDrying& m, uint8_t slot);
 // The screen loop() is on is a message. Cheap, for every pass.
 bool uiIsMessage();
 // False = nothing to say after all; keep what is shown.
