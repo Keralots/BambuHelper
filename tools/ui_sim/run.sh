@@ -18,7 +18,7 @@ for f in "$root"/src/ui_lvgl/fonts/*.c; do
   o="$b/font_$(basename "$f").o"; [[ "$o" -nt "$f" ]] || gcc "${flags[@]}" -w -c "$f" -o "$o" &
 done; wait
 g++ -std=c++17 -Wall -fsanitize=address,undefined "${flags[@]}" "$root/tools/ui_sim/main.cpp" \
-  "$root"/src/ui_lvgl/screen_*.cpp "$b"/font_*.o "$b"/obj/*.o -lm -o "$b/ui_sim"
+  "$root"/src/ui_lvgl/{screen_*,clock_face}.cpp "$b"/font_*.o "$b"/obj/*.o -lm -o "$b/ui_sim"
 "$b/ui_sim" "$b/out"
 python3 "$root/tools/ui_sim/ppm2png.py" "$b/out"
 ls "$b/out"

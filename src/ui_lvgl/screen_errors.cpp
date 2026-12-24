@@ -123,7 +123,7 @@ lv_obj_t* errorsCreate(void (*onClose)()) {
   lv_qrcode_set_light_color(ui.qr, lv_color_white());
   lv_obj_set_style_border_color(ui.qr, lv_color_white(), 0);     // the quiet zone
   lv_obj_set_style_border_width(ui.qr, 20, 0);
-  lv_obj_t* hint = text(ui.side, &ui_font_16, 0xFFFFFF, "Scan to open the portal.\nIt links every code to\nBambu's wiki.");
+  lv_obj_t* hint = text(ui.side, &ui_font_16, 0xFFFFFF, "Scan to open these errors\nin the portal.");
   lv_obj_set_style_text_line_space(hint, 4, 0);
   return ui.screen;
 }

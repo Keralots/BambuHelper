@@ -3,6 +3,7 @@
 #if HAS_UI_LVGL
 
 #include "screen_gauges.h"
+#include "clock_face.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -98,7 +99,8 @@ static struct {
   lv_obj_t *screen, *bar, *barFill, *name, *job, *state, *dot, *pages;
   GaugeUi gauge[UI_GAUGES];
   lv_obj_t* info;
-  lv_obj_t *clock, *ampm, *date;     // ready
+  ClockFace face;                    // ready
+  lv_obj_t *ampm, *date;
   lv_obj_t *headline, *details;      // done
   lv_obj_t* column;                 // rebuilt when the AMS set changes
   AmsUi ams[UI_AMS_UNITS];
@@ -588,7 +590,7 @@ lv_obj_t* gaugesCreate(GaugesTapCb onName) {
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
   lv_obj_set_style_pad_column(row, 12, 0);
-  ui.clock = text(row, &ui_font_clock);
+  clockFaceCreate(ui.face, row, &ui_font_clock);
   ui.ampm = text(row, &ui_font_32);
   lv_obj_set_style_pad_bottom(ui.ampm, 24, 0);
   const struct { lv_obj_t** l; const lv_font_t* f; int y; } LINES[] = {
@@ -672,7 +674,7 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
     lv_obj_set_width(ui.barFill, (int)(W * ui.barCur + 0.5f));
   }
   setText(ui.info, m.info, m.infoColor);
-  setText(ui.clock, m.clock, m.text);
+  clockFaceSet(ui.face, m.clock, m.text);
   setText(ui.ampm, m.ampm, m.dim);
   show(ui.ampm, m.ampm[0]);
   setText(ui.date, m.date, m.dim);

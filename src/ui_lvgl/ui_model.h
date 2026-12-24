@@ -105,4 +105,20 @@ struct UiErrors {
   UiError  item[UI_ERRORS];
 };
 
+static const int UI_CLOCK_PRINTERS = 4;
+
+struct UiClockPrinter {
+  char     name[24], state[24], left[12];
+  uint32_t stateColor;
+  bool     printing;        // progress and time left are valid
+  float    progress;
+};
+
+struct UiClock {
+  uint32_t bg, panel, track, text, dim, timeColor, dateColor;
+  char     time[8], ampm[4], date[40];
+  uint8_t  count;           // 0 = no printer cards
+  UiClockPrinter printer[UI_CLOCK_PRINTERS];
+};
+
 #endif  // UI_MODEL_H

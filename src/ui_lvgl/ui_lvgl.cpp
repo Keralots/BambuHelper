@@ -13,6 +13,7 @@
 #include "panel_dsi.h"
 #include "panel_dsi_boards.h"
 #include "display_ui.h"
+#include "screen_clock.h"
 #include "screen_errors.h"
 #include "screen_gauges.h"
 #include "settings.h"
@@ -56,9 +57,10 @@ static const int16_t PLATE_MAX = 300;
 static UiModel   s_model = {};
 static uint16_t* s_plate = nullptr;
 static bool      s_modelNew = false;
-enum Page : uint8_t { PAGE_CLASSIC, PAGE_GAUGES, PAGE_ERRORS };
+enum Page : uint8_t { PAGE_CLASSIC, PAGE_GAUGES, PAGE_ERRORS, PAGE_CLOCK, PAGE_COUNT };
 static Page      s_page = PAGE_CLASSIC;              // what stands in for the screen loop() is on
 static UiErrors  s_errors = {};
+static UiClock   s_clock = {};
 static std::atomic<bool> s_dark{false};              // panel off: every tap is a wake-up
 static std::atomic<bool> s_nerd{false};              // name tapped: classic screen + stats
 static std::atomic<uint8_t> s_shown{PAGE_CLASSIC};   // what is on the glass
@@ -78,8 +80,7 @@ static lv_obj_t* s_view = nullptr;       // the classic canvas
 static lv_obj_t* s_values = nullptr;
 static lv_obj_t* s_dot = nullptr;
 static lv_obj_t* s_classic = nullptr;    // classic canvas, stats for nerds beside it
-static lv_obj_t* s_gauges = nullptr;
-static lv_obj_t* s_errorPage = nullptr;
+static lv_obj_t* s_pages[PAGE_COUNT] = {};
 static lv_obj_t* s_stats = nullptr;      // everything but the canvas on it
 
 // ---------------------------------------------------------------------------
@@ -266,8 +267,10 @@ static void uiTask(void*) {
   lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(indev, indevCb);
   buildScreen();
-  s_gauges = gaugesCreate(nameTapped);
-  s_errorPage = errorsCreate(errorsClosed);
+  s_pages[PAGE_CLASSIC] = s_classic;
+  s_pages[PAGE_GAUGES] = gaugesCreate(nameTapped);
+  s_pages[PAGE_ERRORS] = errorsCreate(errorsClosed);
+  s_pages[PAGE_CLOCK] = clockCreate();
 
   uint32_t lastTouch = 0, lastSecond = millis(), lastWindow = millis(), renderMaxUs = 0;
   for (;;) {
@@ -301,13 +304,14 @@ static void uiTask(void*) {
     if (s_modelNew) {
       s_modelNew = false;
       if (s_page == PAGE_ERRORS) errorsUpdate(s_errors);
+      else if (s_page == PAGE_CLOCK) clockUpdate(s_clock);
       else gaugesUpdate(s_model, s_plate);
     }
     const Page want = s_nerd ? PAGE_CLASSIC : s_page;
     if (want != s_shown) {
       s_shown = want;
       if (want == PAGE_CLASSIC) placeClassic();      // the background colour may have changed
-      lv_screen_load(want == PAGE_GAUGES ? s_gauges : want == PAGE_ERRORS ? s_errorPage : s_classic);
+      lv_screen_load(s_pages[want]);
     }
     s_waitUs = 0;
     const uint32_t t0 = micros();
@@ -393,6 +397,16 @@ static void pushModel(UiMode mode) {
   xSemaphoreGive(s_lock);
 }
 
+static void pushClock() {
+  static UiClock next;
+  uiClockFill(next);
+  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return;
+  s_clock = next;
+  s_modelNew = true;
+  s_page = PAGE_CLOCK;
+  xSemaphoreGive(s_lock);
+}
+
 static void pushErrors() {
   static UiErrors next;
   uiErrorsFill(next, rotState.displayIndex < MAX_PRINTERS ? rotState.displayIndex : 0);
@@ -406,6 +420,7 @@ static void pushErrors() {
 // Which of our screens stands in for the classic one loop() is on.
 static Page pageFor(UiMode* mode) {
   if (getScreenState() == SCREEN_HMS) return PAGE_ERRORS;
+  if (getScreenState() == SCREEN_CLOCK) return dispSettings.pongClock ? PAGE_CLASSIC : PAGE_CLOCK;
   if (displayedPrinterOff()) return PAGE_CLASSIC;
   switch (getScreenState()) {
     case SCREEN_PRINTING: *mode = UI_PRINT; return PAGE_GAUGES;
@@ -453,6 +468,7 @@ bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1) {
       lastModel = now;
       lastMode = mode;
       if (page == PAGE_ERRORS) pushErrors();
+      else if (page == PAGE_CLOCK) pushClock();
       else pushModel(mode);
     }
   } else if (s_page != PAGE_CLASSIC && xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) == pdTRUE) {

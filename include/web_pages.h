@@ -789,10 +789,10 @@ R"rawliteral(
   </div>
 
   <div class="card">
-    <div class="card-head"><div><h3>Clock screen info</h3><p>Show each configured printer's name and LAN IP in a small footer on the idle/clock screen. Handy when you run several units side by side.</p></div></div>
+    <div class="card-head"><div><h3>Printers on the clock screen</h3><p>Adds a small footer with each configured printer's name and LAN IP. On the 7" boards it is a card per printer with its status and progress.</p></div></div>
     <label class="check-row">
       <input type="checkbox" id="clkinfo" value="1" %CLK_INFO% onchange="toggleSetting('clkinfo',this.checked)">
-      <label for="clkinfo">Show printer name &amp; IP on clock screen</label>
+      <label for="clkinfo">Show printers on the clock screen</label>
     </label>
   </div>
 

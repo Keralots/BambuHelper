@@ -8,6 +8,7 @@
 #include <algorithm>
 #include "bambu_mqtt.h"
 #include "bambu_state.h"
+#include "clock_mode.h"
 #include "display_gauges.h"
 #include "display_ui.h"
 #include "hms_lookup.h"
@@ -271,37 +272,47 @@ static void infoLine(UiModel& m, const BambuState& s) {
   }
 }
 
-static void readyPart(UiModel& m, const BambuState& s) {
-  const time_t t = time(nullptr);
-  if (t >= (time_t)NTP_SYNCED_EPOCH) {
-    struct tm e;
-    localtime_r(&t, &e);
-    clockText(t, m.clock, sizeof(m.clock));
-    if (!netSettings.use24h) strlcpy(m.ampm, e.tm_hour < 12 ? "AM" : "PM", sizeof(m.ampm));
-    strftime(m.date, sizeof(m.date), "%A, %e %B", &e);
-  }
+// What a printer that is not printing is up to.
+static void restingState(const BambuState& s, char* out, size_t n, uint32_t* color) {
+  *color = rgb888(dispSettings.statusOkColor);
   uint16_t dry = 0;
   for (int i = 0; i < s.ams.unitCount && i < AMS_MAX_UNITS; i++) dry = std::max(dry, s.ams.units[i].dryRemainMin);
-  m.infoColor = m.accent;
-  if (dry) {
-    char left[12];
-    duration(dry, left, sizeof(left));
-    snprintf(m.info, sizeof(m.info), "Drying \xC2\xB7 %s", left);
-    m.infoColor = 0xFFB020;
-  } else if (!s.connected) {
-    strlcpy(m.info, "Offline", sizeof(m.info));
-    m.infoColor = m.dim;
+  char b[16];
+  if (!s.connected) {
+    strlcpy(out, "Offline", n);
+    *color = rgb888(dispSettings.textDimColor);
   } else if (printerWasCanceled(s)) {
-    strlcpy(m.info, "Canceled", sizeof(m.info));
-    m.infoColor = rgb888(CLR_YELLOW);
+    strlcpy(out, "Canceled", n);
+    *color = rgb888(CLR_YELLOW);
   } else if (s.gcodeStateId == GCODE_FAILED) {
-    strlcpy(m.info, "Error", sizeof(m.info));
-    m.infoColor = rgb888(CLR_RED);
+    strlcpy(out, "Error", n);
+    *color = rgb888(CLR_RED);
+  } else if (dry) {
+    duration(dry, b, sizeof(b));
+    snprintf(out, n, "Drying \xC2\xB7 %s", b);
+    *color = 0xFFB020;
+  } else if (s.gcodeStateId == GCODE_FINISH) {
+    if (formatFinishClock(b, sizeof(b), s)) snprintf(out, n, "Finished at %s", b);
+    else strlcpy(out, "Print complete", n);
   } else {
-    char at[16];
-    if (s.gcodeStateId == GCODE_FINISH && formatFinishClock(at, sizeof(at), s)) snprintf(m.info, sizeof(m.info), "Finished at %s", at);
-    else strlcpy(m.info, s.gcodeStateId == GCODE_FINISH ? "Print complete" : "Ready", sizeof(m.info));
+    strlcpy(out, "Ready", n);
   }
+}
+
+static bool wallClock(char* t, size_t tn, char* ampm, size_t an, char* date, size_t dn) {
+  const time_t now = time(nullptr);
+  if (now < (time_t)NTP_SYNCED_EPOCH) return false;
+  struct tm e;
+  localtime_r(&now, &e);
+  clockText(now, t, tn);
+  if (!netSettings.use24h) strlcpy(ampm, e.tm_hour < 12 ? "AM" : "PM", an);
+  clockDateText(e, date, dn);
+  return true;
+}
+
+static void readyPart(UiModel& m, const BambuState& s) {
+  wallClock(m.clock, sizeof(m.clock), m.ampm, sizeof(m.ampm), m.date, sizeof(m.date));
+  restingState(s, m.info, sizeof(m.info), &m.infoColor);
 }
 
 static void donePart(UiModel& m, const BambuState& s, uint8_t slot) {
@@ -418,7 +429,7 @@ void uiErrorsFill(UiErrors& m, uint8_t slot) {
   m.dim = rgb888(dispSettings.textDimColor);
   strlcpy(m.printer, p.config.name[0] ? p.config.name : "Printer", sizeof(m.printer));
   utf8TrimPartial(m.printer);
-  if (WiFi.status() == WL_CONNECTED) snprintf(m.url, sizeof(m.url), "http://%s/", WiFi.localIP().toString().c_str());
+  if (WiFi.status() == WL_CONNECTED) snprintf(m.url, sizeof(m.url), "http://%s/#errors", WiFi.localIP().toString().c_str());
   auto add = [&](uint32_t attr, uint32_t code) {
     if (m.count >= UI_ERRORS) return;
     UiError& e = m.item[m.count++];
@@ -430,6 +441,42 @@ void uiErrorsFill(UiErrors& m, uint8_t slot) {
   if (s.printError) add(0, s.printError);
   for (int i = 0; i < s.hmsCount; i++) add(s.hms[i].attr, s.hms[i].code);
   if (s.hmsTotal > s.hmsCount) m.more = s.hmsTotal - s.hmsCount;
+}
+
+void uiClockFill(UiClock& m) {
+  memset(&m, 0, sizeof(m));
+  const DisplaySettings& d = dispSettings;
+  m.bg = rgb888(d.bgColor);
+  m.panel = over(0x93C8F3, m.bg, 11);
+  m.track = rgb888(d.trackColor);
+  m.text = rgb888(d.textColor);
+  m.dim = rgb888(d.textDimColor);
+  m.timeColor = rgb888(d.clockTimeColor);
+  m.dateColor = rgb888(d.clockDateColor);
+  if (!wallClock(m.time, sizeof(m.time), m.ampm, sizeof(m.ampm), m.date, sizeof(m.date))) strlcpy(m.date, "Waiting for the time...", sizeof(m.date));
+  if (d.hideClockDate) m.date[0] = 0;
+  if (!d.showClockInfo) return;
+  for (uint8_t i = 0; i < MAX_PRINTERS && m.count < UI_CLOCK_PRINTERS; i++) {
+    if (!isPrinterConfigured(i)) continue;
+    const BambuState& s = printers[i].state;
+    UiClockPrinter& p = m.printer[m.count++];
+    strlcpy(p.name, printers[i].config.name[0] ? printers[i].config.name : "Printer", sizeof(p.name));
+    utf8TrimPartial(p.name);
+    p.printing = s.connected && isPrintingGcodeState(s.gcodeStateId);
+    if (tasmotaPrinterOffForSlot(i)) {
+      p.printing = false;
+      strlcpy(p.state, "Off", sizeof(p.state));
+      p.stateColor = m.dim;
+    } else if (p.printing) {
+      const char* word = s.gcodeStateId == GCODE_PAUSE ? "Paused" : s.gcodeStateId == GCODE_PREPARE ? "Preparing" : "Printing";
+      snprintf(p.state, sizeof(p.state), "%s \xC2\xB7 %u%%", errorBadgeActive(s) ? "Error" : word, s.progress);
+      p.stateColor = rgb888(stateBadgeColor(s));
+      p.progress = s.progress > 100 ? 1.0f : s.progress / 100.0f;
+      if (s.remainingMinutes) duration(s.remainingMinutes, p.left, sizeof(p.left));
+    } else {
+      restingState(s, p.state, sizeof(p.state), &p.stateColor);
+    }
+  }
 }
 
 #endif  // HAS_UI_LVGL

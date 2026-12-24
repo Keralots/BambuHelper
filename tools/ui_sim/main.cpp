@@ -6,6 +6,7 @@
 #include <string.h>
 #include <string>
 #include <vector>
+#include "ui_lvgl/screen_clock.h"
 #include "ui_lvgl/screen_errors.h"
 #include "ui_lvgl/screen_gauges.h"
 
@@ -230,5 +231,18 @@ int main(int argc, char** argv) {
   err(0xFFFF00, "XCAM COMMON", "0C00-0300-0002-0010", "Your printer seems to be printing without extruding.");
   e.more = 2;
   errorsUpdate(e); run(300); save(out, "e_error_list");
+
+  static UiClock c;
+  c.panel = 0x10161B; c.track = 0x1B2731; c.text = c.timeColor = 0xFFFFFF; c.dim = c.dateColor = 0xC6C3C6;
+  strcpy(c.time, "14:52"); strcpy(c.date, "Thu 24.12.2026");
+  auto pr = [&](const char* n, const char* s, uint32_t col, float p, const char* left) {
+    UiClockPrinter& x = c.printer[c.count++]; strcpy(x.name, n); strcpy(x.state, s); x.stateColor = col; x.printing = p >= 0; x.progress = p < 0 ? 0 : p; strcpy(x.left, left); };
+  lv_screen_load(clockCreate());
+  clockUpdate(c); run(300); save(out, "f_clock_plain");
+  pr("H2C", "Printing \xC2\xB7 63%", 0x00FF00, .63f, "1h 15m");
+  clockUpdate(c); run(300); save(out, "g_clock_one");
+  pr("P1S", "Ready", 0x00FF00, -1, ""); pr("Drukarka w gara\xC5\xBCu", "Drying \xC2\xB7 3h 20m", 0xFFB020, -1, ""); pr("A1 mini", "Paused \xC2\xB7 8%", 0xFFFF00, .08f, "12h 40m");
+  strcpy(c.time, "12:08"); strcpy(c.ampm, "PM");
+  clockUpdate(c); run(300); save(out, "h_clock_four");
   return 0;
 }

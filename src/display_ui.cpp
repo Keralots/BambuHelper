@@ -6610,7 +6610,7 @@ void updateDisplay() {
       // setting is simply ignored and the watch-face clock always draws.
       drawClock();
 #else
-      if (!dispSettings.pongClock) drawClock();
+      if (!dispSettings.pongClock && !lvglDraws) drawClock();
       // Pong clock is ticked before the throttle (above)
 #endif
       break;

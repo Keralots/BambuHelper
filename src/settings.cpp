@@ -202,7 +202,7 @@ void defaultDisplaySettings(DisplaySettings& ds) {
   ds.clockTimeSize = 0;        // Auto
   ds.clockDateSize = 0;        // Auto (match time size)
   ds.hideClockDate = false;
-  ds.showClockInfo = false;
+  ds.showClockInfo = HAS_UI_LVGL;   // there it is a status card per printer, not a footer
   ds.amsTrayTypes = true;       // default ON: preserves existing per-tray labels
   ds.amsGrams = false;          // default %: grams only on spools with a weight
   ds.buttonPowerControl = false;  // #136: default OFF (opt-in per device)

@@ -6,6 +6,7 @@
 // loop() side of the model. Everything but the plate picture.
 void uiModelFill(UiModel& m, uint8_t slot, UiMode mode);
 void uiErrorsFill(UiErrors& m, uint8_t slot);
+void uiClockFill(UiClock& m);
 // Temperature history of every printer; call on each pass, it paces itself.
 void uiModelSample();
 
