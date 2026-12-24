@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include <LovyanGFX.hpp>
+#include "config.h"
 
 // Edge glow: animated border light announcing print complete, print failed, or
 // a printer error. The controller latches per-slot events from the edge
@@ -69,5 +70,10 @@ bool glowConsumeCleanup();
 // effect on whatever screen is currently shown, then clean up as usual.
 void glowStartTest(uint8_t slot);
 bool glowTestRunning();
+
+#if HAS_UI_LVGL
+// What the LVGL frontend should draw right now; false = no glow.
+bool glowState(uint8_t* style, bool* rainbow, uint16_t* color, uint8_t* fade);
+#endif
 
 #endif // DISPLAY_EDGE_GLOW_H

@@ -1423,7 +1423,7 @@ function applyCardsHints(){
    no effect there stay out of sight (and keep their saved values). */
 function applyLargeScreen(){
   if (DEV.lvgl !== '1') return;
-  [['rotation','.card'],['glowm','.card'],['abar','.check-row'],['timem','.field'],['hidelp','.check-row'],
+  [['rotation','.card'],['abar','.check-row'],['timem','.field'],['hidelp','.check-row'],
    ['clk_size','.field'],['clk_dsize','.field']].forEach(function(p){
     var el = document.getElementById(p[0]), box = el && el.closest(p[1]);
     if (!box) return;

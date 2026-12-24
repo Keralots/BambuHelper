@@ -809,6 +809,26 @@ uint16_t speedLevelColor(uint8_t level) {
   }
 }
 
+// Why the last connect failed, "" when it did not (see diagnoseStaFailure).
+void wifiFailText(char* hint, size_t n) {
+  hint[0] = '\0';
+  const WifiFailInfo& fail = getWifiFailInfo();
+  switch (fail.kind) {
+    case WIFI_FAIL_NOT_FOUND:     strlcpy(hint, "WiFi not found", n); break;
+    case WIFI_FAIL_NAME_MISMATCH: strlcpy(hint, "WiFi name mismatch", n); break;
+    case WIFI_FAIL_WEAK:          snprintf(hint, n, "Weak WiFi %d dBm", fail.rssi); break;
+    case WIFI_FAIL_PASS_SHORT:    strlcpy(hint, "Password too short", n); break;
+    case WIFI_FAIL_BAD_PASS:      strlcpy(hint, "Wrong password?", n); break;
+    case WIFI_FAIL_ENTERPRISE:    strlcpy(hint, "Unsupported WiFi", n); break;
+    case WIFI_FAIL_NO_IP:         strlcpy(hint, "No IP from router", n); break;
+    case WIFI_FAIL_OTHER:
+      if (fail.reason) snprintf(hint, n, "WiFi failed (%u)", fail.reason);
+      else strlcpy(hint, "WiFi failed", n);
+      break;
+    default: break;
+  }
+}
+
 // ---------------------------------------------------------------------------
 //  Screen: AP Mode
 // ---------------------------------------------------------------------------
@@ -839,22 +859,8 @@ static void drawAPMode() {
 #endif
 
   // Title - or, after a failed connect, why it failed (see diagnoseStaFailure)
-  const WifiFailInfo& fail = getWifiFailInfo();
-  char hint[32] = "";
-  switch (fail.kind) {
-    case WIFI_FAIL_NOT_FOUND:     strlcpy(hint, "WiFi not found", sizeof(hint)); break;
-    case WIFI_FAIL_NAME_MISMATCH: strlcpy(hint, "WiFi name mismatch", sizeof(hint)); break;
-    case WIFI_FAIL_WEAK:          snprintf(hint, sizeof(hint), "Weak WiFi %d dBm", fail.rssi); break;
-    case WIFI_FAIL_PASS_SHORT:    strlcpy(hint, "Password too short", sizeof(hint)); break;
-    case WIFI_FAIL_BAD_PASS:      strlcpy(hint, "Wrong password?", sizeof(hint)); break;
-    case WIFI_FAIL_ENTERPRISE:    strlcpy(hint, "Unsupported WiFi", sizeof(hint)); break;
-    case WIFI_FAIL_NO_IP:         strlcpy(hint, "No IP from router", sizeof(hint)); break;
-    case WIFI_FAIL_OTHER:
-      if (fail.reason) snprintf(hint, sizeof(hint), "WiFi failed (%u)", fail.reason);
-      else strlcpy(hint, "WiFi failed", sizeof(hint));
-      break;
-    default: break;
-  }
+  char hint[32];
+  wifiFailText(hint, sizeof(hint));
   if (hint[0]) {
 #if DISPLAY_IS_ROUND
     const int16_t hintMaxW = LY_SC(170);   // rim-safe chord at the title row
@@ -6529,23 +6535,23 @@ void updateDisplay() {
       break;
 
     case SCREEN_AP_MODE:
-      if (forceRedraw) drawAPMode();
+      if (forceRedraw && !lvglDraws) drawAPMode();
       break;
 
     case SCREEN_CONNECTING_WIFI:
-      drawConnectingWiFi();
+      if (!lvglDraws) drawConnectingWiFi();
       break;
 
     case SCREEN_WIFI_CONNECTED:
-      drawWiFiConnected();
+      if (!lvglDraws) drawWiFiConnected();
       break;
 
     case SCREEN_CONNECTING_MQTT:
-      drawConnectingMQTT();
+      if (!lvglDraws) drawConnectingMQTT();
       break;
 
     case SCREEN_OTA_UPDATE:
-      drawOtaUpdate();
+      if (!lvglDraws) drawOtaUpdate();
       break;
 
     case SCREEN_IDLE:
@@ -6575,7 +6581,7 @@ void updateDisplay() {
       break;
 
     case SCREEN_POWER_CONFIRM:
-      drawPowerConfirm();
+      if (!lvglDraws) drawPowerConfirm();
       break;
 
     case SCREEN_HMS:
@@ -6585,7 +6591,7 @@ void updateDisplay() {
       break;
 
     case SCREEN_PORTAL_PIN:
-      drawPortalPin();
+      if (!lvglDraws) drawPortalPin();
       break;
 
     case SCREEN_TOUCH_TEST:

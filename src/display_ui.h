@@ -208,6 +208,7 @@ const char* nozzleSideLabel(char side);
 const char* nozzleLabel(const BambuState& s);
 const char* chamberFanDefaultLabel(const BambuState& s);
 uint16_t speedLevelColor(uint8_t level);
+void wifiFailText(char* hint, size_t n);
 #if HAS_HMS_UI
 // Sentence of an error entry, never null; attr 0 = print_error.
 const char* hmsEntryText(const char* serial, uint32_t attr, uint32_t code);

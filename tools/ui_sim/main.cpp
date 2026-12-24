@@ -8,7 +8,9 @@
 #include <vector>
 #include "ui_lvgl/screen_clock.h"
 #include "ui_lvgl/screen_errors.h"
+#include "ui_lvgl/glow_band.h"
 #include "ui_lvgl/screen_gauges.h"
+#include "ui_lvgl/screen_message.h"
 
 static const int W = 1024, H = 600;
 static uint16_t fb[2][W * H];
@@ -244,5 +246,37 @@ int main(int argc, char** argv) {
   pr("P1S", "Ready", 0x00FF00, -1, ""); pr("Drukarka w gara\xC5\xBCu", "Drying \xC2\xB7 3h 20m", 0xFFB020, -1, ""); pr("A1 mini", "Paused \xC2\xB7 8%", 0xFFFF00, .08f, "12h 40m");
   strcpy(c.time, "12:08"); strcpy(c.ampm, "PM");
   clockUpdate(c); run(300); save(out, "h_clock_four");
+
+  auto msg = []() { UiMessage x; memset(&x, 0, sizeof(x)); x.track = 0x202C35; x.text = x.titleColor = x.bigColor = 0xFFFFFF; x.dim = 0xC6C3C6; x.accent = 0x319AFF; return x; };
+  auto line = [](UiMessage& x, const char* t, uint32_t c) { for (int i = 0; i < UI_MESSAGE_LINES; i++) if (!x.line[i][0]) { strcpy(x.line[i], t); x.lineColor[i] = c; return; } };
+  lv_screen_load(messageCreate());
+  UiMessage x = msg();
+  strcpy(x.title, "WiFi setup"); x.titleColor = 0x00FF00; strcpy(x.big, "BambuHelper-F6E8");
+  line(x, "Join this network with your phone or computer.", x.text); line(x, "Password: bambu1234", x.text); line(x, "Then open 192.168.4.1 in a browser.", x.dim);
+  strcpy(x.qr, "WIFI:T:WPA;S:BambuHelper-F6E8;P:bambu1234;;"); strcpy(x.qrHint, "Scan to join the network");
+  messageUpdate(x); run(300); save(out, "i_wifi_setup");
+  x = msg(); strcpy(x.title, "Connecting to printer"); strcpy(x.big, "H2C"); x.art = UI_ART_SPINNER; x.accent = 0xFF7D00;
+  line(x, "Cloud \xC2\xB7 31B0000000000 \xC2\xB7 12 s", x.dim); line(x, "Attempt 2", x.dim); line(x, "Error: Connection timeout", 0xFF0000);
+  messageUpdate(x); run(900); save(out, "j_connecting");
+  x = msg(); strcpy(x.title, "Updating the firmware"); x.art = UI_ART_BAR; x.value = .42f; x.accent = 0x00FF00; line(x, "downloading", x.dim); line(x, "Do not turn the power off", 0xFF7D00);
+  messageUpdate(x); run(300); save(out, "k_update");
+  x = msg(); strcpy(x.title, "Portal PIN"); strcpy(x.big, "482913"); x.digits = true; x.bigColor = 0x00FF00; line(x, "Type it in the browser. Valid for 2 minutes.", x.text); line(x, "Tap to hide", x.dim);
+  messageUpdate(x); run(300); save(out, "l_pin");
+  x = msg(); x.bg = 0xB00000; x.track = 0x5C0000; x.dim = 0xFFFFFF; strcpy(x.title, "Turn off the printer?"); strcpy(x.big, "H2C"); x.art = UI_ART_RING; x.value = .6f; x.accent = 0x00FF00;
+  line(x, "It is printing right now", 0xFFFFFF); line(x, "Hold anywhere to confirm, tap to cancel", 0xFFFFFF);
+  messageUpdate(x); run(300); save(out, "m_power_confirm");
+  x = msg(); strcpy(x.title, "H2C"); strcpy(x.big, "Printer off"); x.bigColor = 0xFF7D00; line(x, "Hold to turn it on", x.dim);
+  messageUpdate(x); run(300); save(out, "n_printer_off");
+
+  std::vector<uint8_t> glow(glowBandBytes(W, H) + 64);
+  glowBandCreate(W, H, (void*)(((uintptr_t)glow.data() + 63) & ~(uintptr_t)63));
+  lv_screen_load(gaugesCreate(nullptr));
+  makePlate(f, 0xD8A040);      // the buffer held a smaller picture since
+  gaugesUpdate(f, plate); run(1500);
+  auto glowRun = [&](GlowLook l, int ms) { for (int i = 0; i < ms; i += 5) { glowBandSet(l); run(5); } };
+  glowRun({true, 0, false, 0x00FF00, 255}, 1000); save(out, "o_glow_sweep");
+  glowRun({true, 1, true, 0, 255}, 1000); save(out, "p_glow_pulse_rainbow");
+  glowRun({true, 2, false, 0xFF0000, 255}, 1000); save(out, "q_glow_storm_red");
+  glowRun({false, 0, false, 0, 0}, 100); save(out, "r_glow_gone");
   return 0;
 }

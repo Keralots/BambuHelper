@@ -7,6 +7,8 @@
 void uiModelFill(UiModel& m, uint8_t slot, UiMode mode);
 void uiErrorsFill(UiErrors& m, uint8_t slot);
 void uiClockFill(UiClock& m);
+// False when the screen loop() is on is not a message.
+bool uiMessageFill(UiMessage& m);
 // Temperature history of every printer; call on each pass, it paces itself.
 void uiModelSample();
 

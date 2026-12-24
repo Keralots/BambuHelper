@@ -122,4 +122,19 @@ struct UiClock {
   UiClockPrinter printer[UI_CLOCK_PRINTERS];
 };
 
+enum UiArt : uint8_t { UI_ART_NONE, UI_ART_SPINNER, UI_ART_BAR, UI_ART_RING };
+static const int UI_MESSAGE_LINES = 4;
+
+struct UiMessage {
+  uint32_t bg, track, text, dim, accent;
+  char     title[48], big[48];
+  uint32_t titleColor, bigColor;
+  bool     digits;          // `big` is digits only: draw it huge
+  char     line[UI_MESSAGE_LINES][72];
+  uint32_t lineColor[UI_MESSAGE_LINES];
+  UiArt    art;
+  float    value;           // 0..1 for bar and ring
+  char     qr[160], qrHint[48];
+};
+
 #endif  // UI_MODEL_H

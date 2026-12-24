@@ -12,8 +12,11 @@
 #include "display_gauges.h"
 #include "display_ui.h"
 #include "hms_lookup.h"
+#include "portal_auth.h"
 #include "settings.h"
 #include "tasmota.h"
+#include "web_server.h"
+#include "wifi_manager.h"
 
 static uint32_t rgb888(uint16_t c) {
   const uint32_t r = c >> 11 & 31, g = c >> 5 & 63, b = c & 31;
@@ -477,6 +480,175 @@ void uiClockFill(UiClock& m) {
     } else {
       restingState(s, p.state, sizeof(p.state), &p.stateColor);
     }
+  }
+}
+
+// --- Messages ---------------------------------------------------------------
+static void lineOf(UiMessage& m, const char* t, uint32_t color) {
+  for (int i = 0; i < UI_MESSAGE_LINES; i++) {
+    if (m.line[i][0]) continue;
+    strlcpy(m.line[i], t, sizeof(m.line[i]));
+    utf8TrimPartial(m.line[i]);
+    m.lineColor[i] = color;
+    return;
+  }
+}
+
+static const char* nameOf(const PrinterConfig& c) { return c.name[0] ? c.name : "Printer"; }
+
+static void portalCode(UiMessage& m, const char* what) {
+  char url[48];
+  snprintf(url, sizeof(url), "http://%s/", WiFi.localIP().toString().c_str());
+  strlcpy(m.qr, url, sizeof(m.qr));
+  strlcpy(m.qrHint, what, sizeof(m.qrHint));
+}
+
+static void connectingPrinter(UiMessage& m, const PrinterConfig& c, uint32_t seconds) {
+  char b[72];
+  strlcpy(m.title, "Connecting to printer", sizeof(m.title));
+  strlcpy(m.big, nameOf(c), sizeof(m.big));
+  m.art = UI_ART_SPINNER;
+  m.accent = rgb888(CLR_ORANGE);
+  const bool cloud = isCloudMode(c.mode);
+  snprintf(b, sizeof(b), "%s \xC2\xB7 %s \xC2\xB7 %lu s", cloud ? "Cloud" : "LAN",
+           cloud ? (c.serial[0] ? c.serial : "no serial number") : (c.ip[0] ? c.ip : "no IP address"), (unsigned long)seconds);
+  lineOf(m, b, m.dim);
+  const MqttDiag& d = getMqttDiag(rotState.displayIndex);
+  if (!(d.attempts + d.probes)) return;
+  snprintf(b, sizeof(b), "Attempt %lu", (unsigned long)(d.attempts + d.probes));
+  lineOf(m, b, m.dim);
+  if (!d.lastRc) return;
+  if (cloud && (d.lastRc == 4 || d.lastRc == 5)) {
+    lineOf(m, "Bambu Cloud sign-in expired. Sign in again in the portal.", rgb888(CLR_RED));
+    portalCode(m, "Open the portal");
+  } else {
+    snprintf(b, sizeof(b), "Error: %s", mqttRcToString(d.lastRc));
+    lineOf(m, b, rgb888(CLR_RED));
+  }
+}
+
+static void powerConfirm(UiMessage& m) {
+  PowerConfirmView v;
+  if (!powerConfirmGetView(&v)) return;
+  if (v.warn) {                      // a print is running: make it hard to miss
+    m.bg = 0xB00000;
+    m.track = 0x5C0000;
+    m.titleColor = m.bigColor = m.dim = 0xFFFFFF;
+  }
+  const char* name = v.name && v.name[0] ? v.name : "printer";
+  if (v.phase == 2) {
+    strlcpy(m.big, "Sending...", sizeof(m.big));
+    return;
+  }
+  if (v.phase == 3) {
+    strlcpy(m.title, name, sizeof(m.title));
+    strlcpy(m.big, v.resultOk ? (v.desiredOn ? "Turned on" : "Turned off") : "The plug does not answer", sizeof(m.big));
+    if (!v.warn) m.bigColor = rgb888(v.resultOk ? CLR_GREEN : CLR_ORANGE);
+    return;
+  }
+  strlcpy(m.title, v.desiredOn ? "Turn on the printer?" : "Turn off the printer?", sizeof(m.title));
+  strlcpy(m.big, name, sizeof(m.big));
+  m.art = UI_ART_RING;
+  m.value = v.progress;
+  m.accent = rgb888(CLR_GREEN);
+  if (v.warn) lineOf(m, "It is printing right now", 0xFFFFFF);
+  lineOf(m, "Hold anywhere to confirm, tap to cancel", m.dim);
+  if (v.offline) lineOf(m, "The plug does not answer", v.warn ? 0xFFFFFF : rgb888(CLR_ORANGE));
+}
+
+bool uiMessageFill(UiMessage& m) {
+  memset(&m, 0, sizeof(m));
+  const DisplaySettings& d = dispSettings;
+  m.bg = rgb888(d.bgColor);
+  m.track = over(0x93C8F3, m.bg, 22);
+  m.text = m.titleColor = m.bigColor = rgb888(d.textColor);
+  m.dim = rgb888(d.textDimColor);
+  m.accent = rgb888(CLR_BLUE);
+
+  static ScreenState last = SCREEN_SPLASH;
+  static uint8_t lastSlot = 0xFF;
+  static uint32_t since = 0;
+  const ScreenState now = getScreenState();
+  if (now != last || rotState.displayIndex != lastSlot) {
+    last = now;
+    lastSlot = rotState.displayIndex;
+    since = millis();
+  }
+  const uint8_t slot = rotState.displayIndex < MAX_PRINTERS ? rotState.displayIndex : 0;
+  const PrinterConfig& c = printers[slot].config;
+
+  if ((now == SCREEN_IDLE || now == SCREEN_PRINTING || now == SCREEN_CONNECTING_MQTT) && displayedPrinterOff()) {
+    strlcpy(m.title, nameOf(c), sizeof(m.title));
+    if (!tasmotaPrinterOffForSlot(slot)) {
+      strlcpy(m.big, "Printer is starting", sizeof(m.big));
+      m.art = UI_ART_SPINNER;
+      return true;
+    }
+    strlcpy(m.big, "Printer off", sizeof(m.big));
+    m.bigColor = rgb888(CLR_ORANGE);
+    if (d.buttonPowerControl && tasmotaControlPlugForSlot(slot) != 0xFF) lineOf(m, "Hold to turn it on", m.dim);
+    return true;
+  }
+
+  switch (now) {
+    case SCREEN_AP_MODE: {
+      char why[32], b[72];
+      wifiFailText(why, sizeof(why));
+      strlcpy(m.title, why[0] ? why : "WiFi setup", sizeof(m.title));
+      m.titleColor = rgb888(why[0] ? CLR_RED : CLR_GREEN);
+      snprintf(m.big, sizeof(m.big), "%s%04X", WIFI_AP_PREFIX, (unsigned)(ESP.getEfuseMac() & 0xFFFF));
+      lineOf(m, "Join this network with your phone or computer.", m.text);
+      snprintf(b, sizeof(b), "Password: %s", WIFI_AP_PASSWORD);
+      lineOf(m, b, m.text);
+      lineOf(m, "Then open 192.168.4.1 in a browser.", m.dim);
+      snprintf(m.qr, sizeof(m.qr), "WIFI:T:WPA;S:%s;P:%s;;", m.big, WIFI_AP_PASSWORD);
+      strlcpy(m.qrHint, "Scan to join the network", sizeof(m.qrHint));
+      return true;
+    }
+    case SCREEN_CONNECTING_WIFI:
+      strlcpy(m.title, "Connecting to WiFi", sizeof(m.title));
+      strlcpy(m.big, wifiSSID, sizeof(m.big));
+      utf8TrimPartial(m.big);
+      m.art = UI_ART_SPINNER;
+      return true;
+    case SCREEN_WIFI_CONNECTED:
+    case SCREEN_IDLE:
+      if (now == SCREEN_IDLE && isPrinterConfigured(slot)) return false;
+      strlcpy(m.title, "WiFi connected", sizeof(m.title));
+      m.titleColor = rgb888(CLR_GREEN);
+      strlcpy(m.big, WiFi.localIP().toString().c_str(), sizeof(m.big));
+      if (isAnyPrinterConfigured()) return true;
+      lineOf(m, "No printer set up yet.", m.text);
+      lineOf(m, "Open this address in a browser to add one.", m.dim);
+      portalCode(m, "Scan to open the portal");
+      return true;
+    case SCREEN_CONNECTING_MQTT:
+      connectingPrinter(m, c, (millis() - since) / 1000);
+      return true;
+    case SCREEN_OTA_UPDATE:
+      strlcpy(m.title, "Updating the firmware", sizeof(m.title));
+      m.art = UI_ART_BAR;
+      m.value = getOtaAutoProgress() / 100.0f;
+      m.accent = rgb888(d.progressBarColor);
+      lineOf(m, getOtaAutoStatus(), m.dim);
+      lineOf(m, "Do not turn the power off", rgb888(CLR_ORANGE));
+      return true;
+    case SCREEN_PORTAL_PIN: {
+      const char* pin = portalAuthScreenPin();
+      if (!pin) return true;                    // main.cpp closes the screen next loop
+      strlcpy(m.title, "Portal PIN", sizeof(m.title));
+      strlcpy(m.big, pin, sizeof(m.big));
+      m.digits = true;
+      m.bigColor = rgb888(d.statusOkColor);
+      lineOf(m, "Type it in the browser. Valid for 2 minutes.", m.text);
+      lineOf(m, "Tap to hide", m.dim);
+      return true;
+    }
+    case SCREEN_POWER_CONFIRM:
+      powerConfirm(m);
+      return true;
+    default:
+      return false;
   }
 }
 

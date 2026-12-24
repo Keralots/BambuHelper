@@ -16,6 +16,9 @@
 #include "screen_clock.h"
 #include "screen_errors.h"
 #include "screen_gauges.h"
+#include "screen_message.h"
+#include "display_edge_glow.h"
+#include "glow_band.h"
 #include "settings.h"
 #include "thumb_fetch.h"
 #include "ui_model_fill.h"
@@ -57,10 +60,14 @@ static const int16_t PLATE_MAX = 300;
 static UiModel   s_model = {};
 static uint16_t* s_plate = nullptr;
 static bool      s_modelNew = false;
-enum Page : uint8_t { PAGE_CLASSIC, PAGE_GAUGES, PAGE_ERRORS, PAGE_CLOCK, PAGE_COUNT };
+enum Page : uint8_t { PAGE_CLASSIC, PAGE_GAUGES, PAGE_ERRORS, PAGE_CLOCK, PAGE_MESSAGE, PAGE_COUNT };
 static Page      s_page = PAGE_CLASSIC;              // what stands in for the screen loop() is on
 static UiErrors  s_errors = {};
 static UiClock   s_clock = {};
+static UiMessage s_message = {};
+static portMUX_TYPE s_glowMux = portMUX_INITIALIZER_UNLOCKED;
+static GlowLook  s_glow = {};                       // s_glowMux: must not wait for a render
+static void*     s_glowBuf = nullptr;
 static std::atomic<bool> s_dark{false};              // panel off: every tap is a wake-up
 static std::atomic<bool> s_nerd{false};              // name tapped: classic screen + stats
 static std::atomic<uint8_t> s_shown{PAGE_CLASSIC};   // what is on the glass
@@ -271,6 +278,8 @@ static void uiTask(void*) {
   s_pages[PAGE_GAUGES] = gaugesCreate(nameTapped);
   s_pages[PAGE_ERRORS] = errorsCreate(errorsClosed);
   s_pages[PAGE_CLOCK] = clockCreate();
+  s_pages[PAGE_MESSAGE] = messageCreate();
+  if (s_glowBuf) glowBandCreate(DSI_W, DSI_H, s_glowBuf);
 
   uint32_t lastTouch = 0, lastSecond = millis(), lastWindow = millis(), renderMaxUs = 0;
   for (;;) {
@@ -305,6 +314,7 @@ static void uiTask(void*) {
       s_modelNew = false;
       if (s_page == PAGE_ERRORS) errorsUpdate(s_errors);
       else if (s_page == PAGE_CLOCK) clockUpdate(s_clock);
+      else if (s_page == PAGE_MESSAGE) messageUpdate(s_message);
       else gaugesUpdate(s_model, s_plate);
     }
     const Page want = s_nerd ? PAGE_CLASSIC : s_page;
@@ -312,6 +322,12 @@ static void uiTask(void*) {
       s_shown = want;
       if (want == PAGE_CLASSIC) placeClassic();      // the background colour may have changed
       lv_screen_load(s_pages[want]);
+    }
+    if (s_glowBuf) {
+      portENTER_CRITICAL(&s_glowMux);
+      const GlowLook look = s_glow;
+      portEXIT_CRITICAL(&s_glowMux);
+      glowBandSet(look);
     }
     s_waitUs = 0;
     const uint32_t t0 = micros();
@@ -333,6 +349,7 @@ bool uiLvglBegin() {
   if (!panelDsiBegin()) return false;
   s_canvas = (uint16_t*)heap_caps_aligned_calloc(64, 1, (size_t)CANVAS_W * CANVAS_H * 2, MALLOC_CAP_SPIRAM);
   s_plate = (uint16_t*)heap_caps_aligned_calloc(64, 1, (size_t)PLATE_MAX * PLATE_MAX * 2, MALLOC_CAP_SPIRAM);
+  s_glowBuf = heap_caps_aligned_calloc(64, 1, glowBandBytes(DSI_W, DSI_H), MALLOC_CAP_SPIRAM);   // no glow without it
   s_lock = xSemaphoreCreateMutex();
   if (!s_canvas || !s_plate || !s_lock) {
     Serial.println("UI: out of memory");
@@ -407,6 +424,20 @@ static void pushClock() {
   xSemaphoreGive(s_lock);
 }
 
+// The plug confirm fires its blocking command only once "Sending..." is up.
+static void pushMessage(const UiMessage& next) {
+  static bool sendingPushed = false;
+  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return;
+  PowerConfirmView v;
+  const bool sending = getScreenState() == SCREEN_POWER_CONFIRM && powerConfirmGetView(&v) && v.phase == 2;
+  if (sending && sendingPushed && !s_modelNew && s_shown == PAGE_MESSAGE) powerConfirmMarkSendingDrawn();
+  sendingPushed = sending;
+  s_message = next;
+  s_modelNew = true;
+  s_page = PAGE_MESSAGE;
+  xSemaphoreGive(s_lock);
+}
+
 static void pushErrors() {
   static UiErrors next;
   uiErrorsFill(next, rotState.displayIndex < MAX_PRINTERS ? rotState.displayIndex : 0);
@@ -418,14 +449,16 @@ static void pushErrors() {
 }
 
 // Which of our screens stands in for the classic one loop() is on.
+static UiMessage s_nextMessage;          // loop() side
+
 static Page pageFor(UiMode* mode) {
   if (getScreenState() == SCREEN_HMS) return PAGE_ERRORS;
   if (getScreenState() == SCREEN_CLOCK) return dispSettings.pongClock ? PAGE_CLASSIC : PAGE_CLOCK;
-  if (displayedPrinterOff()) return PAGE_CLASSIC;
+  if (uiMessageFill(s_nextMessage)) return PAGE_MESSAGE;
   switch (getScreenState()) {
     case SCREEN_PRINTING: *mode = UI_PRINT; return PAGE_GAUGES;
     case SCREEN_FINISHED: *mode = UI_DONE;  return PAGE_GAUGES;
-    case SCREEN_IDLE:     *mode = UI_READY; return isPrinterConfigured(rotState.displayIndex) ? PAGE_GAUGES : PAGE_CLASSIC;
+    case SCREEN_IDLE:     *mode = UI_READY; return PAGE_GAUGES;
     default:              return PAGE_CLASSIC;
   }
 }
@@ -457,6 +490,15 @@ bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1) {
   }
 
   uiModelSample();
+  {
+    GlowLook g = {};
+    uint16_t c = 0;
+    g.active = !s_dark && glowState(&g.style, &g.rainbow, &c, &g.fade);
+    g.color = (uint32_t)((c >> 11 & 31) * 255 / 31) << 16 | (uint32_t)((c >> 5 & 63) * 255 / 63) << 8 | (c & 31) * 255 / 31;
+    portENTER_CRITICAL(&s_glowMux);
+    s_glow = g;
+    portEXIT_CRITICAL(&s_glowMux);
+  }
   static uint32_t lastModel = 0;
   static bool shownBefore = false;
   s_dark = getScreenState() == SCREEN_OFF || isNightBlackout();
@@ -464,11 +506,14 @@ bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1) {
   UiMode mode = lastMode;
   const Page page = pageFor(&mode);
   if (page != PAGE_CLASSIC) {
-    if (now - lastModel >= 250 || mode != lastMode || page != s_page) {
+    // The hold ring of the plug confirm wants a smoother pace than the rest.
+    const uint32_t every = getScreenState() == SCREEN_POWER_CONFIRM ? 40 : 250;
+    if (now - lastModel >= every || mode != lastMode || page != s_page) {
       lastModel = now;
       lastMode = mode;
       if (page == PAGE_ERRORS) pushErrors();
       else if (page == PAGE_CLOCK) pushClock();
+      else if (page == PAGE_MESSAGE) pushMessage(s_nextMessage);
       else pushModel(mode);
     }
   } else if (s_page != PAGE_CLASSIC && xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) == pdTRUE) {
