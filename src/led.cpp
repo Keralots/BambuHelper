@@ -277,6 +277,16 @@ bool isBoardPinFree(uint8_t pin) {
   if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM (qio_opi)
   if (pin > 48) return false;
 
+#elif defined(BOARD_IS_M5_STOPWATCH)
+  // M5Stack StopWatch (CO5300 QSPI 466x466 + M5PM1/M5IOE1)
+  if (pin == 1 || pin == 2) return false;                                          // onboard buttons Key B / Key A
+  if (pin == 12 || pin == 13) return false;                                        // PMIC IRQ / touch INT
+  if (pin == 19 || pin == 20) return false;                                        // USB CDC D-/D+
+  if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM (qio_opi)
+  if ((pin >= 38 && pin <= 42) || pin == 45 || pin == 46) return false;            // display QSPI + TE
+  if (pin == 47 || pin == 48) return false;                                        // internal I2C
+  if (pin > 48) return false;
+
 #elif defined(BOARD_IS_AMOLED175)
   // Waveshare ESP32-S3-Touch-AMOLED-1.75 (CO5300 QSPI 466x466 + CST9217)
   if (pin >= 4 && pin <= 7) return false;                                          // display QSPI D0-D3

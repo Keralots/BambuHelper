@@ -29,6 +29,9 @@ static bool finishActive = false;          // guards finishScreenStart against m
 static unsigned long idleClockStart = 0;   // when all printers became idle
 static bool idleClockActive = false;       // guards idleClockStart against millis() wrap
 static bool manualClock = false;           // SCREEN_CLOCK opened by a swipe, see manualClockShown()
+#if defined(BOARD_IS_M5_STOPWATCH) && defined(BOARD_BTN_2)
+static bool manualScreenOff = false;       // SCREEN_OFF opened by Key B hold
+#endif
 static bool finishDismissedByWake = false;  // true once user taps to wake while printer is GCODE_FINISH; cleared on printer state change
 // Tap override of the finish-vs-AMS-drying screen (#183): +1 drying, -1 finish,
 // 0 automatic. Only applies to the slot it was set on.
@@ -498,6 +501,9 @@ static void doTapActions() {
 #endif
 
   if (isSleepStickyScreen(cur)) {
+#if defined(BOARD_IS_M5_STOPWATCH) && defined(BOARD_BTN_2)
+    manualScreenOff = false;
+#endif
     setBacklight(getEffectiveBrightness());
     finishActive = false;
     idleClockActive = false;
@@ -852,7 +858,74 @@ static void handlePowerConfirmInput(bool held) {
   }
 }
 
+#if defined(BOARD_IS_M5_STOPWATCH) && defined(BOARD_BTN_2)
+// M5Stack StopWatch Key B (upper-right blue button):
+//   - Short press: toggle Clock on demand (or wake from sleep/off, or close overlay)
+//   - Hold (>= 800 ms): turn AMOLED screen off until any tap or button press wakes it
+static void handleStopWatchKeyB() {
+  static bool     lastRaw = false;
+  static bool     stable  = false;
+  static uint32_t changeMs = 0;
+  static uint32_t pressStartMs = 0;
+  static bool     holdFired = false;
+  static bool     wokeOnPress = false;
+  constexpr uint32_t KEYB_DEBOUNCE_MS = 50;
+  constexpr uint32_t KEYB_HOLD_OFF_MS = 800;
+
+  bool raw = (digitalRead(BOARD_BTN_2) == LOW);
+  uint32_t now = millis();
+  if (raw != lastRaw) {
+    changeMs = now;
+    lastRaw = raw;
+  }
+  if (now - changeMs < KEYB_DEBOUNCE_MS) return;
+
+  bool pressEdge   = (raw && !stable);
+  bool releaseEdge = (!raw && stable);
+  stable = raw;
+
+  if (pressEdge) {
+    pressStartMs = now;
+    holdFired    = false;
+    wokeOnPress  = false;
+    ScreenState cur = getScreenState();
+    if (isNightBlackout() || cur == SCREEN_OFF) {
+      wokeOnPress = true;
+      doTapActions();
+    }
+    return;
+  }
+
+  if (stable && !holdFired && !wokeOnPress && (now - pressStartMs) >= KEYB_HOLD_OFF_MS) {
+    holdFired = true;
+    ScreenState cur = getScreenState();
+    if (cur == SCREEN_OTA_UPDATE || cur == SCREEN_POWER_CONFIRM || cur == SCREEN_SPLASH) return;
+    manualClock = false;
+    manualScreenOff = true;
+    finishActive = false;
+    idleClockActive = false;
+    setScreenState(SCREEN_OFF);
+    return;
+  }
+
+  if (releaseEdge && !holdFired && !wokeOnPress) {
+    ScreenState cur = getScreenState();
+    if (cur == SCREEN_CLOCK || cur == SCREEN_AMS_DETAIL ||
+        cur == SCREEN_HMS   || cur == SCREEN_DRY_PEEK) {
+      doTapActions();
+      return;
+    }
+#if HAS_TOUCH_ZONES
+    if (openManualClock()) return;
+#endif
+  }
+}
+#endif
+
 static void handleWakeButton() {
+#if defined(BOARD_IS_M5_STOPWATCH) && defined(BOARD_BTN_2)
+  handleStopWatchKeyB();
+#endif
   // Both edge pollers MUST be called every loop unconditionally - each owns its
   // own debounce + held-state machine, and skipping a call would freeze it.
   bool touchPress = wasButtonPressed();
@@ -1302,6 +1375,14 @@ static void updateDisplayedPrinterScreenState() {
   }
 #endif
 
+#if defined(BOARD_IS_M5_STOPWATCH) && defined(BOARD_BTN_2)
+  // Manual screen-off (Key B hold): stays dark even while printing or with
+  // keepDisplayOn until the user wakes it via touch or button.
+  if (manualScreenOff) {
+    if (current != SCREEN_OFF) manualScreenOff = false;
+    else return;
+  }
+#endif
 #if HAS_TOUCH_ZONES
   // Clock on demand: above the drying wake and split, which would both take it down.
   if (manualClockShown()) {

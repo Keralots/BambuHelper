@@ -432,6 +432,88 @@ bool isDisplayForceRedraw() { return forceRedraw; }
 // ---------------------------------------------------------------------------
 void initDisplay() {
 
+#if defined(BOARD_IS_M5_STOPWATCH)
+  // M5Stack StopWatch power & reset sequence (matches M5GFX stopwatch_power_on):
+  //   - M5PM1  @0x6E on internal I2C (SDA=47, SCL=48, 100 kHz): keep awake,
+  //     disable watchdog, enable power rails.
+  //   - M5IOE1 @0x4F on the same bus (boots up to ~700 ms after cold start):
+  //     keep awake, enable AMOLED 3V3_L3B rail (IO8), pulse TP_RST (IO4) and
+  //     OLED_RST (IO5), leave USB mux (IO1) untouched, keep SPK_EN (IO10) off.
+  {
+    constexpr uint8_t PM1_ADDR  = 0x6E;
+    constexpr uint8_t IOE1_ADDR = 0x4F;
+
+    auto i2cWrite8 = [](uint8_t addr, uint8_t reg, uint8_t val) -> bool {
+      for (int attempt = 0; attempt < 3; attempt++) {
+        Wire.beginTransmission(addr);
+        Wire.write(reg);
+        Wire.write(val);
+        if (Wire.endTransmission(true) == 0) return true;
+        delay(2);
+      }
+      return false;
+    };
+    auto i2cRead8 = [](uint8_t addr, uint8_t reg, uint8_t& val) -> bool {
+      for (int attempt = 0; attempt < 3; attempt++) {
+        Wire.beginTransmission(addr);
+        Wire.write(reg);
+        if (Wire.endTransmission(false) == 0 &&
+            Wire.requestFrom(addr, (uint8_t)1) == 1) {
+          val = Wire.read();
+          return true;
+        }
+        delay(2);
+      }
+      return false;
+    };
+    auto i2cBitOn = [&](uint8_t addr, uint8_t reg, uint8_t mask) -> bool {
+      uint8_t v = 0;
+      return i2cRead8(addr, reg, v) && i2cWrite8(addr, reg, (uint8_t)(v | mask));
+    };
+    auto i2cBitOff = [&](uint8_t addr, uint8_t reg, uint8_t mask) -> bool {
+      uint8_t v = 0;
+      return i2cRead8(addr, reg, v) && i2cWrite8(addr, reg, (uint8_t)(v & ~mask));
+    };
+
+    Wire.begin(STOPWATCH_I2C_SDA, STOPWATCH_I2C_SCL);
+    Wire.setClock(100000);
+
+    bool pmOk = i2cWrite8(PM1_ADDR, 0x09, 0x00) &&
+                i2cWrite8(PM1_ADDR, 0x0A, 0x00) &&
+                i2cBitOn(PM1_ADDR, 0x06, 0x17);
+    Serial.printf("StopWatch: M5PM1 init %s\n", pmOk ? "OK" : "FAILED");
+
+    pinMode(39, OUTPUT);
+    digitalWrite(39, HIGH);  // OLED_CS deselected while powering up
+    pinMode(38, INPUT_PULLUP);  // OLED_TE
+
+    uint32_t t0 = millis();
+    bool ioeReady = false;
+    while (millis() - t0 < 2000) {
+      Wire.beginTransmission(IOE1_ADDR);
+      if (Wire.endTransmission(true) == 0) { ioeReady = true; break; }
+      delay(5);
+    }
+    Serial.printf("StopWatch: M5IOE1 %s (%lums)\n",
+                  ioeReady ? "ready" : "TIMEOUT",
+                  (unsigned long)(millis() - t0));
+
+    if (ioeReady) {
+      i2cWrite8(IOE1_ADDR, 0x23, 0x00);      // REG_I2C_CFG: disable sleep
+      i2cBitOff(IOE1_ADDR, 0x13, 0x9C);      // IO3/4/5/8 push-pull
+      i2cBitOn(IOE1_ADDR,  0x03, 0x9C);      // IO3/4/5/8 output
+      i2cBitOn(IOE1_ADDR,  0x05, 0x98);      // IO8(L3B_EN)+IO5(OLED_RST)+IO4(TP_RST) HIGH
+      delay(10);
+      i2cBitOff(IOE1_ADDR, 0x05, 0x18);      // assert OLED_RST + TP_RST LOW
+      delay(8);
+      i2cBitOn(IOE1_ADDR,  0x05, 0x18);      // release OLED_RST + TP_RST HIGH
+      delay(50);                             // allow panel + touch IC to settle
+      i2cBitOff(IOE1_ADDR, 0x14, 0x02);      // IO10(SPK_EN) push-pull
+      i2cBitOn(IOE1_ADDR,  0x04, 0x02);      // IO10 output
+      i2cBitOff(IOE1_ADDR, 0x06, 0x02);      // IO10 LOW (amp off)
+    }
+  }
+#endif
 #if defined(BOARD_IS_WS28C)
   // LCD reset, LCD CS and the touch reset all hang off a TCA9554 @0x20 whose
   // output register is written as a whole byte - so everything goes through
@@ -5905,9 +5987,16 @@ static void drawTouchTest() {
   if (forceRedraw) {
     tft.fillScreen(bg);
     markFrameDirty();
+#if DISPLAY_IS_ROUND
+    // Keep all 4 outer + targets inside the circular bezel.
+    const int16_t m = W / 4 - 8, a = 10;
+    const int16_t px[5] = {(int16_t)(cx - m), (int16_t)(cx + m), (int16_t)(cx - m), (int16_t)(cx + m), cx};
+    const int16_t py[5] = {(int16_t)(cy - m), (int16_t)(cy - m), (int16_t)(cy + m), (int16_t)(cy + m), cy};
+#else
     const int16_t m = 12, a = 8;
     const int16_t px[5] = {m, (int16_t)(W - 1 - m), m, (int16_t)(W - 1 - m), cx};
     const int16_t py[5] = {m, m, (int16_t)(H - 1 - m), (int16_t)(H - 1 - m), cy};
+#endif
     for (int i = 0; i < 5; i++) {
       tft.drawFastHLine(px[i] - a, py[i], 2 * a + 1, TFT_YELLOW);
       tft.drawFastVLine(px[i], py[i] - a, 2 * a + 1, TFT_YELLOW);
@@ -5937,9 +6026,15 @@ static void drawTouchTest() {
     prevTapX = t.x; prevTapY = t.y;
     tft.drawCircle(t.x, t.y, 6, TFT_GREEN);
     if (t.zone == TZ_TEST_TARGET) {   // hit-zone check: the target turns green
+#if DISPLAY_IS_ROUND
+      const int16_t m = W / 4 - 8, a = 10;
+      const int16_t tx = (t.arg == 4) ? cx : (t.arg & 1) ? (int16_t)(cx + m) : (int16_t)(cx - m);
+      const int16_t ty = (t.arg == 4) ? cy : (t.arg & 2) ? (int16_t)(cy + m) : (int16_t)(cy - m);
+#else
       const int16_t m = 12, a = 8;
       const int16_t tx = (t.arg == 4) ? cx : (t.arg & 1) ? (int16_t)(W - 1 - m) : m;
       const int16_t ty = (t.arg == 4) ? cy : (t.arg & 2) ? (int16_t)(H - 1 - m) : m;
+#endif
       tft.fillRect(tx - a, ty - 1, 2 * a + 1, 3, TFT_GREEN);
       tft.fillRect(tx - 1, ty - a, 3, 2 * a + 1, TFT_GREEN);
     }
@@ -5967,11 +6062,31 @@ static const int16_t AMSD_SWATCH = 40;
 // its own data changes.
 static uint32_t amsMix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
 
+#if DISPLAY_IS_ROUND
+// Horizontal inset for a vertical band [y, y+h) so both edges stay inside the
+// circular bezel (with a small safety margin).
+static int16_t roundBandPad(int16_t y, int16_t h, int16_t W, int16_t H) {
+  const int32_t cx = W / 2, cy = H / 2;
+  const int32_t rSafe = (W < H ? W : H) / 2 - 14;
+  int32_t dy1 = y - cy;          if (dy1 < 0) dy1 = -dy1;
+  int32_t dy2 = (y + h) - cy;    if (dy2 < 0) dy2 = -dy2;
+  const int32_t dy = (dy1 > dy2) ? dy1 : dy2;
+  if (dy >= rSafe) return (int16_t)(cx - 40);
+  const int32_t halfW = (int32_t)sqrtf((float)(rSafe * rSafe - dy * dy));
+  int16_t pad = (int16_t)(cx - halfW);
+  return pad < 24 ? 24 : pad;
+}
+#endif
+
 static void drawAmsDetailRow(const AmsTray& t, bool active, const char* slot,
                              int16_t y, int16_t h, int16_t W) {
   const uint16_t bg = dispSettings.bgColor;
   tft.fillRect(0, y, W, h, bg);
+#if DISPLAY_IS_ROUND
+  const int16_t pad = roundBandPad(y, h, W, uiH());
+#else
   const int16_t pad = 8;
+#endif
   const int16_t sw = (h - 8 < AMSD_SWATCH) ? h - 8 : AMSD_SWATCH;  // swatch side
   const int16_t sy = y + (h - sw) / 2;
   if (t.present) {
@@ -6044,8 +6159,19 @@ static void drawAmsDetail() {
   setFont(tft, AMSD_F_SUB);
   const int16_t smallH = (int16_t)tft.fontHeight();
   const bool drying = u.dryRemainMin > 0;
+#if DISPLAY_IS_ROUND
+  const int16_t topY = LY_SC(26);
+  const int16_t hdrH = bodyH + 10 + (drying ? smallH + 4 : 0);
+  const int16_t footH = smallH + LY_SC(22);
+  const int16_t footY = H - LY_SC(14);
+  const int16_t hdrPad = roundBandPad(topY, hdrH, W, H);
+#else
+  const int16_t topY = 0;
   const int16_t hdrH = bodyH + 10 + (drying ? smallH + 4 : 0);
   const int16_t footH = smallH + 6;
+  const int16_t footY = H - 2;
+  const int16_t hdrPad = 8;
+#endif
   const bool full = forceRedraw || tc != prevTc;
   if (full) {
     tft.fillScreen(bg);
@@ -6055,7 +6181,7 @@ static void drawAmsDetail() {
     setFont(tft, AMSD_F_SUB);
     tft.setTextDatum(BC_DATUM);
     tft.setTextColor(CLR_TEXT_DIM, bg);
-    tft.drawString("Tap to close", W / 2, H - 2);
+    tft.drawString("Tap to close", W / 2, footY);
     markFrameDirty();
   }
 
@@ -6065,15 +6191,15 @@ static void drawAmsDetail() {
   hh = amsMix(hh, (uint32_t)drying << 16 | ui);
   if (full || hh != prevHdr) {
     prevHdr = hh;
-    tft.fillRect(0, 0, W, hdrH, bg);
+    tft.fillRect(0, topY, W, hdrH, bg);
     char label[64];
     if (!formatAmsSplitLabel(label, sizeof(label), a, ui))
       formatAmsLetterLabel(label, sizeof(label), ui);
-    const int16_t y = 5 + bodyH / 2;
+    const int16_t y = topY + 5 + bodyH / 2;
     setFont(tft, AMSD_F_MAIN);
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(CLR_TEXT, bg);
-    tft.drawString(label, 8, y);
+    tft.drawString(label, hdrPad, y);
 
     char hum[12], tmp[10];
     if (u.humidityRaw > 0) snprintf(hum, sizeof(hum), "RH %u%%", u.humidityRaw);
@@ -6081,7 +6207,7 @@ static void drawAmsDetail() {
     snprintf(tmp, sizeof(tmp), "%d", (int)(u.temp + (u.temp >= 0 ? 0.5f : -0.5f)));
     tft.setTextDatum(MR_DATUM);
     tft.setTextColor(amsHumidityColor(u.humidityRaw, u.humidity, true), bg);
-    int16_t x = W - 8;
+    int16_t x = W - hdrPad;
     tft.drawString(hum, x, y);
     x -= tft.textWidth(hum) + 14;
     // Temperature with a drawn degree mark, as drawCelsiusUnit() does.
@@ -6098,14 +6224,14 @@ static void drawAmsDetail() {
       setFont(tft, AMSD_F_SUB);
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(CLR_ORANGE, bg);
-      tft.drawString(dry, 8, bodyH + 10 + smallH / 2);
+      tft.drawString(dry, hdrPad, topY + bodyH + 10 + smallH / 2);
     }
-    tft.drawFastHLine(8, hdrH - 1, W - 16, CLR_TEXT_DIM);
+    tft.drawFastHLine(hdrPad, topY + hdrH - 1, W - 2 * hdrPad, CLR_TEXT_DIM);
     markFrameDirty();
   }
 
   // Tray rows share what is left between header and footer.
-  const int16_t areaY = hdrH + 2, areaH = H - footH - areaY;
+  const int16_t areaY = topY + hdrH + 2, areaH = H - footH - areaY;
   const int16_t rowH = areaH / tc;
   for (uint8_t t = 0; t < tc; t++) {
     const uint8_t idx = ui * AMS_TRAYS_PER_UNIT + t;
