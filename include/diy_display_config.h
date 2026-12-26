@@ -254,6 +254,15 @@ static inline bool isDiyReservedPin(int pin) {
   if (DIY_PIN_MISO  >= 0 && pin == DIY_PIN_MISO)  return true;
   if (DIY_PIN_RST   >= 0 && pin == DIY_PIN_RST)   return true;
   if (BACKLIGHT_PIN >= 0 && pin == BACKLIGHT_PIN) return true;
+#if defined(USE_CST816)
+  if (pin == CST816_SDA || pin == CST816_SCL) return true;
+  #if defined(CST816_RST)
+  if (pin == CST816_RST) return true;
+  #endif
+  #if defined(CST816_IRQ)
+  if (pin == CST816_IRQ) return true;
+  #endif
+#endif
 
 #if defined(CONFIG_IDF_TARGET_ESP32)
   if (pin >= 6 && pin <= 11) return true;    // SPI flash
