@@ -3287,7 +3287,8 @@ bool gaugeTileValueChanged(uint8_t gt, const BambuState& s, const BambuState& p)
   if (gt >= GAUGE_AMS_HUM_1 && gt <= GAUGE_AMS_HUM_4) {
     uint8_t ui = gt - GAUGE_AMS_HUM_1;
     const AmsUnit& cu = s.ams.units[ui]; const AmsUnit& pu = p.ams.units[ui];
-    return cu.humidityRaw != pu.humidityRaw || cu.humidity != pu.humidity || cu.present != pu.present;
+    return cu.humidityRaw != pu.humidityRaw || cu.humidity != pu.humidity || cu.present != pu.present ||
+           amsUnitDrying(s.ams, ui) != amsUnitDrying(p.ams, ui);
   }
   if (gt >= GAUGE_AMS_TEMP_1 && gt <= GAUGE_AMS_TEMP_4) {
     uint8_t ui = gt - GAUGE_AMS_TEMP_1;
@@ -3497,7 +3498,8 @@ void drawGaugeTile(uint8_t gt, const BambuState& s, uint8_t slotIndex,
         uint8_t ui = gt - GAUGE_AMS_HUM_1;
         const AmsUnit& u = s.ams.units[ui];
         formatAmsNumberLabel(amsLbl, sizeof(amsLbl), ui);
-        drawHumidityGauge(tft, cx, cy, r, u.humidityRaw, u.humidity, u.present, amsLbl, fr);
+        drawHumidityGauge(tft, cx, cy, r, u.humidityRaw, u.humidity, u.present,
+                          amsUnitDrying(s.ams, ui), amsLbl, fr);
       } else if (gt >= GAUGE_AMS_TEMP_1 && gt <= GAUGE_AMS_TEMP_4) {
         uint8_t ui = gt - GAUGE_AMS_TEMP_1;
         const AmsUnit& u = s.ams.units[ui];
@@ -4741,7 +4743,8 @@ static void drawPrinting() {
             if (gt >= GAUGE_AMS_HUM_1 && gt <= GAUGE_AMS_HUM_4) {
               uint8_t ui = gt - GAUGE_AMS_HUM_1;
               const AmsUnit &cu = s.ams.units[ui], &pu = prevState.ams.units[ui];
-              needDraw = cu.humidityRaw != pu.humidityRaw || cu.humidity != pu.humidity || cu.present != pu.present;
+              needDraw = cu.humidityRaw != pu.humidityRaw || cu.humidity != pu.humidity || cu.present != pu.present
+                      || amsUnitDrying(s.ams, ui) != amsUnitDrying(prevState.ams, ui);
             } else if (gt >= GAUGE_AMS_TEMP_1 && gt <= GAUGE_AMS_TEMP_4) {
               uint8_t ui = gt - GAUGE_AMS_TEMP_1;
               const AmsUnit &cu = s.ams.units[ui], &pu = prevState.ams.units[ui];
@@ -4880,7 +4883,8 @@ static void drawPrinting() {
             uint8_t ui = gt - GAUGE_AMS_HUM_1;
             const AmsUnit& u = s.ams.units[ui];
             formatAmsNumberLabel(amsLbl, sizeof(amsLbl), ui);
-            drawHumidityGauge(tft, cx, cy, gR, u.humidityRaw, u.humidity, u.present, amsLbl, fr);
+            drawHumidityGauge(tft, cx, cy, gR, u.humidityRaw, u.humidity, u.present,
+                              amsUnitDrying(s.ams, ui), amsLbl, fr);
           } else if (gt >= GAUGE_AMS_TEMP_1 && gt <= GAUGE_AMS_TEMP_4) {
             uint8_t ui = gt - GAUGE_AMS_TEMP_1;
             const AmsUnit& u = s.ams.units[ui];

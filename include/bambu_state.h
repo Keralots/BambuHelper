@@ -89,6 +89,15 @@ inline bool amsUnitIsSplit(const AmsState& a, uint8_t i) {
          a.units[i + 1].trayBase > 0 && a.units[i + 1].id == a.units[i].id;
 }
 
+// Drying, for the whole physical unit: a split unit keeps its timer on one group.
+inline bool amsUnitDrying(const AmsState& a, uint8_t i) {
+  if (i >= AMS_MAX_UNITS || !a.units[i].present) return false;
+  for (uint8_t k = 0; k < AMS_MAX_UNITS; k++) {
+    if (a.units[k].present && a.units[k].id == a.units[i].id && a.units[k].dryRemainMin > 0) return true;
+  }
+  return false;
+}
+
 // ── Printer errors: print.hms + print.print_error ───────────────────────────
 #if HAS_HMS_UI
 
