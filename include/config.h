@@ -277,6 +277,14 @@
 #define HAS_TOUCH_ZONES  0
 #endif
 
+// Second onboard key (BOARD_BTN_2): short press toggles the clock, a hold turns
+// the screen off.
+#if defined(BOARD_IS_M5_STOPWATCH)
+#define BOARD_HAS_CLOCK_KEY  1
+#else
+#define BOARD_HAS_CLOCK_KEY  0
+#endif
+
 // Raw touch -> panel native frame fixups (applied before the display rotation).
 // Default: the controller reports in the panel's native rotation-0 frame.
 #ifndef TOUCH_SWAP_XY

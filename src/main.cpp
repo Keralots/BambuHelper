@@ -29,7 +29,7 @@ static bool finishActive = false;          // guards finishScreenStart against m
 static unsigned long idleClockStart = 0;   // when all printers became idle
 static bool idleClockActive = false;       // guards idleClockStart against millis() wrap
 static bool manualClock = false;           // SCREEN_CLOCK opened by a swipe, see manualClockShown()
-#if defined(BOARD_IS_M5_STOPWATCH) && defined(BOARD_BTN_2)
+#if BOARD_HAS_CLOCK_KEY
 static bool manualScreenOff = false;       // SCREEN_OFF opened by Key B hold
 #endif
 static bool finishDismissedByWake = false;  // true once user taps to wake while printer is GCODE_FINISH; cleared on printer state change
@@ -501,7 +501,7 @@ static void doTapActions() {
 #endif
 
   if (isSleepStickyScreen(cur)) {
-#if defined(BOARD_IS_M5_STOPWATCH) && defined(BOARD_BTN_2)
+#if BOARD_HAS_CLOCK_KEY
     manualScreenOff = false;
 #endif
     setBacklight(getEffectiveBrightness());
@@ -858,11 +858,11 @@ static void handlePowerConfirmInput(bool held) {
   }
 }
 
-#if defined(BOARD_IS_M5_STOPWATCH) && defined(BOARD_BTN_2)
-// M5Stack StopWatch Key B (upper-right blue button):
+#if BOARD_HAS_CLOCK_KEY
+// Clock key (M5Stack StopWatch: Key B, the upper-right blue button):
 //   - Short press: toggle Clock on demand (or wake from sleep/off, or close overlay)
 //   - Hold (>= 800 ms): turn AMOLED screen off until any tap or button press wakes it
-static void handleStopWatchKeyB() {
+static void handleClockKey() {
   static bool     lastRaw = false;
   static bool     stable  = false;
   static uint32_t changeMs = 0;
@@ -885,6 +885,7 @@ static void handleStopWatchKeyB() {
   stable = raw;
 
   if (pressEdge) {
+    if (glowIsArmed()) glowDismiss();   // same as any other press
     pressStartMs = now;
     holdFired    = false;
     wokeOnPress  = false;
@@ -923,8 +924,8 @@ static void handleStopWatchKeyB() {
 #endif
 
 static void handleWakeButton() {
-#if defined(BOARD_IS_M5_STOPWATCH) && defined(BOARD_BTN_2)
-  handleStopWatchKeyB();
+#if BOARD_HAS_CLOCK_KEY
+  handleClockKey();
 #endif
   // Both edge pollers MUST be called every loop unconditionally - each owns its
   // own debounce + held-state machine, and skipping a call would freeze it.
@@ -1375,7 +1376,7 @@ static void updateDisplayedPrinterScreenState() {
   }
 #endif
 
-#if defined(BOARD_IS_M5_STOPWATCH) && defined(BOARD_BTN_2)
+#if BOARD_HAS_CLOCK_KEY
   // Manual screen-off (Key B hold): stays dark even while printing or with
   // keepDisplayOn until the user wakes it via touch or button.
   if (manualScreenOff) {
