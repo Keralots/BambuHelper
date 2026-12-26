@@ -209,6 +209,19 @@ void sanitizeButtonPin() {
   if (buttonPin == CST92XX_INT) { clash("CST92xx touch INT"); return; }
   if (buttonPin == CST92XX_RST) { clash("CST92xx touch RST"); return; }
 #endif
+#if defined(BOARD_IS_M5_STOPWATCH)
+  {
+    const uint8_t p = buttonPin;
+    const bool reserved =
+      (p == 1 || p == 2) ||                                   // onboard Key A / Key B
+      (p == 12 || p == 13) ||                                 // PMIC IRQ / touch INT
+      (p == 19 || p == 20) ||                                 // USB CDC
+      (p >= 26 && p <= 37) ||                                 // flash/PSRAM
+      (p >= 38 && p <= 42) || p == 45 || p == 46 ||           // QSPI display + TE
+      (p == 47 || p == 48);                                   // internal I2C
+    if (reserved) { clash("M5StopWatch onboard peripheral"); return; }
+  }
+#endif
 #if defined(BOARD_IS_AMOLED175)
   {
     // QSPI display, I2S audio, microSD, USB and flash/PSRAM. The header's

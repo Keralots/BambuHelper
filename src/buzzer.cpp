@@ -69,6 +69,23 @@ void sanitizeBuzzerPin() {
     }
   }
 #endif
+#if defined(BOARD_IS_M5_STOPWATCH)
+  {
+    uint8_t p = buzzerSettings.pin;
+    bool reserved =
+      (p == 1 || p == 2) ||
+      (p == 12 || p == 13) ||
+      (p == 19 || p == 20) ||
+      (p >= 26 && p <= 37) ||
+      (p >= 38 && p <= 42) || p == 45 || p == 46 ||
+      (p == 47 || p == 48);
+    if (reserved) {
+      Serial.printf("Buzzer: pin %d reserved on M5StopWatch, disabling\n", p);
+      buzzerSettings.pin = 0;
+      return;
+    }
+  }
+#endif
 #if defined(BOARD_IS_WS280)
   // Waveshare ESP32-S3-Touch-LCD-2.8, same story as WS200 above (the pre-v3.7.7
   // default was GPIO 26). Reserved set: display SPI 39/40/41/42/45, CST328
