@@ -93,7 +93,7 @@
         <ul class="checklist">
           <li><strong>Use Cloud mode</strong> if you would rather not turn on LAN/Developer mode, if the device is on a different network than the printer, or if your printer is cloud-only (P2S).</li>
           <li><strong>Use LAN mode</strong> if the printer and device share a network - it needs the printer's IP and 8-character access code instead, and no token at all.</li>
-          <li><strong>H2 series in LAN mode</strong> (H2S, H2C, H2D) needs both LAN-only mode <em>and</em> Developer mode on the printer. If you would rather not enable those, Cloud mode is the way.</li>
+          <li><strong>H2 series in LAN mode</strong> (H2S, H2C, H2D) works on current firmware without changing anything on the printer. Only if you run the printer in <strong>LAN-only mode</strong> does it need Developer mode as well.</li>
         </ul>
       </section>
 
@@ -127,7 +127,7 @@
           <p class="help-text" style="margin-top:16px">Once signed in, press <strong>My printers</strong> and pick yours from the account's own list - no serial number to transcribe.</p>
           <ul class="checklist">
             <li><strong>Remember the password</strong> is optional and only worth ticking if you want the device to renew the token by itself every ~3 months. It works only on accounts <em>without</em> two-factor authentication; with 2FA the device deletes the password the moment it sees the prompt, since it could never finish an unattended sign-in anyway.</li>
-            <li><strong>The device's config page has no password and runs over plain HTTP.</strong> Whatever you type into it crosses your network unencrypted. On a network you do not fully trust, use the email code or one of the other two methods - a token expires on its own, a password does not.</li>
+            <li><strong>The device's config page runs over plain HTTP.</strong> A PIN can keep others out, but it does not encrypt anything: whatever you type into it crosses your network unencrypted. On a network you do not fully trust, use the email code or one of the other two methods - a token expires on its own, a password does not.</li>
           </ul>
         </article>
       </section>
@@ -151,7 +151,7 @@
             browser yet.
           </p>
           <p class="path-body">
-            The tool handles the login (including 2FA), lists the printers on your
+            The tool handles the login (a code Bambu emails you, no password needed), lists the printers on your
             account, and sends the token plus the matching serial number to
             BambuHelper over your LAN. Nothing is typed by hand, so there is no way
             to mistype a serial or truncate a token.
@@ -270,6 +270,8 @@
           <li><strong>The Companion Tool keeps nothing</strong> - it sends your login to Bambu's own servers and forwards only the resulting token.</li>
         </ul>
       </section>
+
+      <p class="hint" style="margin-top:var(--sp-6)">BambuHelper is an independent, community-made open-source project. It is not affiliated with, endorsed by or supported by Bambu Lab. Bambu Lab, Bambu Studio and Bambu Handy are names and trademarks of their respective owner, used here only to describe compatibility.</p>
 
       <footer class="footer">
         <span>BambuHelper. Open-source 3D printer monitor.</span>

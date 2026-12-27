@@ -90,32 +90,28 @@ def prompt_cloud():
     email = ask("Bambu Lab email")
     if not email:
         die("Email required.")
-    password = getpass.getpass("Password: ")
-    if not password:
+    by_code = ask_choice("Sign in with:", [
+        ("A code Bambu emails you (no password)", True),
+        ("Your password", False),
+    ])
+    password = "" if by_code else getpass.getpass("Password: ")
+    if not by_code and not password:
         die("Password required.")
 
-    print("\nLogging in...")
+    print("\nSending the code..." if by_code else "\nLogging in...")
     try:
-        data = core.cloud_login(email, password, region)
+        if by_code:
+            core.cloud_request_email_code(email, region)
+            data = {"loginType": "verifyCode"}
+        else:
+            data = core.cloud_login(email, password, region)
     except Exception as e:
         die(f"Login failed: {e}")
 
     token = core.cloud_extract_token(data)
     if not token:
-        login_type = data.get("loginType", "")
-        tfa_key = data.get("tfaKey") or ""
-        # A TOTP account gets the challenge as a tfaKey with an EMPTY loginType,
-        # so the key itself is what decides here.
-        if login_type == "tfa" or (not login_type and tfa_key):
-            print("TOTP 2FA required. Enter the code from your authenticator app.")
-            code = input("Authenticator code: ").strip()
-            print("Verifying...")
-            try:
-                token = core.cloud_verify_totp(code, tfa_key)
-            except Exception as e:
-                die(f"Verification failed: {e}")
-        elif login_type == "verifyCode":
-            print("Email verification required. Check your email for the code.")
+        if data.get("loginType") == "verifyCode":
+            print("Check your email for the verification code.")
             code = input("Verification code: ").strip()
             print("Verifying...")
             try:
@@ -123,12 +119,12 @@ def prompt_cloud():
             except Exception as e:
                 die(f"Verification failed: {e}")
             token = core.cloud_extract_token(data)
-        else:
-            die(f"Unknown loginType: {login_type}\n"
-                f"Response: {json.dumps(data, indent=2)[:500]}")
 
     if not token:
-        die("Could not get an access token.")
+        if core.cloud_wants_authenticator(data):
+            die(core.AUTHENTICATOR_HINT)
+        die("Could not get an access token.\n"
+            f"Response fields: {', '.join(sorted(data))}")
     print("Login OK.")
 
     try:

@@ -73,7 +73,7 @@ flasher's styling changes. Companion-only styling lives in `webui/app.css`.
 Both frontends drive `bambu_core`, so they cannot drift apart in behaviour.
 The GUI adds a local HTTP server because the work does not fit in a single
 request: the diagnostic runs for 30 seconds, the network sweep for about ten,
-and cloud login pauses in the middle for a 2FA code. Those run on worker
+and cloud login pauses in the middle for the emailed code. Those run on worker
 threads (`app_state.Job`) and the UI polls for new log lines using a cursor.
 
 ### Security
@@ -84,7 +84,8 @@ into `index.html` at serve time, and every request must carry a `Host` header
 naming localhost. Together those stop a page you have open elsewhere in the
 browser from driving this API through DNS rebinding.
 
-Your Bambu password is used for the login request and then dropped - it is
+The default sign-in is an emailed code, with no password involved. If you do use
+your Bambu password, it goes into the login request and is then dropped - it is
 never written to disk and is cleared from the page once sign-in succeeds. The
 access token stays in memory so it can be pushed to the device, and goes away
 when you quit.
@@ -96,9 +97,8 @@ when you quit.
   user whether their Access Code or cloud token is wrong. That needs paho's v1
   callback API - under the v2 API paho rewrites those into MQTT5-style reason
   codes and the check silently stops matching. See `_make_mqtt_client`.
-- **Keep `curl_cffi` current.** Cloudflare fronts Bambu's login servers and
-  retires browser fingerprints over time, so an old build eventually starts
-  collecting 403s. `IMPERSONATE_TARGETS` is walked in order on a 403.
-- **All cloud calls share one session.** Cloudflare hands out clearance
-  cookies on the first response and expects them back; a fresh request per call
-  is what used to break the 2FA step specifically.
+- **The tool always identifies itself.** Every cloud call carries
+  `BambuHelper-Companion/<version>`. A 403 or 429 ends the attempt with a
+  message; never answer one by imitating a browser or a Bambu application.
+- **No authenticator (TOTP) step.** It lives on bambulab.com, which refused this
+  tool with a 403. The emailed code works on those accounts and stays on the account API.

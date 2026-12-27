@@ -157,16 +157,41 @@
     }
   }
 
+  function byCode() {
+    return document.querySelector('input[name="lmethod"]:checked').value === "code";
+  }
+
+  function applyMethod() {
+    show($("password-field"), !byCode());
+    $("btn-login").textContent = byCode() ? "Send code" : "Sign in";
+  }
+
+  document.querySelectorAll('input[name="lmethod"]').forEach(function (r) {
+    r.addEventListener("change", applyMethod);
+  });
+  applyMethod();
+
+  function askCode() {
+    banner($("tfa-help"), "info", "Bambu emailed you a verification code. Enter it here.");
+    $("tfa-code").value = "";
+    show($("cloud-login"), false);
+    show($("cloud-2fa"), true);
+    $("tfa-code").focus();
+  }
+
   $("btn-login").addEventListener("click", function () {
     var email = $("email").value.trim();
-    var password = $("password").value;
-    if (!email || !password) {
-      banner($("login-msg"), "fail", "Enter your email and password.");
+    var password = byCode() ? "" : $("password").value;
+    if (!email || (!byCode() && !password)) {
+      banner($("login-msg"), "fail", byCode() ? "Enter your email." : "Enter your email and password.");
       return;
     }
     banner($("login-msg"), "", "");
     busy($("login-spin"), $("btn-login"), true);
-    api("/api/login", { email: email, password: password, region: $("region").value })
+    api("/api/login", {
+      email: email, password: password, region: $("region").value,
+      method: byCode() ? "code" : "password"
+    })
       .then(function (res) {
         // The password has done its job - drop it from the DOM as well.
         $("password").value = "";
@@ -174,13 +199,7 @@
           fillPrinters(res.devices || []);
           return;
         }
-        var totp = res.state === "tfa";
-        $("tfa-help").textContent = totp
-          ? "Two-factor is on for this account. Enter the 6-digit code from your authenticator app."
-          : "Bambu emailed you a verification code. Enter it here.";
-        show($("cloud-login"), false);
-        show($("cloud-2fa"), true);
-        $("tfa-code").focus();
+        askCode();
       })
       .catch(function (e) { banner($("login-msg"), "fail", e.message); })
       .then(function () { busy($("login-spin"), $("btn-login"), false); });
@@ -192,11 +211,8 @@
     busy($("verify-spin"), $("btn-verify"), true);
     api("/api/verify", { code: code })
       .then(function (res) { fillPrinters(res.devices || []); })
-      .catch(function (e) {
-        banner($("login-msg"), "fail", e.message);
-        show($("cloud-2fa"), false);
-        show($("cloud-login"), true);
-      })
+      // Stay on the code step: a mistyped code can simply be entered again.
+      .catch(function (e) { banner($("tfa-help"), "fail", e.message); })
       .then(function () { busy($("verify-spin"), $("btn-verify"), false); });
   });
 
