@@ -223,6 +223,24 @@ const BOARDS = {
     ],
     credit: { name: '@catpamallorca-prog', u: 'https://github.com/catpamallorca-prog' },
   },
+  ws_lcd_128_nt: {
+    chipFamily: 'ESP32-S3',
+    label: 'Waveshare ESP32-S3-LCD-1.28 (240x240 round, no touch) - community (not owned by maintainer)',
+    name: 'Waveshare ESP32-S3-LCD-1.28',
+    badge: 'community',
+    display: '1.28" GC9A01 IPS, 240x240 round, SPI',
+    touch: 'none (optional button / TTP223)',
+    printers: 'up to 2 (opt-in 4)',
+    desc: 'Small round all-in-one with ESP32-S3R2 (16MB flash, 2MB ' +
+          'PSRAM). Runs the round dashboard with its three print skins ' +
+          '(Rim / Speedo / Rings). Only for the version without touch: ' +
+          'the back of the board says ESP32-S3-LCD-1.28. The Touch-LCD-1.28 ' +
+          'uses other pins and stays black with this firmware.',
+    links: [
+      { t: 'product page', u: 'https://www.waveshare.com/esp32-s3-lcd-1.28.htm' },
+      { t: 'hardware notes (#196)', u: 'https://github.com/Keralots/BambuHelper/issues/196' },
+    ],
+  },
   ws_lcd_28c: {
     chipFamily: 'ESP32-S3',
     label: 'Waveshare ESP32-S3-Touch-LCD-2.8C (480x480 round) - community (not owned by maintainer)',
