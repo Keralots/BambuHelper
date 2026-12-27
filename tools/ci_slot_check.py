@@ -33,8 +33,8 @@ def main():
 
     if not slot:
         line = f"{env}: {size:,} B, no app partition found in {partitions.name} - not checked"
-        print(f"::warning::{line}")
-        status = 0
+        print(f"::{'error' if shipped else 'warning'}::{line}")
+        status = 1 if shipped else 0
     else:
         free = slot - size
         line = f"{env}: {size:,} / {slot:,} B ({free:+,} B)"

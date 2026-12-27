@@ -338,7 +338,8 @@ def main():
     print("  git add docs/firmware/latest/ .gitignore include/config.h")
     print(f'  git commit -m "release: {version}"')
     print("  git push        # first, or the tag lands on the old remote head")
-    print(f"  gh release create {version} firmware/{version}/*.bin --notes \"...\"")
+    pre = " --prerelease" if "-" in version else ""
+    print(f"  gh release create {version} firmware/{version}/*.bin{pre} --target $(git rev-parse HEAD) --notes \"...\"")
 
 
 if __name__ == "__main__":
