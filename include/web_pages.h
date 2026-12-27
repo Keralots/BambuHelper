@@ -310,7 +310,7 @@ R"rawliteral(
         </div>
 
         <div id="cl_passWrap" style="display:none">
-          <p class="small text-dim" style="margin:var(--sp-3) 0 0"><strong>We suggest the email code instead.</strong> It works on every account, also with an authenticator app, and nothing secret stays on the device.</p>
+          <p class="small text-dim" style="margin:var(--sp-3) 0 0"><strong>We suggest the email code instead.</strong> It also works on accounts with an authenticator app, and no password crosses your network.</p>
           <div class="field" style="margin-top:var(--sp-3)">
             <label for="cl_pass">Password</label>
             <input type="password" id="cl_pass" data-nodirty autocomplete="current-password">
@@ -1262,22 +1262,28 @@ R"rawliteral(
       <button type="button" id="tab-manual-btn" aria-pressed="false" onclick="switchFwTab('manual')">Manual update</button>
     </div>
     <div id="fw-tab-auto">
-      <p class="small text-dim" style="margin-bottom:var(--sp-3)">Check for and install BambuHelper display device firmware updates directly from GitHub.</p>
+      <p class="small text-dim" style="margin-bottom:var(--sp-3)">Install a newer or an earlier version directly from GitHub. The device checks the download before it uses it.</p>
       <div class="hstack" style="margin-bottom:var(--sp-3);gap:var(--sp-3);flex-wrap:wrap">
         <button type="button" class="btn btn-ghost" onclick="checkForUpdates()">Check for Updates</button>
         <span id="updateResult" class="small text-dim" role="status" aria-live="polite"></span>
       </div>
+      <div class="check-row">
+        <input type="checkbox" id="fwbeta" value="1" %FWBETA% onchange="betaToggled(this.checked)">
+        <label for="fwbeta">Include beta versions</label>
+      </div>
+      <div class="hint" style="margin-bottom:var(--sp-3)">Betas are for testing and can have bugs. Off: only finished releases are offered.</div>
       <div id="updateInfo" style="display:none;padding:var(--sp-3);background:var(--bg-sub);border:1px solid var(--line-soft);border-radius:var(--radius-s)">
         <div class="hstack" style="justify-content:space-between;flex-wrap:wrap;gap:var(--sp-2)">
           <div>
-            <strong id="updateVer" style="color:var(--success);font-size:14px"></strong>
+            <select id="fwVer" aria-label="Version to install" onchange="fwShowChoice()" style="width:auto;display:inline-block"></select>
             <span id="updateDate" class="text-dim small" style="margin-left:8px"></span>
           </div>
           <div class="hstack" style="gap:var(--sp-2);flex-wrap:wrap">
-            <button id="installBtn" type="button" class="btn btn-primary btn-sm" onclick="installUpdate()">Install update</button>
+            <button id="installBtn" type="button" class="btn btn-primary btn-sm" onclick="installUpdate()">Install</button>
             <a id="updateLink" href="#" target="_blank" class="btn btn-ghost btn-sm">Manual download</a>
           </div>
         </div>
+        <div id="fwNote" class="hint" style="margin-top:var(--sp-2)"></div>
         <div id="autoOtaWrap" style="display:none;margin-top:var(--sp-3)">
           <div style="background:var(--line);border-radius:4px;height:16px;overflow:hidden">
             <div id="autoOtaBar" style="background:var(--accent);height:100%;width:0%;transition:width 0.4s"></div>

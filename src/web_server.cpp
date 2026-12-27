@@ -31,7 +31,7 @@
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #ifdef ENABLE_OTA_AUTO
-#include <HTTPUpdate.h>
+#include "fw_install.h"
 #include <WiFiClientSecure.h>
 extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
 #endif
@@ -929,6 +929,7 @@ static void handleToggleSetting() {
   else if (key == "rotsplitf") rotState.splitForce = on;
   else if (key == "clkhd")     dispSettings.hideClockDate = on;
   else if (key == "showip")    netSettings.showIPAtStartup = on;
+  else if (key == "fwbeta")    netSettings.betaUpdates = on;
 #ifdef BOARD_LOW_RAM
   else if (key == "dualp")   dualPrinterUnsafe = on;
 #endif
@@ -1918,6 +1919,7 @@ static void handleSettingsExport() {
   net["timezoneIndex"] = netSettings.timezoneIndex;
   net["timezoneStr"] = netSettings.timezoneStr;
   net["use24h"] = netSettings.use24h;
+  net["betaUpdates"] = netSettings.betaUpdates;
   net["dateFormat"] = netSettings.dateFormat;
   net["mdnsEnabled"] = netSettings.mdnsEnabled;
   net["hostname"] = netSettings.hostname;
@@ -2026,26 +2028,12 @@ static const char REPARTITION_HINT[] =
 // cannot host the TLS userId extraction initBambuMqtt() may perform.
 static volatile bool otaMqttReinitPending = false;
 
-// Auto-update (device-initiated, HTTPUpdate from GitHub releases)
+// Online update (the device downloads a GitHub release itself, fw_install.cpp)
 #ifdef ENABLE_OTA_AUTO
 static volatile bool otaAutoInProgress = false;
 static volatile int  otaAutoProgress   = 0;
 static String        otaAutoStatus     = "";
 
-static bool isExpectedOtaAssetUrl(const String& url) {
-  if (url.length() == 0) return false;
-  // The exact path of our own releases; the redirect to GitHub's file host is
-  // followed from there.
-  if (!url.startsWith("https://github.com/Keralots/BambuHelper/releases/download/")) return false;
-
-  int q = url.indexOf('?');
-  String clean = q >= 0 ? url.substring(0, q) : url;
-  int slash = clean.lastIndexOf('/');
-  String file = slash >= 0 ? clean.substring(slash + 1) : clean;
-
-  String prefix = "BambuHelper-" BOARD_VARIANT "-";
-  return file.startsWith(prefix) && file.endsWith("-ota.bin");
-}
 #endif
 
 static void gaugeColorsFromJson(JsonObject obj, GaugeColors& gc) {
@@ -2333,6 +2321,7 @@ static void handleSettingsImportFinish() {
       }
     }
     if (net["use24h"].is<bool>())             netSettings.use24h = net["use24h"].as<bool>();
+    if (net["betaUpdates"].is<bool>())        netSettings.betaUpdates = net["betaUpdates"].as<bool>();
     if (net["dateFormat"].is<uint8_t>())     netSettings.dateFormat = net["dateFormat"].as<uint8_t>();
     if (net["mdnsEnabled"].is<bool>())        netSettings.mdnsEnabled = net["mdnsEnabled"].as<bool>();
     if (net["hostname"].is<const char*>())    sanitizeHostname(net["hostname"], netSettings.hostname, sizeof(netSettings.hostname));
@@ -2507,14 +2496,13 @@ static void handleSettingsImportFinish() {
 //  OTA firmware update
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
-//  Auto-update: FreeRTOS task that runs HTTPUpdate from a GitHub release URL
+//  Online update: FreeRTOS task around fwInstallRelease()
 // ---------------------------------------------------------------------------
 #ifdef ENABLE_OTA_AUTO
-static void otaAutoTaskFn(void* param) {
-  String* urlPtr = (String*)param;
-  String url = *urlPtr;
-  delete urlPtr;
+struct OtaJob { String tag, sha256; };
 
+// Returns normally: vTaskDelete() never unwinds, so everything must be gone before it.
+static void otaAutoRun(OtaJob* job) {
   otaAutoStatus = "downloading";
 
   // Pause IDLE0 watchdog: a sustained TLS download keeps the WiFi task on
@@ -2523,45 +2511,33 @@ static void otaAutoTaskFn(void* param) {
   // The OTA task itself runs pinned to core 1 (see handleOtaAuto).
   disableCore0WDT();
 
-  WiFiClientSecure client;
-  client.setCACertBundle(rootca_crt_bundle_start);
+  String err;
+  const bool ok = fwInstallRelease(job->tag, job->sha256, [](uint32_t done, uint32_t total) {
+    otaAutoProgress = (int)((uint64_t)done * 100 / total);
+  }, err);
+  delete job;
 
-  httpUpdate.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
-  httpUpdate.onProgress([](int cur, int total) {
-    if (total > 0) otaAutoProgress = (int)((cur / (float)total) * 100);
-  });
-
-  t_httpUpdate_return ret = httpUpdate.update(client, url);
-
-  switch (ret) {
-    case HTTP_UPDATE_OK:
-      otaAutoProgress = 100;
-      otaAutoStatus = "done";
-      Serial.println("OTA auto: success, scheduling restart");
-      scheduleRestart(4000);  // let JS poller detect "done" before reboot
-      break;
-    case HTTP_UPDATE_NO_UPDATES:
-      otaAutoStatus = "already_current";
-      otaMqttReinitPending = true;  // no reboot coming - restore MQTT
-      break;
-    case HTTP_UPDATE_FAILED:
-    default: {
-      int lastErr = httpUpdate.getLastError();
-      String err = httpUpdate.getLastErrorString();
-      Serial.printf("OTA auto: failed (%d) %s\n", lastErr, err.c_str());
-      // No second try without certificate checks: this downloads the code the
-      // device will run.
-      otaAutoStatus = "failed: " + err;
-      if (lastErr == HTTP_UE_TOO_LESS_SPACE && isUnderPartitioned())
-        otaAutoStatus += REPARTITION_HINT;
-      else if (lastErr < 0 && lastErr > -100)   // connection or TLS, not the file
-        otaAutoStatus += ". Try again, or download the file and use Manual update.";
-      otaMqttReinitPending = true;  // no reboot coming - restore MQTT
-      break;
-    }
+  if (ok) {
+    otaAutoProgress = 100;
+    otaAutoStatus = "done";
+    Serial.println("OTA auto: success, scheduling restart");
+    scheduleRestart(4000);  // let JS poller detect "done" before reboot
+  } else {
+    Serial.printf("OTA auto: failed: %s\n", err.c_str());
+    const uint8_t code = Update.getError();
+    if ((code == UPDATE_ERROR_SIZE || code == UPDATE_ERROR_SPACE) && isUnderPartitioned())
+      err += REPARTITION_HINT;
+    else
+      err += ". Try again, or use Manual download and Manual update.";
+    otaAutoStatus = "failed: " + err;
+    otaMqttReinitPending = true;  // no reboot coming - restore MQTT
   }
 
   enableCore0WDT();
+}
+
+static void otaAutoTaskFn(void* param) {
+  otaAutoRun((OtaJob*)param);
   otaAutoInProgress = false;
   vTaskDelete(nullptr);
 }
@@ -2572,9 +2548,14 @@ static void handleOtaAuto() {
     return;
   }
 
-  String url = server.arg("url");
-  if (!isExpectedOtaAssetUrl(url)) {
-    server.send(400, "application/json", "{\"error\":\"Missing or invalid url\"}");
+  // The page looked both up on GitHub; the address is built here, so nothing but
+  // a release of this project can be asked for.
+  const String tag = server.arg("version"), sha = server.arg("sha256");
+  bool valid = tag.length() >= 4 && tag.length() <= 24 && tag[0] == 'v' && sha.length() == 64;
+  for (char c : tag) valid = valid && (isalnum((unsigned char)c) || c == '.' || c == '-');
+  for (char c : sha) valid = valid && isxdigit((unsigned char)c);
+  if (!valid) {
+    server.send(400, "application/json", "{\"error\":\"Unknown version\"}");
     return;
   }
 
@@ -2584,13 +2565,13 @@ static void handleOtaAuto() {
   otaAutoProgress   = 0;
   otaAutoStatus     = "starting";
 
-  String* urlHeap = new (std::nothrow) String(url);
+  OtaJob* job = new (std::nothrow) OtaJob{tag, sha};
   // Pin to core 1: the WiFi task lives on core 0 and a concurrent TLS
   // download here would compete for the same core, starving IDLE0 and
   // tripping the task watchdog mid-flash on slower boards (CYD).
-  if (!urlHeap || xTaskCreatePinnedToCore(otaAutoTaskFn, "otaAuto", 8192, (void*)urlHeap,
+  if (!job || xTaskCreatePinnedToCore(otaAutoTaskFn, "otaAuto", 8192, (void*)job,
                                           5, nullptr, 1) != pdPASS) {
-    delete urlHeap;
+    delete job;
     otaAutoStatus = "failed: out of memory";
     otaAutoInProgress = false;
     otaMqttReinitPending = true;  // no reboot coming - restore MQTT

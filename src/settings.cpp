@@ -739,6 +739,7 @@ void loadSettings() {
   strlcpy(netSettings.subnet, prefs.getString("net_sn", "255.255.255.0").c_str(), sizeof(netSettings.subnet));
   strlcpy(netSettings.dns, prefs.getString("net_dns", "").c_str(), sizeof(netSettings.dns));
   netSettings.showIPAtStartup = prefs.getBool("net_showip", true);
+  netSettings.betaUpdates = prefs.getBool("net_beta", false);
   netSettings.mdnsEnabled = prefs.getBool("net_mdns", false);
   // Sanitize on load too: a bad value from an older build or corrupted NVS must
   // never reach %MDNS_HOST% raw.
@@ -1080,6 +1081,7 @@ void saveSettings() {
   prefs.putString("net_sn", netSettings.subnet);
   prefs.putString("net_dns", netSettings.dns);
   prefs.putBool("net_showip", netSettings.showIPAtStartup);
+  prefs.putBool("net_beta", netSettings.betaUpdates);
   prefs.putBool("net_mdns", netSettings.mdnsEnabled);
   prefs.putString("net_host", netSettings.hostname);
   prefs.putString("net_tzstr", netSettings.timezoneStr);
