@@ -1434,12 +1434,13 @@ static void handleLightSet() {
 static void handleBuzzerTest() {
   uint8_t snd = 0;
   if (server.hasArg("sound")) snd = server.arg("sound").toInt();
+  // The slider is heard before it is saved, for this one melody only.
+  int16_t vol = -1;
 #if AUDIO_HAS_VOLUME
-  // Heard before it is saved, like the edge glow test.
-  if (server.hasArg("vol")) buzzerSettings.volume = (uint8_t)constrain(server.arg("vol").toInt(), 0, 100);
+  if (server.hasArg("vol")) vol = (int16_t)constrain(server.arg("vol").toInt(), 0, 100);
 #endif
-  if (snd <= 2) buzzerPlay((BuzzerEvent)snd);
-  else if (snd == 4) buzzerPlay(BUZZ_BED_COOLDOWN);
+  if (snd <= 2) buzzerPlayTest((BuzzerEvent)snd, vol);
+  else if (snd == 4) buzzerPlayTest(BUZZ_BED_COOLDOWN, vol);
   server.send(200, "application/json", "{\"status\":\"ok\"}");
 }
 
@@ -2581,8 +2582,8 @@ static void handleSettingsImportFinish() {
 //  Auto-update: FreeRTOS task that runs HTTPUpdate from a GitHub release URL
 // ---------------------------------------------------------------------------
 #ifdef ENABLE_OTA_AUTO
-static void otaAutoTaskFn(void* param) {
-  String* urlPtr = (String*)param;
+// Returns normally: vTaskDelete() never unwinds, so the TLS client must be gone before it.
+static void otaAutoRun(String* urlPtr) {
   String url = *urlPtr;
   delete urlPtr;
 
@@ -2643,6 +2644,10 @@ static void otaAutoTaskFn(void* param) {
   }
 
   compatCore0Wdt(true);
+}
+
+static void otaAutoTaskFn(void* param) {
+  otaAutoRun((String*)param);
   otaAutoInProgress = false;
   vTaskDelete(nullptr);
 }

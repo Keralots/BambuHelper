@@ -249,9 +249,11 @@ static uint8_t melodyLen = 0;
 static uint8_t melodyIdx = 0;
 static unsigned long stepStartMs = 0;
 static bool playing = false;
+int16_t buzzerTestVolume = -1;
 
 void initBuzzer() {
   playing = false;
+  buzzerTestVolume = -1;
   currentMelody = nullptr;
   melodyIdx = 0;
   melodyLen = 0;
@@ -315,6 +317,13 @@ void buzzerPlay(BuzzerEvent event) {
   stepStartMs = millis();
 }
 
+void buzzerPlayTest(BuzzerEvent event, int16_t volume) {
+  if (playing) return;
+  buzzerTestVolume = volume;
+  buzzerPlay(event);
+  if (!playing) buzzerTestVolume = -1;   // disabled or quiet hours
+}
+
 void buzzerPlayClick() {
   if (!buzzerSettings.enabled) return;
   if (!buzzerSettings.buttonClick) return;
@@ -342,6 +351,7 @@ void buzzerTick() {
   melodyIdx++;
   if (melodyIdx >= melodyLen) {
     playing = false;
+    buzzerTestVolume = -1;
     currentMelody = nullptr;
     buzzerBackendStop();
     return;

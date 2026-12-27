@@ -13,6 +13,7 @@ enum BuzzerEvent : uint8_t {
 
 void initBuzzer();
 void buzzerPlay(BuzzerEvent event);
+void buzzerPlayTest(BuzzerEvent event, int16_t volume);  // volume in percent for this melody, -1 = as set
 void buzzerPlayClick();  // short click, ignores quiet hours and playing state
 void buzzerTick();  // call from loop() for non-blocking playback
 bool buzzerIsQuietHour();
