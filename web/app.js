@@ -1938,18 +1938,43 @@ function switchFwTab(t){
   document.getElementById('tab-auto-btn').setAttribute('aria-pressed', t === 'auto' ? 'true' : 'false');
   document.getElementById('tab-manual-btn').setAttribute('aria-pressed', t === 'manual' ? 'true' : 'false');
 }
+/* v4.0.0 > v4.0.0-beta.2 > v4.0.0-beta.1 > v4.0.0-beta.1-dev */
+function fwParse(v){
+  var m = String(v).match(/^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-beta\.(\d+))?(-.+)?$/);
+  if (!m) return null;
+  return [+m[1], +m[2], +(m[3] || 0), m[4] || m[5] ? +(m[4] || 0) : Infinity, m[5] ? 0 : 1];
+}
+function fwNewer(a, b){
+  var x = fwParse(a), y = fwParse(b);
+  if (!x || !y) return false;
+  for (var i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+function fwAsset(rel){
+  var prefix = 'BambuHelper-' + DEV.board + '-';
+  return (rel.assets || []).filter(function(a){ return a.name.startsWith(prefix) && a.name.endsWith('-ota.bin'); })[0] || null;
+}
+/* Newest release to offer. A beta counts only with a file for this board. */
+function fwPick(list){
+  return list.filter(function(r){ return !r.draft && fwParse(r.tag_name) && (!r.prerelease || fwAsset(r)); })
+    .reduce(function(best, r){ return !best || fwNewer(r.tag_name, best.tag_name) ? r : best; }, null);
+}
+function betaToggled(on){
+  toggleSetting('fwbeta', on);
+  document.getElementById('updateInfo').style.display = 'none';
+  document.getElementById('updateResult').textContent = '';
+}
 function checkForUpdates(){
   var res = document.getElementById('updateResult'), info = document.getElementById('updateInfo');
+  var api = 'https://api.github.com/repos/Keralots/BambuHelper/releases', beta = document.getElementById('fwbeta').checked;
   res.style.color = 'var(--info)'; res.textContent = 'Checking...'; info.style.display = 'none'; _autoOtaUrl = '';
-  fetch('https://api.github.com/repos/Keralots/BambuHelper/releases/latest')
+  fetch(api + (beta ? '?per_page=10' : '/latest'))
     .then(function(r){ if (!r.ok) throw new Error('GitHub API returned ' + r.status); return r.json(); })
     .then(function(d){
-      var latest = d.tag_name, current = DEV.fw;
-      function parseVer(v){ var m = v.replace(/^v/,'').match(/^(\d+)\.(\d+)(?:\.(\d+))?(.*)$/); return m ? {major:parseInt(m[1]),minor:parseInt(m[2]),patch:m[3]?parseInt(m[3]):0,pre:m[4]!==''} : null; }
-      function isNewer(a, b){ var av = parseVer(a), bv = parseVer(b); if (!av || !bv) return a !== b; if (av.major !== bv.major) return av.major > bv.major; if (av.minor !== bv.minor) return av.minor > bv.minor; if (av.patch !== bv.patch) return av.patch > bv.patch; return !av.pre && bv.pre; }
-      if (!isNewer(latest, current)){ res.style.color = 'var(--success)'; res.textContent = latest === current ? 'You are up to date (' + current + ')' : 'Running newer version (' + current + ')'; return; }
-      var board = DEV.board, expectedPrefix = 'BambuHelper-' + board + '-', otaBin = null;
-      for (var i = 0; i < d.assets.length; i++){ var n = d.assets[i].name; if (n.startsWith(expectedPrefix) && n.endsWith('-ota.bin')){ otaBin = d.assets[i]; break; } }
+      if (beta) d = fwPick(d);
+      if (!d) throw new Error('no release found');
+      var latest = d.tag_name, current = DEV.fw, otaBin = fwAsset(d);
+      if (!fwNewer(latest, current)){ res.style.color = 'var(--success)'; res.textContent = latest === current ? 'You are up to date (' + current + ')' : 'Running newer version (' + current + ')'; return; }
       var slotB = parseInt(DEV.otaSlot, 10) || 0, flashMb = parseInt(DEV.flashMb, 10) || 0;
       if (otaBin && slotB > 0 && otaBin.size > slotB){
         res.style.color = 'var(--danger)';
@@ -1958,7 +1983,7 @@ function checkForUpdates(){
                          : ' This board cannot hold this update - stay on the current version.');
         return;
       }
-      res.style.color = 'var(--warn)'; res.textContent = 'Update available!';
+      res.style.color = 'var(--warn)'; res.textContent = d.prerelease ? 'Beta version available - for testing' : 'Update available!';
       document.getElementById('updateVer').textContent = latest;
       document.getElementById('updateDate').textContent = new Date(d.published_at).toLocaleDateString();
       var installBtn = document.getElementById('installBtn'), link = document.getElementById('updateLink');

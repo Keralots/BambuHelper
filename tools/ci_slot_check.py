@@ -26,7 +26,7 @@ def main():
     if not image.is_file():
         sys.exit(f"::error::{image} not found")
 
-    shipped = env in release.WEB_FLASHER_BOARDS
+    shipped = env in release.RELEASE_BOARDS
     size = image.stat().st_size
     partitions = image.with_name("partitions.bin")
     slot = toolchain.app_slot_bytes(partitions) if partitions.is_file() else 0

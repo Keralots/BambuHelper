@@ -1270,6 +1270,11 @@ R"rawliteral(
         <button type="button" class="btn btn-ghost" onclick="checkForUpdates()">Check for Updates</button>
         <span id="updateResult" class="small text-dim" role="status" aria-live="polite"></span>
       </div>
+      <div class="check-row">
+        <input type="checkbox" id="fwbeta" value="1" %FWBETA% onchange="betaToggled(this.checked)">
+        <label for="fwbeta">Include beta versions</label>
+      </div>
+      <div class="hint" style="margin-bottom:var(--sp-3)">Betas are for testing and can have bugs. Off: only finished releases are offered.</div>
       <div id="updateInfo" style="display:none;padding:var(--sp-3);background:var(--bg-sub);border:1px solid var(--line-soft);border-radius:var(--radius-s)">
         <div class="hstack" style="justify-content:space-between;flex-wrap:wrap;gap:var(--sp-2)">
           <div>

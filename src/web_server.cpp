@@ -980,6 +980,7 @@ static void handleToggleSetting() {
   else if (key == "rotsplitf") rotState.splitForce = on;
   else if (key == "clkhd")     dispSettings.hideClockDate = on;
   else if (key == "showip")    netSettings.showIPAtStartup = on;
+  else if (key == "fwbeta")    netSettings.betaUpdates = on;
 #ifdef BOARD_LOW_RAM
   else if (key == "dualp")   dualPrinterUnsafe = on;
 #endif
@@ -1981,6 +1982,7 @@ static void handleSettingsExport() {
   net["timezoneIndex"] = netSettings.timezoneIndex;
   net["timezoneStr"] = netSettings.timezoneStr;
   net["use24h"] = netSettings.use24h;
+  net["betaUpdates"] = netSettings.betaUpdates;
   net["dateFormat"] = netSettings.dateFormat;
   net["mdnsEnabled"] = netSettings.mdnsEnabled;
   net["hostname"] = netSettings.hostname;
@@ -2405,6 +2407,7 @@ static void handleSettingsImportFinish() {
       }
     }
     if (net["use24h"].is<bool>())             netSettings.use24h = net["use24h"].as<bool>();
+    if (net["betaUpdates"].is<bool>())        netSettings.betaUpdates = net["betaUpdates"].as<bool>();
     if (net["dateFormat"].is<uint8_t>())     netSettings.dateFormat = net["dateFormat"].as<uint8_t>();
     if (net["mdnsEnabled"].is<bool>())        netSettings.mdnsEnabled = net["mdnsEnabled"].as<bool>();
     if (net["hostname"].is<const char*>())    sanitizeHostname(net["hostname"], netSettings.hostname, sizeof(netSettings.hostname));

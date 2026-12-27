@@ -5,7 +5,7 @@ End-to-end release builder for BambuHelper.
 Runs the full release pipeline for the web-flasher boards:
     1. Reads FW_VERSION from include/config.h
     2. Locates pio.exe (PATH first, then ~/.platformio/penv/Scripts/pio.exe)
-    3. Builds every WEB_FLASHER_BOARDS env with its own toolchain (tools/toolchain.py)
+    3. Builds every RELEASE_BOARDS env with its own toolchain (tools/toolchain.py)
     4. Checks each firmware.bin against its own app partition and refuses to go
        further if one does not fit - the build summary does NOT answer this
     5. Checks that the error tables and the portal's mirror are one snapshot
@@ -66,6 +66,14 @@ WEB_FLASHER_BOARDS = [
     "cyd_2432s024",
 ]
 
+# Files in the GitHub release, but no web flasher card: contributed boards whose
+# last changes nobody has confirmed on hardware yet.
+RELEASE_ONLY_BOARDS = [
+    "m5_stopwatch",
+    "fysetc_c3_128",
+]
+RELEASE_BOARDS = WEB_FLASHER_BOARDS + RELEASE_ONLY_BOARDS
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_H = REPO_ROOT / "include" / "config.h"
 MERGE_BINS = REPO_ROOT / "merge_bins.py"
@@ -116,8 +124,8 @@ def run(cmd, cwd=REPO_ROOT):
 
 
 def build_envs(pio_path: str):
-    """Build every WEB_FLASHER_BOARDS env, each with the toolchain it names."""
-    toolchain.build(WEB_FLASHER_BOARDS, pio_path)
+    """Build every RELEASE_BOARDS env, each with the toolchain it names."""
+    toolchain.build(RELEASE_BOARDS, pio_path)
 
 
 def merge_for_board(board: str):
@@ -138,7 +146,7 @@ def check_ota_slots():
     """
     print("\n--- Checking images against their app partitions ---")
     bad = []
-    for board in WEB_FLASHER_BOARDS:
+    for board in RELEASE_BOARDS:
         out = toolchain.build_dir(board)
         image = out / "firmware.bin"
         slot = toolchain.app_slot_bytes(out / "partitions.bin")
@@ -163,7 +171,7 @@ def check_images_current(version: str):
     """
     print("\n--- Checking toolchain and version of the images ---")
     bad = []
-    for board in WEB_FLASHER_BOARDS:
+    for board in RELEASE_BOARDS:
         out = toolchain.build_dir(board)
         image = out / "firmware.bin"
         if not image.is_file() or not (out / "partitions.bin").is_file():
@@ -289,7 +297,7 @@ def main():
 
     version = read_version()
     print(f"BambuHelper release: {version}")
-    print(f"Boards: {', '.join(WEB_FLASHER_BOARDS)}")
+    print(f"Boards: {', '.join(RELEASE_BOARDS)}")
 
     if not args.skip_build:
         pio = locate_pio()
@@ -306,21 +314,27 @@ def main():
     check_error_tables()
 
     print("\n--- Merging binaries ---")
-    for board in WEB_FLASHER_BOARDS:
+    for board in RELEASE_BOARDS:
         merge_for_board(board)
 
-    print("\n--- Copying Full.bin to docs/firmware/latest/ ---")
-    copied = copy_full_to_docs(version)
-    write_version_file(version)
+    # The web flasher serves stable versions only.
+    copied = []
+    if "-" in version:
+        print("\n--- Pre-release: docs/firmware/latest/ left alone ---")
+    else:
+        print("\n--- Copying Full.bin to docs/firmware/latest/ ---")
+        copied = copy_full_to_docs(version)
+        write_version_file(version)
 
     print("\n" + "=" * 60)
     print(f"Release {version} ready.")
     print("=" * 60)
 
-    print("\nCopied to docs/firmware/latest/ (for web flasher):")
-    for name in copied:
-        print(f"  {name}")
-    print(f"  VERSION  ({version})")
+    if copied:
+        print("\nCopied to docs/firmware/latest/ (for web flasher):")
+        for name in copied:
+            print(f"  {name}")
+        print(f"  VERSION  ({version})")
 
     ota_assets = list_ota_assets(version)
     if ota_assets:
@@ -328,7 +342,7 @@ def main():
         for name in ota_assets:
             print(f"  {name}")
 
-    old = find_old_full_bins(version)
+    old = find_old_full_bins(version) if copied else []
     if old:
         print(f"\nOlder Full.bin files still in docs/firmware/latest/ "
               f"(remove with `git rm` when no longer needed):")
@@ -336,7 +350,7 @@ def main():
             print(f"  {name}")
 
     print("\nNext steps:")
-    print("  git add docs/firmware/latest/ .gitignore include/config.h")
+    print("  git add include/config.h" + (" docs/firmware/latest/" if copied else ""))
     print(f'  git commit -m "release: {version}"')
     print("  git push        # first, or the tag lands on the old remote head")
     pre = " --prerelease" if "-" in version else ""

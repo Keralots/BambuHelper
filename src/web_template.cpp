@@ -144,6 +144,7 @@ static bool resolvePlaceholder(const char* name, String& out) {
   if (strcmp(name, "NET_GW") == 0)     { setHtmlEscaped(out, netSettings.gateway); return true; }
   if (strcmp(name, "NET_SN") == 0)     { setHtmlEscaped(out, netSettings.subnet); return true; }
   if (strcmp(name, "NET_DNS") == 0)    { setHtmlEscaped(out, netSettings.dns); return true; }
+  if (strcmp(name, "FWBETA") == 0)     { out = netSettings.betaUpdates ? "checked" : ""; return true; }
   if (strcmp(name, "SHOWIP") == 0)     { out = netSettings.showIPAtStartup ? "checked" : ""; return true; }
   if (strcmp(name, "MDNS_EN") == 0)    { out = netSettings.mdnsEnabled ? "checked" : ""; return true; }
   if (strcmp(name, "MDNS_HOST") == 0)  { out = netSettings.hostname; return true; }

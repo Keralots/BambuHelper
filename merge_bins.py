@@ -215,6 +215,13 @@ BOARDS = {
         'build_env': 'esp32c3_round',
         'board_id': 'esp32c3_round',
     },
+    'fysetc_c3_128': {                   # community (#221)
+        'bootloader_offset': 0x0,       # ESP32-C3 starts at 0x0
+        'partitions_offset': 0x8000,
+        'firmware_offset': 0x10000,
+        'build_env': 'fysetc_c3_128',
+        'board_id': 'fysetc_c3_128',
+    },
 }
 
 BOARD_ALIASES = {
@@ -270,6 +277,8 @@ BOARD_ALIASES = {
     'c3round': 'esp32c3_round',
     'c3_round': 'esp32c3_round',
     'esp32c3_round': 'esp32c3_round',
+    'fysetc': 'fysetc_c3_128',
+    'fysetc_c3_128': 'fysetc_c3_128',
 }
 
 CONFIG_H = os.path.join('include', 'config.h')
