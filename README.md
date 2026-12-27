@@ -4,6 +4,8 @@ Dedicated Bambu Lab printer monitor built with ESP32-S3 Super Mini and a 1.54" 2
 
 Connects to your printer via MQTT over TLS and displays a real-time dashboard with arc gauges, animations, live stats, and optional buzzer notifications.
 
+> **Independent project:** BambuHelper is an independent, community-made open-source project. It is not affiliated with, endorsed by or supported by Bambu Lab. "Bambu Lab", "Bambu Studio" and "Bambu Handy" are names and trademarks of their respective owner, used here only to describe compatibility.
+
 Additional supported boards include Guition JC3248W535 320x480, CYD 240x320, Waveshare ESP32-S3-Zero (with 240x240 or 240x320 panel), Waveshare 2" 240x320, Waveshare 1.54" 240x240, and ESP32-C3 DIY builds using the same 240x240 display as the ESP32-S3 version.
 
 > **One-click setup:** as of v3.2, you can flash your board and configure WiFi entirely from the browser at **[keralots.github.io/BambuHelper](https://keralots.github.io/BambuHelper/)** - no PlatformIO, no esptool, no captive portal hopping.
@@ -30,9 +32,9 @@ When using Bambu Cloud, BambuHelper connects through Bambu Lab's cloud MQTT serv
 | **Access token** | The token only | The original method: copy the token out of your browser and paste it in. Still fully supported. |
 
 - **Whatever you choose, the token is what talks to Bambu.** It expires after about 3 months. With a remembered password the device signs in again on its own; otherwise you sign in again or paste a fresh token.
-- **Read-only access** - BambuHelper only reads printer status. It never sends commands or modifies printer settings, beyond the chamber-light and smart-plug actions you trigger yourself.
-- **The config portal has no password and runs over plain HTTP.** Anything you type into it, including a Bambu password, crosses your network unencrypted and is readable by anything else on that network. On a network you do not fully trust, prefer the **email code** or paste a token - a token expires on its own, a password does not.
-- **Same approach as other community projects** - the token is the same credential used by the [Home Assistant Bambu Lab integration](https://github.com/greghesp/ha-bambulab), [OctoPrint-Bambu](https://github.com/jneilliii/OctoPrint-BambuPrinter), and other trusted third-party tools.
+- **A status monitor, not a remote control** - BambuHelper reads printer status and asks the printer to resend it. It never starts, pauses or stops prints and never controls motion, temperature, fans or the AMS. The only thing it can switch on the printer is the chamber light: by hand, or by the automatic rules you turn on. Smart plugs are switched locally, not through Bambu Lab.
+- **The config portal runs over plain HTTP and is open by default.** You can set a PIN under **Security**, but a PIN does not encrypt anything: whatever you type into the portal, including a Bambu password, crosses your network unencrypted and is readable by anything else on that network. On a network you do not fully trust, prefer the **email code** or paste a token - a token expires on its own, a password does not.
+- **Not an officially documented interface** - we know of no published Bambu Lab cloud API for monitors like this one, so this access can change or stop working at any time. The token is the same kind of credential other community projects use, such as the [Home Assistant Bambu Lab integration](https://github.com/greghesp/ha-bambulab) and [OctoPrint-Bambu](https://github.com/jneilliii/OctoPrint-BambuPrinter). LAN mode needs no account and no cloud.
 - **Signing out wipes all of it** - token, email and any stored password - from the device.
 
 ## Supported Boards
@@ -134,7 +136,7 @@ The button, buzzer, and status-LED pins default to *disabled* on a DIY build (th
 - **Smart-plug power monitoring** - per-printer Tasmota, Shelly Gen2/Gen3, Shelly Power Strip Gen4, or TP-Link Kasa legacy plug with live wattage, per-print kWh + cost, and optional auto-off after print finishes (with hot-end gate)
 - **Button plug power control** - double-click the device button (or touchscreen) to switch the shown printer's smart plug on or off, with a hold-to-confirm safety screen - power a switched-off printer back on without opening a browser
 - **Chamber light control** - manual on/off buttons in the web UI plus per-printer automation: light off after a successful or failed print (with delay), on when a print starts; dual-bar printers (H2C/H2D) switch both bars
-- **Printer error reporting (HMS)** - a red `ERR` badge when the printer reports an HMS code or print error, a tap-to-open detail screen with the official Bambu wording, and optional edge-glow / buzzer / LED / wake-the-screen alerts
+- **Printer error reporting (HMS)** - a red `ERR` badge when the printer reports an HMS code or print error, a tap-to-open detail screen with Bambu Lab's own description of the code, and optional edge-glow / buzzer / LED / wake-the-screen alerts
 - **Cards print screen** - an alternative to the gauges: big progress percentage, time left, finish time, one row of temperatures, plus an AMS column, the plate preview or the filaments of this print - see [Cards print screen](#cards-print-screen)
 - **Animations** - loading spinner, progress pulse, completion celebration
 - **Web config portal** - dark-themed settings page for WiFi, network, printer, display, power, buzzer, and LED settings
@@ -282,7 +284,7 @@ When the printer comes back online, the backoff resets once the connection has h
 
 When a printer reports a problem, it publishes an **HMS code** (hardware/maintenance system) or a **print error**. BambuHelper decodes both and turns the raw hex into the same sentence Bambu Studio shows.
 
-**On the display:** the status badge turns into a red **`ERR`**. Press the button or touchscreen to open the error screen, which lists each active code as a coloured severity bar, a `MODULE SEVERITY` line (for example `AMS SERIOUS`), the code on the line below it (`0701-2000-0002-0021`), and the official description underneath. Long descriptions wrap and end in `...` when they run out of room; entries that do not fit are counted as `+N more`. Round 240x240 screens have room for the worst entry only, plus the count. The screen closes on the next tap or after 30 seconds.
+**On the display:** the status badge turns into a red **`ERR`**. Press the button or touchscreen to open the error screen, which lists each active code as a coloured severity bar, a `MODULE SEVERITY` line (for example `AMS SERIOUS`), the code on the line below it (`0701-2000-0002-0021`), and Bambu Lab's description underneath. Long descriptions wrap and end in `...` when they run out of room; entries that do not fit are counted as `+N more`. Round 240x240 screens have room for the worst entry only, plus the count. The screen closes on the next tap or after 30 seconds.
 
 **In the web interface**, the **Printer Errors** section lists everything the printers are reporting right now, per printer, with a `wiki` link on each row. Codes are written the way Bambu writes them - `HMS_0701-2000-0002-0021` - so they can be pasted straight into the wiki or a search engine. Codes that were already active when the device connected are tagged `standing` - they are the printer's normal state, not news, so they never raise an alert.
 
@@ -565,7 +567,7 @@ Once signed in, press **My printers** to pick your printer from the account's ow
 
 #### 2. Companion Tool (sign in on your PC, push to the device)
 
-The [Companion Tool](tools/DIAGNOSTICS-HOWTO.md) (`tools/BambuHelper-CompanionTool.exe` on Windows, `python tools/companion/bambu_companion.py` on Mac/Linux) signs in on your computer, fetches your printer list, and pushes the token + serial to BambuHelper over your LAN. It is a normal app window, not a terminal: open **Set up a device**, sign in, pick your printer, and let it scan your network for the device rather than typing its IP. Useful when you would rather not type your password into the device's portal at all.
+The [Companion Tool](tools/DIAGNOSTICS-HOWTO.md) (`tools/BambuHelper-CompanionTool.exe` on Windows, `python tools/companion/bambu_companion.py` on Mac/Linux) signs in on your computer with a code Bambu emails you, fetches your printer list, and pushes the token + serial to BambuHelper over your LAN. It is a normal app window, not a terminal: open **Set up a device**, sign in, pick your printer, and let it scan your network for the device rather than typing its IP. Useful when you would rather not type your password into the device's portal at all.
 
 #### 3. Paste an access token (the original method)
 
@@ -704,4 +706,4 @@ Perform an antenna mod by soldering two individual goldpins to the antenna pads,
 
 ## License
 
-MIT
+MIT, except for the third-party material listed in [NOTICE.md](NOTICE.md) - among it the printer error descriptions, which belong to Bambu Lab.
