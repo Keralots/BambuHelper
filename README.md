@@ -271,7 +271,7 @@ When a connection fails, BambuHelper waits longer and longer before it tries aga
 
 **Bambu Cloud:** 30 seconds, doubling up to 5 minutes. Each wait is varied by up to a quarter, and a lost connection is picked up after a random moment of up to 15 seconds, so that devices do not all return at the same second after an outage. When Bambu refuses the access token three times in a row, it is tried every 30 minutes until you sign in again.
 
-The pace returns to normal once a connection has held for 30 seconds. A cloud session that drops sooner counts as another failure, so a broker that accepts and immediately ends the session is not asked again at full speed. Waking the screen with the button tries again right away.
+The pace returns to normal once a connection has held for 30 seconds. A cloud session that drops sooner counts as another failure, so a broker that accepts and immediately ends the session is not asked again at full speed. Waking the screen with the button tries again right away, except with a token that Bambu keeps refusing.
 
 ## Power Monitoring
 

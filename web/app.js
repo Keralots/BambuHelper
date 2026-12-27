@@ -2027,6 +2027,7 @@ function installUpdate(){
 }
 var _otaPoller = null;
 function pollOtaStatus(){
+  var misses = 0;
   _otaPoller = setInterval(function(){
     fetch('/ota/status').then(function(r){return r.json();}).then(function(d){
       var bar = document.getElementById('autoOtaBar'), st = document.getElementById('autoOtaStatus');
@@ -2035,8 +2036,14 @@ function pollOtaStatus(){
       if (d.status === 'done'){ clearInterval(_otaPoller); _otaPoller = null; bar.style.width = '100%'; st.style.color = 'var(--success)'; st.textContent = 'Done! Restarting device...'; waitForReboot(st); }
       else if (d.status && d.status.indexOf('failed') === 0){ clearInterval(_otaPoller); _otaPoller = null; st.style.color = 'var(--danger)'; st.textContent = d.status; var btn = document.getElementById('installBtn'); btn.disabled = document.getElementById('fwVer').disabled = false; btn.textContent = 'Retry'; }
       else { st.textContent = d.status + ' (' + d.progress + '%)'; }
+      misses = 0;
     }).catch(function(){
-      if (_autoOtaProgress >= 90){ clearInterval(_otaPoller); _otaPoller = null; var bar = document.getElementById('autoOtaBar'), st = document.getElementById('autoOtaStatus'); bar.style.width = '100%'; st.style.color = 'var(--success)'; st.textContent = 'Done! Restarting device...'; waitForReboot(st); }
+      // One lost answer proves nothing. Several in a row near the end mean it is restarting.
+      if (++misses < (_autoOtaProgress >= 90 ? 4 : 60)) return;
+      clearInterval(_otaPoller); _otaPoller = null;
+      var st = document.getElementById('autoOtaStatus');
+      if (_autoOtaProgress >= 90){ waitForReboot(st); return; }
+      st.style.color = 'var(--danger)'; st.textContent = 'Lost contact with the device. Reload this page to see how it went.';
     });
   }, 1000);
 }
