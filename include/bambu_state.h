@@ -29,7 +29,11 @@ inline bool isCloudMode(ConnMode m) { return m == CONN_CLOUD || m == CONN_CLOUD_
 // Units past AMS_TRAY_UNITS still report temp/humidity/drying; their trays are
 // not stored, and the feeding one is captured out-of-band in ovTray below.
 #define AMS_MAX_UNITS      6
+#if HAS_UI_LVGL
+#define AMS_TRAY_UNITS     AMS_MAX_UNITS   // the large screen shows every unit's trays
+#else
 #define AMS_TRAY_UNITS     4
+#endif
 #define AMS_TRAYS_PER_UNIT 4
 #define AMS_MAX_TRAYS      (AMS_TRAY_UNITS * AMS_TRAYS_PER_UNIT)
 
@@ -62,6 +66,9 @@ struct AmsUnit {
   uint8_t  trayCount;             // actual trays parsed (4 for AMS2, 1 for AMS HT)
   uint8_t  trayBase;              // first tray id of this group: 0, or 4 / 8 on a split unit
   uint8_t  zone;                  // zone_info id the readings come from, AMS_ZONE_NONE = unit fields
+#if HAS_UI_LVGL
+  uint16_t dryMask;               // first group only: slots in the heated zone (bit = tray id)
+#endif
 };
 #define AMS_ZONE_NONE  255
 

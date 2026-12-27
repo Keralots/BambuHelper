@@ -5,7 +5,7 @@ End-to-end release builder for BambuHelper.
 Runs the full release pipeline for the web-flasher boards:
     1. Reads FW_VERSION from include/config.h
     2. Locates pio.exe (PATH first, then ~/.platformio/penv/Scripts/pio.exe)
-    3. Builds every WEB_FLASHER_BOARDS env in one PlatformIO invocation
+    3. Builds every WEB_FLASHER_BOARDS env with its own toolchain (tools/toolchain.py)
     4. Checks each firmware.bin against its own app partition and refuses to go
        further if one does not fit - the build summary does NOT answer this
     5. Checks that the error tables and the portal's mirror are one snapshot
@@ -26,17 +26,18 @@ clean them up manually with `git rm` when they're no longer needed.
 
 Usage:
     python tools/release.py
-    python tools/release.py --skip-build       # assume .pio/build/<env> is current
+    python tools/release.py --skip-build       # assume the builds are current
 """
 
 import argparse
 import json
-import os
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import toolchain
 
 # Boards published by the web flasher. Order matches docs/flasher.js
 # (DIY builds first, then all-in-one boards, CYD-style at the end).
@@ -113,77 +114,13 @@ def run(cmd, cwd=REPO_ROOT):
 
 
 def build_envs(pio_path: str):
-    """Build every WEB_FLASHER_BOARDS env in a single PlatformIO invocation."""
-    cmd = [pio_path, "run"]
-    for board in WEB_FLASHER_BOARDS:
-        cmd.extend(["-e", board])
-    run(cmd)
+    """Build every WEB_FLASHER_BOARDS env, each with the toolchain it names."""
+    toolchain.build(WEB_FLASHER_BOARDS, pio_path)
 
 
 def merge_for_board(board: str):
     """Run merge_bins.py for one board without --full (produces both Full + ota)."""
     run([sys.executable, str(MERGE_BINS), "--board", board])
-
-
-def _partition_csv_for(board: str):
-    """Which partition table an env builds against.
-
-    An explicit `board_build.partitions` under `[env:<board>]` wins; otherwise
-    the `[env]` default in platformio.ini applies. Both live across
-    platformio.ini and the boards/*.ini files pulled in by extra_configs.
-    """
-    default = None
-    per_env = {}
-    inis = [REPO_ROOT / "platformio.ini"] + sorted((REPO_ROOT / "boards").glob("*.ini"))
-    for ini in inis:
-        section = None
-        for line in ini.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            m = re.match(r"^\[env:?([^\]]*)\]$", stripped)
-            if m:
-                section = m.group(1) or None
-                continue
-            m = re.match(r"^board_build\.partitions\s*=\s*(\S+)", stripped)
-            if not m:
-                continue
-            if section:
-                per_env[section] = m.group(1)
-            elif ini.name == "platformio.ini":
-                default = m.group(1)
-    return per_env.get(board, default)
-
-
-def _app_slot_bytes(csv_name: str):
-    """Size of the ota_0/factory app partition, or None if the table is not found.
-
-    Tables live either in the repo or, for Arduino's stock ones like
-    min_spiffs.csv, inside the framework package - which may sit under a custom
-    packages dir, so search the obvious roots rather than assuming one.
-    """
-    candidates = [REPO_ROOT / csv_name]
-    roots = [os.environ.get("PLATFORMIO_PACKAGES_DIR"),
-             os.environ.get("PLATFORMIO_CORE_DIR"),
-             str(Path.home() / ".platformio")]
-    for root in filter(None, roots):
-        candidates.extend(Path(root).glob("**/framework-arduinoespressif32*/tools/partitions/" + csv_name))
-    for path in candidates:
-        if not Path(path).is_file():
-            continue
-        for line in Path(path).read_text(encoding="utf-8").splitlines():
-            if line.lstrip().startswith("#"):
-                continue
-            cols = [c.strip() for c in line.split(",")]
-            if len(cols) < 5 or cols[1] != "app":
-                continue
-            if cols[2] not in ("ota_0", "factory"):
-                continue
-            size = cols[4]
-            if size.lower().startswith("0x"):
-                return int(size, 16)
-            if size and size[-1] in "kKmM":
-                return int(size[:-1]) * (1024 if size[-1] in "kK" else 1024 * 1024)
-            return int(size)
-    return None
 
 
 def check_ota_slots():
@@ -198,31 +135,48 @@ def check_ota_slots():
     then dies on its first OTA when app1 is written over the tail of app0.
     """
     print("\n--- Checking images against their app partitions ---")
-    over, unknown = [], []
+    bad = []
     for board in WEB_FLASHER_BOARDS:
-        image = REPO_ROOT / ".pio" / "build" / board / "firmware.bin"
-        if not image.is_file():
-            sys.exit(f"error: {image} not found - build first, or drop --skip-build")
-        csv_name = _partition_csv_for(board)
-        slot = _app_slot_bytes(csv_name) if csv_name else None
+        out = toolchain.build_dir(board)
+        image = out / "firmware.bin"
+        slot = toolchain.app_slot_bytes(out / "partitions.bin")
         size = image.stat().st_size
-        if slot is None:
-            unknown.append((board, csv_name))
-            print(f"  {board:<20} {size:>9,}  (partition table {csv_name!r} not found - NOT CHECKED)")
-            continue
-        free = slot - size
-        print(f"  {board:<20} {size:>9,} / {slot:>9,}  {free:>+9,}"
-              + ("   *** OVER ***" if free < 0 else ""))
-        if free < 0:
-            over.append((board, size, slot))
-    if unknown:
-        print("\nWARNING: could not verify " + ", ".join(b for b, _ in unknown))
-    if over:
+        print(f"  {board:<20} {size:>9,} / {slot:>9,}  {slot - size:>+9,}"
+              + ("   *** OVER ***" if size > slot else ""))
+        if size > slot:
+            bad.append(f"{board} image is {size:,} B but its app partition is only {slot:,} B "
+                       f"({size - slot:,} B over)")
+    if bad:
         print()
-        for board, size, slot in over:
-            print(f"error: {board} image is {size:,} B but its app partition is only {slot:,} B "
-                  f"({size - slot:,} B over)")
+        for line in bad:
+            print(f"error: {line}")
         sys.exit("Refusing to publish - such a build bricks the board on its first OTA.")
+
+
+def check_images_current(version: str):
+    """Refuse leftovers: an image of another toolchain or another version.
+
+    A board that changed toolchains leaves its last old build behind, and
+    --skip-build takes whatever is there.
+    """
+    print("\n--- Checking toolchain and version of the images ---")
+    bad = []
+    for board in WEB_FLASHER_BOARDS:
+        out = toolchain.build_dir(board)
+        image = out / "firmware.bin"
+        if not image.is_file() or not (out / "partitions.bin").is_file():
+            sys.exit(f"error: no build of {board} in {out} - build first, or drop --skip-build")
+        core, idf = toolchain.core_of(board), toolchain.idf_version(image)
+        print(f"  {board:<20} {core}  ESP-IDF {idf or 'unknown'}")
+        if not idf.startswith(toolchain.IDF_OF_CORE[core]):
+            bad.append(f"{board} names {core}, but its image was built with ESP-IDF {idf or 'unknown'}")
+        if version.encode() + b"\0" not in image.read_bytes():
+            bad.append(f"{board} image is not {version}")
+    if bad:
+        print()
+        for line in bad:
+            print(f"error: {line}")
+        sys.exit("Refusing to publish old images - rebuild without --skip-build.")
 
 
 def _header_define(path: Path, name: str):
@@ -328,7 +282,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--skip-build", action="store_true",
-                        help="Skip the PlatformIO build step (assume .pio/build is up to date)")
+                        help="Skip the PlatformIO build step (assume the build dirs are up to date)")
     args = parser.parse_args()
 
     version = read_version()
@@ -345,6 +299,7 @@ def main():
     # Before anything is merged or copied, so neither a bad build nor a
     # half-refreshed error table can reach docs/firmware/latest/ or a release
     # asset.
+    check_images_current(version)
     check_ota_slots()
     check_error_tables()
 
@@ -381,8 +336,8 @@ def main():
     print("\nNext steps:")
     print("  git add docs/firmware/latest/ .gitignore include/config.h")
     print(f'  git commit -m "release: {version}"')
+    print("  git push        # first, or the tag lands on the old remote head")
     print(f"  gh release create {version} firmware/{version}/*.bin --notes \"...\"")
-    print("  git push")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@
 #include <ArduinoJson.h>
 #include <esp_task_wdt.h>
 
-extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
+#include "core_compat.h"
 
 // ---------------------------------------------------------------------------
 //  Session state
@@ -157,11 +157,11 @@ static bool cloudRequest(const char* host, const char* path, const char* method,
   // tight - a healthy call here finishes in a second or two.
   tls->setTimeout(5);
   tls->setHandshakeTimeout(6);
-  tls->setCACertBundle(rootca_crt_bundle_start);
+  compatSetCaBundle(*tls);
 
-  esp_task_wdt_reset();
+  compatWdtReset();
   bool connected = tls->connect(host, 443);
-  esp_task_wdt_reset();          // the handshake itself can eat several seconds
+  compatWdtReset();          // the handshake itself can eat several seconds
   if (!connected) {
     delete tls;
     out.status = -1;
@@ -186,7 +186,7 @@ static bool cloudRequest(const char* host, const char* path, const char* method,
   bool  chunked = false;
   uint32_t start = millis();
   while (millis() - start < 12000) {
-    esp_task_wdt_reset();
+    compatWdtReset();
     if (!tls->connected() && !tls->available()) break;
     if (!tls->available()) { delay(5); continue; }
 
@@ -228,7 +228,7 @@ static bool cloudRequest(const char* host, const char* path, const char* method,
   if (chunked) {
     bool desynced = false;
     while (!desynced && millis() - start < 12000) {
-      esp_task_wdt_reset();
+      compatWdtReset();
       String sizeLine = tls->readStringUntil('\n');
       sizeLine.trim();
       long chunkSize = strtol(sizeLine.c_str(), nullptr, 16);
@@ -252,7 +252,7 @@ static bool cloudRequest(const char* host, const char* path, const char* method,
   } else if (contentLength > 0) {
     long remaining = contentLength;
     while (remaining > 0 && millis() - start < 12000) {
-      esp_task_wdt_reset();
+      compatWdtReset();
       char buf[129];
       size_t want = remaining < 128 ? remaining : 128;
       size_t got = tls->readBytes(buf, want);
@@ -266,7 +266,7 @@ static bool cloudRequest(const char* host, const char* path, const char* method,
     // identity-encoded reply reads as empty and a perfectly good token is
     // reported as "no token came back".
     while (millis() - start < 12000) {
-      esp_task_wdt_reset();
+      compatWdtReset();
       if (!tls->available()) {
         if (!tls->connected()) break;
         delay(5);
@@ -282,7 +282,7 @@ static bool cloudRequest(const char* host, const char* path, const char* method,
 
   tls->stop();
   delete tls;
-  esp_task_wdt_reset();
+  compatWdtReset();
 
   if (useSession) jarAbsorb(out.setCookies);
   return out.status > 0;

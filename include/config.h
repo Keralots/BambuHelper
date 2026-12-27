@@ -214,6 +214,27 @@
 #define PANEL_CO5300_FRAME_SPRITE  0
 #endif
 
+// MIPI-DSI panel (ESP32-P4), driven by src/panel_dsi.cpp instead of a LovyanGFX
+// panel. HAS_UI_LVGL: those boards run the LVGL frontend in src/ui_lvgl/, and the
+// classic screens draw into a PSRAM canvas it shows.
+#if defined(BOARD_IS_WS_P4_7B) || defined(BOARD_IS_VIEWE_P4_7)
+#define PANEL_IS_MIPI_DSI  1
+#define HAS_UI_LVGL        1
+#else
+#define PANEL_IS_MIPI_DSI  0
+#define HAS_UI_LVGL        0
+#endif
+
+// WiFi runs on an ESP32-C6 next to the main chip (ESP-Hosted over SDIO).
+#define WIFI_VIA_COPROCESSOR  PANEL_IS_MIPI_DSI
+
+// Backlight PWM input is inverted (low = full brightness).
+#if defined(BOARD_IS_WS_P4_7B)
+#define BACKLIGHT_ACTIVE_LOW  1
+#else
+#define BACKLIGHT_ACTIVE_LOW  0
+#endif
+
 #if PANEL_REQUIRES_AXS_FRAME_SPRITE || PANEL_CO5300_FRAME_SPRITE
 #define PANEL_HAS_FRAME_SPRITE  1
 #else
@@ -373,7 +394,7 @@
 
 // Plate thumbnail in the Card left column, fetched from Bambu Cloud. Needs
 // PSRAM for the 512x512 decode and the downloaded PNG.
-#if HAS_CARD_SKIN && defined(BOARD_HAS_PSRAM)
+#if (HAS_CARD_SKIN && defined(BOARD_HAS_PSRAM)) || HAS_UI_LVGL
 #define HAS_CARD_THUMB  1
 #else
 #define HAS_CARD_THUMB  0
@@ -439,7 +460,7 @@
     defined(BOARD_IS_ES3C35P) || \
     defined(BOARD_IS_SENSECAP) || defined(BOARD_IS_AMOLED216) || \
     defined(BOARD_IS_WS28C) || defined(BOARD_IS_AMOLED175) || \
-    defined(BOARD_IS_M5_STOPWATCH)
+    defined(BOARD_IS_M5_STOPWATCH) || HAS_UI_LVGL
 #define HAS_FULL_HMS_TABLE  1
 #else
 #define HAS_FULL_HMS_TABLE  0
@@ -516,6 +537,8 @@
 #define BUTTON_DEFAULT_PIN    0       // CYD: GPIO4 is RGB LED, not usable
 #elif defined(BOARD_IS_WS28C)
 #define BUTTON_DEFAULT_PIN    0       // 2.8C: touch is the input; GPIO4 is the battery ADC
+#elif HAS_UI_LVGL
+#define BUTTON_DEFAULT_PIN    0       // touch is the input
 #elif defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH)
 #define BUTTON_DEFAULT_PIN    0       // AMOLED 1.75 / StopWatch: touch (+ onboard buttons) is the input
 #elif defined(BOARD_IS_SENSECAP)
@@ -527,7 +550,7 @@
 // =============================================================================
 //  Display refresh
 // =============================================================================
-#if defined(BOARD_IS_SENSECAP) || defined(BOARD_IS_WS28C)
+#if defined(BOARD_IS_SENSECAP) || defined(BOARD_IS_WS28C) || HAS_UI_LVGL
 #define DISPLAY_UPDATE_MS          100    // ~10 Hz refresh (PSRAM framebuffer can handle it)
 #else
 #define DISPLAY_UPDATE_MS          250    // ~4 Hz refresh rate
@@ -568,7 +591,7 @@
 // =============================================================================
 //  Buzzer (optional passive buzzer)
 // =============================================================================
-#if defined(BOARD_IS_DIY) || defined(BOARD_IS_FNK0104S)
+#if defined(BOARD_IS_DIY) || defined(BOARD_IS_FNK0104S) || PANEL_IS_MIPI_DSI
 // No buzzer assumed on this board profile; GPIO assignments remain available
 // for the display, touch controller and future peripherals.
 #define BUZZER_DEFAULT_PIN    0
@@ -638,6 +661,19 @@
 #define BUZZER_DEFAULT_PIN    0
 #else
 #define BUZZER_DEFAULT_PIN    5       // S3: GPIO 5
+#endif
+
+// Codec / I2S amp boards play at a set volume; a buzzer pin knows only on and off.
+#if defined(BOARD_HAS_ES8311_AUDIO) || defined(BOARD_HAS_NS4168_AUDIO)
+#define AUDIO_HAS_VOLUME  1
+#else
+#define AUDIO_HAS_VOLUME  0
+#endif
+// Percent. The 7B's kit speaker is loud: 100 there is far past comfortable.
+#if defined(BOARD_IS_WS_P4_7B)
+#define AUDIO_VOLUME_DEFAULT  15
+#else
+#define AUDIO_VOLUME_DEFAULT  100
 #endif
 
 #if defined(DISPLAY_CYD)

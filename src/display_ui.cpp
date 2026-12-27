@@ -1,3 +1,4 @@
+#include "core_compat.h"
 #include "portal_auth.h"
 #include "display_ui.h"
 #include "display_gauges.h"
@@ -22,6 +23,7 @@
 #include "wifi_manager.h"
 #include "touch_zones.h"
 #include "button.h"
+#include "ui_lvgl/ui_lvgl.h"
 #include <WiFi.h>
 #include <time.h>
 #if PANEL_HAS_IO_EXPANDER
@@ -32,7 +34,7 @@
 
 // Chamber Fan gauge default label: H2C/X2D feed it the exhaust fan (func 2),
 // H3C its real chamber fan (func 10).
-static const char* chamberFanDefaultLabel(const BambuState& s) {
+const char* chamberFanDefaultLabel(const BambuState& s) {
   const bool exhaust = (s.airductFuncs & (1u << 2)) && !(s.airductFuncs & (1u << 10));
   return exhaust ? "Exhaust" : "Chamber";
 }
@@ -186,6 +188,12 @@ void markFrameDirty() {
 }
 
 void flushFrame() {
+#if HAS_UI_LVGL
+  Panel_Canvas& cv = _tft_instance.canvas();
+  int16_t y0 = 1, y1 = 0;
+  const bool rows = cv.dirtyRows(&y0, &y1);
+  if (uiLvglLoopTick(cv.pixels(), y0, y1) && rows) cv.clearDirty();
+#endif
 #if PANEL_HAS_FRAME_SPRITE
   if (!_frame_sprite.getBuffer()) return;
   unsigned long now = millis();
@@ -352,7 +360,7 @@ void setBacklight(uint8_t level) {
   _tft_instance.setBrightness(level);   // AMOLED: DCS 0x51, no PWM pin
 #else
   int8_t pin = activeBacklightPin();
-  if (pin >= 0) analogWrite(pin, level);
+  if (pin >= 0) analogWrite(pin, BACKLIGHT_ACTIVE_LOW ? 255 - level : level);
 #endif
   lastAppliedBrightness = level;
 }
@@ -632,7 +640,17 @@ void initDisplay() {
   // _tft_instance reference + tft_ptr already point at the same storage.
 #endif
   Serial.println("Display: calling _tft_instance.init()...");
+#if HAS_UI_LVGL
+  if (!_tft_instance.init()) {
+    // Without its canvas nothing can draw; a restart beats a write through null rows.
+    Serial.println("Display: no PSRAM for the canvas, restarting");
+    delay(5000);
+    compatRestart();
+  }
+  if (!uiLvglBegin()) Serial.println("Display: LVGL frontend did not start");
+#else
   _tft_instance.init();  // LovyanGFX configures SPI from the board class above
+#endif
   applyPanelInversion();
 #if defined(BOARD_IS_WS28C)
   ioExpanderSet(WS28C_EXP_LCD_CS, true);   // init commands done
@@ -709,6 +727,7 @@ void initDisplay() {
   memset(&prevState, 0, sizeof(prevState));
   resetBatteryRedrawCache();
 
+#if !HAS_UI_LVGL
   // Splash screen — center on actual canvas (rotation-aware for 240x320)
   {
     const int16_t sw = uiW();
@@ -723,6 +742,7 @@ void initDisplay() {
     setFont(tft, LY_F_SMALL);
     tft.drawString(FW_VERSION, sw / 2, sh / 2 + LY_SPLASH_VER_DY);
   }
+#endif
 }
 
 // Repaint helper: the clock and the pong screensaver each keep a private
@@ -846,7 +866,7 @@ const char* nozzleSideLabel(char side) {
   return buf;
 }
 
-static const char* nozzleLabel(const BambuState& s) {
+const char* nozzleLabel(const BambuState& s) {
   if (!s.dualNozzle) return nozzleSideLabel(0);
   return nozzleSideLabel(s.activeNozzle == 0 ? 'R' : 'L');
 }
@@ -864,13 +884,33 @@ static const char* speedLevelName(uint8_t level) {
   }
 }
 
-static uint16_t speedLevelColor(uint8_t level) {
+uint16_t speedLevelColor(uint8_t level) {
   switch (level) {
     case 1: return CLR_BLUE;
     case 2: return CLR_GREEN;
     case 3: return CLR_ORANGE;
     case 4: return CLR_RED;
     default: return CLR_TEXT_DIM;
+  }
+}
+
+// Why the last connect failed, "" when it did not (see diagnoseStaFailure).
+void wifiFailText(char* hint, size_t n) {
+  hint[0] = '\0';
+  const WifiFailInfo& fail = getWifiFailInfo();
+  switch (fail.kind) {
+    case WIFI_FAIL_NOT_FOUND:     strlcpy(hint, "WiFi not found", n); break;
+    case WIFI_FAIL_NAME_MISMATCH: strlcpy(hint, "WiFi name mismatch", n); break;
+    case WIFI_FAIL_WEAK:          snprintf(hint, n, "Weak WiFi %d dBm", fail.rssi); break;
+    case WIFI_FAIL_PASS_SHORT:    strlcpy(hint, "Password too short", n); break;
+    case WIFI_FAIL_BAD_PASS:      strlcpy(hint, "Wrong password?", n); break;
+    case WIFI_FAIL_ENTERPRISE:    strlcpy(hint, "Unsupported WiFi", n); break;
+    case WIFI_FAIL_NO_IP:         strlcpy(hint, "No IP from router", n); break;
+    case WIFI_FAIL_OTHER:
+      if (fail.reason) snprintf(hint, n, "WiFi failed (%u)", fail.reason);
+      else strlcpy(hint, "WiFi failed", n);
+      break;
+    default: break;
   }
 }
 
@@ -904,22 +944,8 @@ static void drawAPMode() {
 #endif
 
   // Title - or, after a failed connect, why it failed (see diagnoseStaFailure)
-  const WifiFailInfo& fail = getWifiFailInfo();
-  char hint[32] = "";
-  switch (fail.kind) {
-    case WIFI_FAIL_NOT_FOUND:     strlcpy(hint, "WiFi not found", sizeof(hint)); break;
-    case WIFI_FAIL_NAME_MISMATCH: strlcpy(hint, "WiFi name mismatch", sizeof(hint)); break;
-    case WIFI_FAIL_WEAK:          snprintf(hint, sizeof(hint), "Weak WiFi %d dBm", fail.rssi); break;
-    case WIFI_FAIL_PASS_SHORT:    strlcpy(hint, "Password too short", sizeof(hint)); break;
-    case WIFI_FAIL_BAD_PASS:      strlcpy(hint, "Wrong password?", sizeof(hint)); break;
-    case WIFI_FAIL_ENTERPRISE:    strlcpy(hint, "Unsupported WiFi", sizeof(hint)); break;
-    case WIFI_FAIL_NO_IP:         strlcpy(hint, "No IP from router", sizeof(hint)); break;
-    case WIFI_FAIL_OTHER:
-      if (fail.reason) snprintf(hint, sizeof(hint), "WiFi failed (%u)", fail.reason);
-      else strlcpy(hint, "WiFi failed", sizeof(hint));
-      break;
-    default: break;
-  }
+  char hint[32];
+  wifiFailText(hint, sizeof(hint));
   if (hint[0]) {
 #if DISPLAY_IS_ROUND
     const int16_t hintMaxW = LY_SC(170);   // rim-safe chord at the title row
@@ -5901,7 +5927,7 @@ static uint8_t drawWrappedText(const char* text, int16_t x, int16_t y,
 
 // Official sentence for an entry, or the generic line when this board carries
 // no table for the domain and when Bambu ships the code blank.
-static const char* hmsEntryText(const char* serial, uint32_t attr, uint32_t code) {
+const char* hmsEntryText(const char* serial, uint32_t attr, uint32_t code) {
   if (attr) {
     const char* t = hmsLookupText(serial, attr, code);
     return t ? t : HMS_FALLBACK_TEXT;
@@ -5922,7 +5948,7 @@ static const char* hmsEntryText(const char* serial, uint32_t attr, uint32_t code
 // last group was always ellipsized away, on exactly the boards that carry no
 // text table and have nothing but the code to offer. The code alone is 162 px
 // at worst, inside both that budget and the round screen's 170 px.
-static void hmsEntryLines(uint32_t attr, uint32_t code,
+void hmsEntryLines(uint32_t attr, uint32_t code,
                           char* labelOut, size_t labelLen,
                           char* codeOut, size_t codeLen, uint16_t* colorOut) {
   if (attr) {
@@ -6436,6 +6462,10 @@ static bool glowScreenEligible() {
 // ---------------------------------------------------------------------------
 //  Main update (called from loop)
 // ---------------------------------------------------------------------------
+#if HAS_UI_LVGL
+static bool screenCaptureActive();
+#endif
+
 void updateDisplay() {
   // Night blackout (nightBrightness == 0): paint the panel black once and stop
   // rendering for the rest of the window. Backlight 0 alone is not enough -
@@ -6469,7 +6499,11 @@ void updateDisplay() {
 #if !DISPLAY_IS_ROUND
   // Shimmer runs at its own cadence (~40fps), independent of display refresh.
   // Round displays have no top LED bar (the rim ring replaces it), no shimmer.
-  if (currentScreen == SCREEN_PRINTING && !glowIsActive()) {
+  bool shimmer = currentScreen == SCREEN_PRINTING && !glowIsActive();
+#if HAS_UI_LVGL
+  if (uiLvglOwnsScreen()) shimmer = false;
+#endif
+  if (shimmer) {
     // The glow band owns the top edge while it runs - shimmer would fight it.
     // Card has no LED bar; it shimmers its own progress bar instead.
     if (cardShownLast) {
@@ -6498,7 +6532,12 @@ void updateDisplay() {
     }
   }
   // Pong clock runs at ~50fps, independent of display refresh
-  if (currentScreen == SCREEN_CLOCK && dispSettings.pongClock) {
+#if HAS_UI_LVGL
+  const bool classicPong = !uiLvglOwnsScreen();
+#else
+  const bool classicPong = true;
+#endif
+  if (classicPong && currentScreen == SCREEN_CLOCK && dispSettings.pongClock) {
     tickPongClock();
     markFrameDirty();
   }
@@ -6622,33 +6661,39 @@ void updateDisplay() {
 #if HAS_TOUCH_ZONES
   if (forceRedraw) touchZonesClear();     // renderers re-register on this pass
 #endif
+  // On the large screens LVGL draws these itself (a screenshot still wants them).
+#if HAS_UI_LVGL
+  const bool lvglDraws = uiLvglOwnsScreen() && !screenCaptureActive();
+#else
+  const bool lvglDraws = false;
+#endif
   switch (currentScreen) {
     case SCREEN_SPLASH:
       // Splash shown in initDisplay(), auto-advance handled by main.cpp
       break;
 
     case SCREEN_AP_MODE:
-      if (forceRedraw) drawAPMode();
+      if (forceRedraw && !lvglDraws) drawAPMode();
       break;
 
     case SCREEN_CONNECTING_WIFI:
-      drawConnectingWiFi();
+      if (!lvglDraws) drawConnectingWiFi();
       break;
 
     case SCREEN_WIFI_CONNECTED:
-      drawWiFiConnected();
+      if (!lvglDraws) drawWiFiConnected();
       break;
 
     case SCREEN_CONNECTING_MQTT:
-      drawConnectingMQTT();
+      if (!lvglDraws) drawConnectingMQTT();
       break;
 
     case SCREEN_OTA_UPDATE:
-      drawOtaUpdate();
+      if (!lvglDraws) drawOtaUpdate();
       break;
 
     case SCREEN_IDLE:
-      drawIdle();
+      if (!lvglDraws) drawIdle();
       break;
 
     case SCREEN_DRY_PEEK:
@@ -6656,11 +6701,11 @@ void updateDisplay() {
       // cleared the panel and set forceRedraw on the state change, so the
       // renderer's prev* caches repaint from scratch on entry and the print
       // screen repaints in full on the way out.
-      drawIdleDrying(displayedPrinter());
+      if (!lvglDraws) drawIdleDrying(displayedPrinter());
       break;
 
     case SCREEN_PRINTING:
-      drawPrinting();
+      if (!lvglDraws) drawPrinting();
       break;
 
     case SCREEN_SPLIT:
@@ -6674,17 +6719,17 @@ void updateDisplay() {
       break;
 
     case SCREEN_POWER_CONFIRM:
-      drawPowerConfirm();
+      if (!lvglDraws) drawPowerConfirm();
       break;
 
     case SCREEN_HMS:
 #if HAS_HMS_UI
-      drawHmsScreen();
+      if (!lvglDraws) drawHmsScreen();
 #endif
       break;
 
     case SCREEN_PORTAL_PIN:
-      drawPortalPin();
+      if (!lvglDraws) drawPortalPin();
       break;
 
     case SCREEN_TOUCH_TEST:
@@ -6700,7 +6745,7 @@ void updateDisplay() {
       break;
 
     case SCREEN_FINISHED:
-      drawFinished();
+      if (!lvglDraws) drawFinished();
       break;
 
     case SCREEN_CLOCK:
@@ -6709,7 +6754,7 @@ void updateDisplay() {
       // setting is simply ignored and the watch-face clock always draws.
       drawClock();
 #else
-      if (!dispSettings.pongClock) drawClock();
+      if (!dispSettings.pongClock && !lvglDraws) drawClock();
       // Pong clock is ticked before the throttle (above)
 #endif
       break;
@@ -6743,6 +6788,9 @@ void updateDisplay() {
 // tft_ptr (the JC frame-sprite trick), then repaint the real target from scratch.
 static lgfx::LGFX_Sprite* g_shot = nullptr;
 static lgfx::LovyanGFX* g_shotPrev = nullptr;
+#if HAS_UI_LVGL
+static bool screenCaptureActive() { return g_shot != nullptr; }
+#endif
 
 bool screenCaptureBegin(const uint16_t** buf, int16_t* w, int16_t* h) {
   if (g_shot || currentScreen == SCREEN_POWER_CONFIRM) return false;  // modal waits on a real frame

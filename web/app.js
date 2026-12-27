@@ -795,6 +795,7 @@ function toggleBuzPin(){
   var fixedAudio = DEV.fixedAudio === '1';
   document.getElementById('buzPinRow').style.display = (buzOn && !fixedAudio) ? 'block' : 'none';
   document.getElementById('buzFixedAudioInfo').style.display = (buzOn && fixedAudio) ? 'block' : 'none';
+  document.getElementById('buzVolRow').style.display = (buzOn && DEV.audioVol === '1') ? 'block' : 'none';
   var btnOn = document.getElementById('btntype').value !== '0';
   document.getElementById('buzClickRow').style.display = (buzOn && btnOn) ? 'flex' : 'none';
 }
@@ -864,7 +865,7 @@ var buzTestSounds = [{id:0,name:'Print Finished'},{id:1,name:'Error'},{id:2,name
 var buzTestIdx = 0;
 function testBuzzer(){
   var snd = buzTestSounds[buzTestIdx];
-  fetch('/buzzer/test',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'sound='+snd.id})
+  fetch('/buzzer/test',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'sound='+snd.id+(DEV.audioVol==='1'?'&vol='+document.getElementById('buzvol').value:'')})
     .then(function(r){return r.json();})
     .then(function(d){if(d.status==='ok')showToast('Playing: '+snd.name);})
     .catch(function(e){showToast('Buzzer test failed');console.warn('testBuzzer:',e);});
@@ -890,6 +891,7 @@ function saveHardware(){
   p.append('btnpin', document.getElementById('btnpin').value);
   p.append('buzzen', document.getElementById('buzzen').value);
   p.append('buzpin', document.getElementById('buzpin').value);
+  if (DEV.audioVol === '1') p.append('buzvol', document.getElementById('buzvol').value);
   p.append('buzqs', document.getElementById('buzqs').value);
   p.append('buzqe', document.getElementById('buzqe').value);
   p.append('buzclick', document.getElementById('buzclick').checked ? '1' : '0');
@@ -1414,6 +1416,20 @@ function applyCardsHints(){
       el.querySelector('.card-head').appendChild(t);
     }
     el.classList.toggle('go-off', on);
+  });
+}
+
+/* The 7" boards draw their own screens; settings of the classic ones that have
+   no effect there stay out of sight (and keep their saved values). */
+function applyLargeScreen(){
+  if (DEV.lvgl !== '1') return;
+  [['rotation','.card'],['abar','.check-row'],['timem','.field'],['hidelp','.check-row'],
+   ['clk_size','.field'],['clk_dsize','.field']].forEach(function(p){
+    var el = document.getElementById(p[0]), box = el && el.closest(p[1]);
+    if (!box) return;
+    box.style.display = 'none';
+    var next = box.nextElementSibling;
+    if (next && next.classList.contains('help-text')) next.style.display = 'none';
   });
 }
 
@@ -2104,6 +2120,7 @@ applyThemeMode(document.documentElement.getAttribute('data-theme') || 'dark');
   initHelpTips();
   initDirtyTracking();
   applyCardsHints();
+  applyLargeScreen();
   // Initial section: URL hash, else last visited (localStorage), else printer.
   // Printer Errors only exists on boards that compiled its markup in, so it
   // joins the list only when the page actually carries it.

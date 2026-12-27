@@ -70,6 +70,8 @@ void begin() {
 #if defined(BOARD_HAS_BAT_ADC)
   pinMode(BAT_ADC_PIN, INPUT);
   analogReadResolution(12);
+  // Core 3.x only accepts a per-pin attenuation once the pin is an ADC channel.
+  (void)analogRead(BAT_ADC_PIN);
   analogSetPinAttenuation(BAT_ADC_PIN, ADC_11db);
   delay(20);
   uint32_t rawSum = 0, mvSum = 0;

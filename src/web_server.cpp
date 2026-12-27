@@ -25,15 +25,17 @@
 #include "hms_lookup.h"
 #include "portal_auth.h"
 #include "touch_zones.h"
+#include "ui_lvgl/ui_lvgl.h"
 #include <WebServer.h>
 #include <ArduinoJson.h>
 #include <Update.h>
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include <WiFi.h>
+#include "core_compat.h"
 #ifdef ENABLE_OTA_AUTO
 #include <HTTPUpdate.h>
 #include <WiFiClientSecure.h>
-extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
 #endif
 
 // Global WebServer instance. Defined here, referenced from src/web_template.cpp
@@ -575,6 +577,17 @@ static void handleStatus() {
   doc["ip"] = WiFi.localIP().toString();
   doc["mac"] = WiFi.macAddress();
   doc["board"] = BOARD_VARIANT;   // which build this is, for remote diagnosis
+#if HAS_UI_LVGL
+  {
+    const UiHealth h = uiLvglHealth();
+    JsonObject ui = doc["ui"].to<JsonObject>();
+    ui["fps"] = h.fps;
+    ui["render_max_ms"] = h.renderMaxMs;
+    ui["loop_max_ms"] = h.loopMaxMs;
+    ui["loop_worst_ms"] = h.loopWorstMs;
+    ui["missed_sync"] = h.missedSync;
+  }
+#endif
   doc["flash_kb"] = ESP.getFlashChipSize() / 1024;
 #if defined(BOARD_HAS_PSRAM) || defined(CONFIG_SPIRAM_SUPPORT)
   doc["psram_kb"] = ESP.getPsramSize() / 1024;
@@ -631,7 +644,7 @@ static void handleReset() {
 }
 
 // Why the chip last booted - tells a brownout from a panic from an OTA reboot.
-static const char* resetReasonText(esp_reset_reason_t r) {
+const char* resetReasonText(esp_reset_reason_t r) {
   switch (r) {
     case ESP_RST_POWERON:   return "poweron";
     case ESP_RST_EXT:       return "external";
@@ -837,6 +850,37 @@ static void handleScreenBmp() {
   screenCaptureEnd();
 }
 
+#if HAS_UI_LVGL
+// The frame on the large screen, as LVGL drew it.
+static void handleUiBmp() {
+  int16_t w, h;
+  const uint16_t* px = uiLvglFrame(&w, &h);
+  if (!px) { server.send(503, "text/plain", "No frame yet"); return; }
+  const uint32_t rowBytes = ((uint32_t)w * 3 + 3) & ~3u, total = 54 + rowBytes * h;
+  uint8_t* bmp = (uint8_t*)heap_caps_calloc(1, total, MALLOC_CAP_SPIRAM);
+  if (!bmp) { server.send(503, "text/plain", "Not enough PSRAM"); return; }
+  auto put32 = [&](int off, uint32_t v) { for (int i = 0; i < 4; i++) bmp[off + i] = (uint8_t)(v >> (8 * i)); };
+  bmp[0] = 'B'; bmp[1] = 'M'; bmp[26] = 1; bmp[28] = 24;
+  put32(2, total); put32(10, 54); put32(14, 40); put32(18, w); put32(22, h); put32(34, total - 54);
+  for (int y = 0; y < h; y++) {
+    uint8_t* o = bmp + 54 + (uint32_t)(h - 1 - y) * rowBytes;      // BMP rows run bottom-up
+    for (int x = 0; x < w; x++, o += 3) {
+      const uint16_t v = px[(uint32_t)y * w + x];
+      const uint8_t r = v >> 11 & 31, g = v >> 5 & 63, b = v & 31;
+      o[0] = b << 3 | b >> 2; o[1] = g << 2 | g >> 4; o[2] = r << 3 | r >> 2;
+    }
+  }
+  server.setContentLength(total);
+  server.send(200, "image/bmp", "");
+  const unsigned long t0 = millis();
+  for (uint32_t off = 0; off < total; off += 16384) {
+    if (!server.client().connected() || millis() - t0 > 8000) { server.client().stop(); break; }
+    server.sendContent((const char*)bmp + off, total - off < 16384 ? total - off : 16384);
+  }
+  heap_caps_free(bmp);
+}
+#endif
+
 static void handleDebugToggle() {
   if (server.hasArg("on")) {
     mqttDebugLog = (server.arg("on") == "1");
@@ -898,6 +942,9 @@ static void handleToggleSetting() {
   else if (key == "l8s")     dispSettings.landscape8Slots = on;
   else if (key == "p9s")     dispSettings.portrait9Slots = on;
   else if (key == "clkinfo") dispSettings.showClockInfo = on;
+#if HAS_UI_LVGL
+  else if (key == "uipanel") dispSettings.uiPanel = on;
+#endif
   else if (key == "amst")    dispSettings.amsTrayTypes = on;
   else if (key == "amsg")    dispSettings.amsGrams = on;
   else if (key == "btnpwr") {
@@ -1387,6 +1434,10 @@ static void handleLightSet() {
 static void handleBuzzerTest() {
   uint8_t snd = 0;
   if (server.hasArg("sound")) snd = server.arg("sound").toInt();
+#if AUDIO_HAS_VOLUME
+  // Heard before it is saved, like the edge glow test.
+  if (server.hasArg("vol")) buzzerSettings.volume = (uint8_t)constrain(server.arg("vol").toInt(), 0, 100);
+#endif
   if (snd <= 2) buzzerPlay((BuzzerEvent)snd);
   else if (snd == 4) buzzerPlay(BUZZ_BED_COOLDOWN);
   server.send(200, "application/json", "{\"status\":\"ok\"}");
@@ -1531,6 +1582,9 @@ static void handleSaveRotation() {
     uint8_t bp = server.arg("buzpin").toInt();
     if (bp > 0 && bp <= 48) buzzerSettings.pin = bp;
   }
+#if AUDIO_HAS_VOLUME
+  if (server.hasArg("buzvol")) buzzerSettings.volume = (uint8_t)constrain(server.arg("buzvol").toInt(), 0, 100);
+#endif
   if (server.hasArg("buzqs")) {
     int qs = server.arg("buzqs").toInt();
     if (qs >= 0 && qs <= 23) buzzerSettings.quietStartHour = qs;
@@ -1812,6 +1866,9 @@ static void handleSettingsExport() {
   disp["clockDateSize"] = dispSettings.clockDateSize;
   disp["hideClockDate"] = dispSettings.hideClockDate;
   disp["showClockInfo"] = dispSettings.showClockInfo;
+#if HAS_UI_LVGL
+  disp["uiPanel"] = dispSettings.uiPanel;
+#endif
   disp["amsTrayTypes"] = dispSettings.amsTrayTypes;
   disp["amsGrams"] = dispSettings.amsGrams;
   disp["landscape8Slots"] = dispSettings.landscape8Slots;
@@ -1941,6 +1998,9 @@ static void handleSettingsExport() {
   JsonObject buz = doc["buzzer"].to<JsonObject>();
   buz["enabled"] = buzzerSettings.enabled;
   buz["pin"] = buzzerSettings.pin;
+#if AUDIO_HAS_VOLUME
+  buz["volume"] = buzzerSettings.volume;
+#endif
   buz["quietStart"] = buzzerSettings.quietStartHour;
   buz["quietEnd"] = buzzerSettings.quietEndHour;
   buz["buttonClick"] = buzzerSettings.buttonClick;
@@ -2194,6 +2254,9 @@ static void handleSettingsImportFinish() {
     }
     if (disp["hideClockDate"].is<bool>()) dispSettings.hideClockDate = disp["hideClockDate"].as<bool>();
     if (disp["showClockInfo"].is<bool>()) dispSettings.showClockInfo = disp["showClockInfo"].as<bool>();
+#if HAS_UI_LVGL
+    if (disp["uiPanel"].is<uint8_t>()) dispSettings.uiPanel = disp["uiPanel"].as<uint8_t>() == 1;
+#endif
     if (disp["amsTrayTypes"].is<bool>())  dispSettings.amsTrayTypes = disp["amsTrayTypes"].as<bool>();
     if (disp["amsGrams"].is<bool>())      dispSettings.amsGrams = disp["amsGrams"].as<bool>();
     if (disp["landscape8Slots"].is<bool>()) dispSettings.landscape8Slots = disp["landscape8Slots"].as<bool>();
@@ -2372,6 +2435,9 @@ static void handleSettingsImportFinish() {
       uint8_t qe = buz["quietEnd"].as<uint8_t>();
       if (qe <= 23) buzzerSettings.quietEndHour = qe;
     }
+#if AUDIO_HAS_VOLUME
+    if (buz["volume"].is<uint8_t>())  buzzerSettings.volume = min<uint8_t>(buz["volume"].as<uint8_t>(), 100);
+#endif
     if (buz["buttonClick"].is<bool>()) buzzerSettings.buttonClick = buz["buttonClick"].as<bool>();
     if (buz["bedCooldownAlert"].is<bool>()) buzzerSettings.bedCooldownAlert = buz["bedCooldownAlert"].as<bool>();
     if (buz["bedCooldownThresholdC"].is<uint8_t>()) {
@@ -2526,10 +2592,10 @@ static void otaAutoTaskFn(void* param) {
   // core 0 hot enough that IDLE0 can be starved past the 5 s TWDT window,
   // especially on CYD (original ESP32 without S3's crypto accelerator).
   // The OTA task itself runs pinned to core 1 (see handleOtaAuto).
-  disableCore0WDT();
+  compatCore0Wdt(false);
 
   WiFiClientSecure client;
-  client.setCACertBundle(rootca_crt_bundle_start);
+  compatSetCaBundle(client);
 
   httpUpdate.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   httpUpdate.onProgress([](int cur, int total) {
@@ -2576,7 +2642,7 @@ static void otaAutoTaskFn(void* param) {
     }
   }
 
-  enableCore0WDT();
+  compatCore0Wdt(true);
   otaAutoInProgress = false;
   vTaskDelete(nullptr);
 }
@@ -2631,7 +2697,19 @@ static void handleOtaStatus() {
 }
 #endif // ENABLE_OTA_AUTO
 
-static void handleOtaUpload() {
+static int8_t otaUploadPct = -1;
+int otaUploadProgress() { return otaUploadPct; }
+
+// loop() is stuck in the upload, so the UI task gets its numbers from here.
+static void showOtaUpload(int pct) {
+  if (pct == otaUploadPct) return;
+  otaUploadPct = pct;
+#if HAS_UI_LVGL
+  uiLvglShowUpload();
+#endif
+}
+
+static void receiveOtaUpload() {
   HTTPUpload& upload = server.upload();
 
   if (upload.status == UPLOAD_FILE_START) {
@@ -2711,6 +2789,20 @@ static void handleOtaUpload() {
   }
 }
 
+static void handleOtaUpload() {
+  receiveOtaUpload();
+  const HTTPUpload& upload = server.upload();
+  if (upload.status == UPLOAD_FILE_END) {
+    showOtaUpload(otaError.length() ? -1 : 100);
+  } else if (!otaInProgress) {
+    showOtaUpload(-1);
+  } else {
+    const int total = server.clientContentLength();
+    const int pct = total > 0 ? (int)((uint64_t)upload.totalSize * 100 / total) : 0;
+    showOtaUpload(pct > 99 ? 99 : pct);
+  }
+}
+
 static void handleOtaFinish() {
   if (otaError.length() > 0) {
     String msg = "{\"status\":\"error\",\"message\":\"" + otaError + "\"}";
@@ -2744,7 +2836,7 @@ static const esp_partition_t* rollbackCandidate(String& fwVersion, const char** 
   if (esp_ota_get_partition_description(other, &desc) != ESP_OK) {
     *reason = "the other app slot is empty"; return nullptr;
   }
-  const esp_app_desc_t* run = esp_ota_get_app_description();
+  const esp_app_desc_t* run = compatAppDesc();
   if (strncmp(desc.project_name, run->project_name, sizeof(desc.project_name)) != 0) {
     *reason = "the other app slot holds something else"; return nullptr;
   }
@@ -2900,6 +2992,9 @@ void initWebServer() {
   onG("/debug", HTTP_GET, handleDebug);
   onG("/card.bmp", HTTP_GET, handleCardBmp);
   onG("/screen.bmp", HTTP_GET, handleScreenBmp);
+#if HAS_UI_LVGL
+  onG("/ui.bmp", HTTP_GET, handleUiBmp);
+#endif
   onG("/debug/toggle", HTTP_POST, handleDebugToggle);
   onG("/save/toggle", HTTP_POST, handleToggleSetting);
   onG("/glow/test", HTTP_POST, handleGlowTest);
@@ -2954,6 +3049,6 @@ void handleWebServer() {
 
   if (pendingRestartAt && millis() >= pendingRestartAt) {
     Serial.println("Deferred restart triggered");
-    ESP.restart();
+    compatRestart();
   }
 }

@@ -384,6 +384,23 @@ static void drawClockInfo(int sw, int sh, int clockBottom, uint16_t bg, uint16_t
   }
 }
 
+// The date as the user set it up; also used by the LVGL frontend.
+void clockDateText(const struct tm& now, char* out, size_t n) {
+  static const char* days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+  static const char* months[] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+  const int day = now.tm_mday;
+  const int mon = now.tm_mon + 1;
+  const int year = now.tm_year + 1900;
+  switch (netSettings.dateFormat) {
+    case 1:  snprintf(out, n, "%s %02d-%02d-%04d", days[now.tm_wday], day, mon, year); break;
+    case 2:  snprintf(out, n, "%s %02d/%02d/%04d", days[now.tm_wday], mon, day, year); break;
+    case 3:  snprintf(out, n, "%s %04d-%02d-%02d", days[now.tm_wday], year, mon, day); break;
+    case 4:  snprintf(out, n, "%s %d %s %04d", days[now.tm_wday], day, months[now.tm_mon], year); break;
+    case 5:  snprintf(out, n, "%s %s %d, %04d", days[now.tm_wday], months[now.tm_mon], day, year); break;
+    default: snprintf(out, n, "%s %02d.%02d.%04d", days[now.tm_wday], day, mon, year); break;
+  }
+}
+
 void drawClock() {
   struct tm now;
   if (!getLocalTime(&now, 0)) {
@@ -404,20 +421,8 @@ void drawClock() {
 
   // Date string is needed up-front: the effective date scale clamps on the
   // rendered width of the actual text.
-  static const char* days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-  static const char* months[] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
   char dateBuf[28];
-  const int day = now.tm_mday;
-  const int mon = now.tm_mon + 1;
-  const int year = now.tm_year + 1900;
-  switch (netSettings.dateFormat) {
-    case 1:  snprintf(dateBuf, sizeof(dateBuf), "%s %02d-%02d-%04d", days[now.tm_wday], day, mon, year); break;
-    case 2:  snprintf(dateBuf, sizeof(dateBuf), "%s %02d/%02d/%04d", days[now.tm_wday], mon, day, year); break;
-    case 3:  snprintf(dateBuf, sizeof(dateBuf), "%s %04d-%02d-%02d", days[now.tm_wday], year, mon, day); break;
-    case 4:  snprintf(dateBuf, sizeof(dateBuf), "%s %d %s %04d", days[now.tm_wday], day, months[now.tm_mon], year); break;
-    case 5:  snprintf(dateBuf, sizeof(dateBuf), "%s %s %d, %04d", days[now.tm_wday], months[now.tm_mon], day, year); break;
-    default: snprintf(dateBuf, sizeof(dateBuf), "%s %02d.%02d.%04d", days[now.tm_wday], day, mon, year); break;
-  }
+  clockDateText(now, dateBuf, sizeof(dateBuf));
 
   int dateFontH = 0;
   const int dateSizeIdx = getEffectiveDateSize(scale, digitH, dateBuf, &dateFontH);

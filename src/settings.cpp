@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "config.h"
+#include "core_compat.h"
 #include "button.h"
 #include "buzzer.h"
 #include "led.h"
@@ -201,7 +202,7 @@ void defaultDisplaySettings(DisplaySettings& ds) {
   ds.clockTimeSize = 0;        // Auto
   ds.clockDateSize = 0;        // Auto (match time size)
   ds.hideClockDate = false;
-  ds.showClockInfo = false;
+  ds.showClockInfo = HAS_UI_LVGL;   // there it is a status card per printer, not a footer
   ds.amsTrayTypes = true;       // default ON: preserves existing per-tray labels
   ds.amsGrams = false;          // default %: grams only on spools with a weight
   ds.buttonPowerControl = false;  // #136: default OFF (opt-in per device)
@@ -625,6 +626,9 @@ void loadSettings() {
   }
   dispSettings.hideClockDate = prefs.getBool("dsp_clkhd", def.hideClockDate);
   dispSettings.showClockInfo = prefs.getBool("dsp_clkif", def.showClockInfo);
+#if HAS_UI_LVGL
+  dispSettings.uiPanel = prefs.getUChar("dsp_uipnl", 0) == 1;
+#endif
   dispSettings.amsTrayTypes = prefs.getBool("dsp_amst", def.amsTrayTypes);
   dispSettings.amsGrams = prefs.getBool("dsp_amsg", def.amsGrams);
   dispSettings.buttonPowerControl = prefs.getBool("dsp_btpw", def.buttonPowerControl);
@@ -828,6 +832,8 @@ void loadSettings() {
     Serial.printf("Buzzer: migrated stale pin 26 -> %d\n", buzzerSettings.pin);
   }
 #endif
+  buzzerSettings.volume = prefs.getUChar("buz_vol", AUDIO_VOLUME_DEFAULT);
+  if (buzzerSettings.volume > 100) buzzerSettings.volume = 100;
   buzzerSettings.quietStartHour = prefs.getUChar("buz_qstart", 0);
   buzzerSettings.quietEndHour = prefs.getUChar("buz_qend", 0);
   buzzerSettings.buttonClick = prefs.getBool("buz_click", false);
@@ -1006,6 +1012,9 @@ void saveSettings() {
   prefs.putUChar("dsp_clkds", dispSettings.clockDateSize);
   prefs.putBool("dsp_clkhd", dispSettings.hideClockDate);
   prefs.putBool("dsp_clkif", dispSettings.showClockInfo);
+#if HAS_UI_LVGL
+  prefs.putUChar("dsp_uipnl", dispSettings.uiPanel);
+#endif
   prefs.putBool("dsp_amst", dispSettings.amsTrayTypes);
   prefs.putBool("dsp_amsg", dispSettings.amsGrams);
   prefs.putBool("dsp_btpw", dispSettings.buttonPowerControl);
@@ -1282,6 +1291,9 @@ void saveBuzzerSettings() {
   prefs.begin(NVS_NAMESPACE, false);
   prefs.putBool("buz_on", buzzerSettings.enabled);
   prefs.putUChar("buz_pin", buzzerSettings.pin);
+#if AUDIO_HAS_VOLUME
+  prefs.putUChar("buz_vol", buzzerSettings.volume);
+#endif
   prefs.putUChar("buz_qstart", buzzerSettings.quietStartHour);
   prefs.putUChar("buz_qend", buzzerSettings.quietEndHour);
   prefs.putBool("buz_click", buzzerSettings.buttonClick);
@@ -1346,7 +1358,7 @@ void resetSettings() {
   prefs.begin(NVS_NAMESPACE, false);
   prefs.clear();
   prefs.end();
-  ESP.restart();
+  compatRestart();
 }
 
 // ---------------------------------------------------------------------------
@@ -1443,7 +1455,7 @@ void getNvsUsage(uint16_t& used, uint16_t& freeEntries, uint16_t& total) {
 // still matches the image actually sitting there.
 void recordBootSlotVersion() {
   const esp_partition_t* run = esp_ota_get_running_partition();
-  const esp_app_desc_t*  d   = esp_ota_get_app_description();
+  const esp_app_desc_t*  d   = compatAppDesc();
   if (!run || !d) return;
 
   char key[16];

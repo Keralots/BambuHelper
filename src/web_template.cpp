@@ -382,6 +382,22 @@ static bool resolvePlaceholder(const char* name, String& out) {
 #endif
     return true;
   }
+  if (strcmp(name, "ISLVGL") == 0) { out = HAS_UI_LVGL ? "1" : "0"; return true; }
+  if (strcmp(name, "UI_PANEL_ROW") == 0) {
+#if HAS_UI_LVGL
+    out  = "<div class=\"field\"><label for=\"uipanel\">Panel above the AMS</label>";
+    out += "<select id=\"uipanel\" onchange=\"toggleSetting('uipanel',this.value)\">";
+    out += dispSettings.uiPanel ? "<option value=\"0\">" : "<option value=\"0\" selected>";
+    out += "Plate preview (temperature chart when there is no picture)</option>";
+    out += dispSettings.uiPanel ? "<option value=\"1\" selected>" : "<option value=\"1\">";
+    out += "Temperature chart</option></select>";
+    out += "<div class=\"hint\">A tap on the panel switches it for the current print. "
+           "The preview needs a Bambu Cloud sign-in. With three or more AMS units there is no room for it.</div></div>";
+#else
+    out = "";
+#endif
+    return true;
+  }
   if (strcmp(name, "AMSG_ROW") == 0) {
     // Only where filament left is printed as text: the Card style + AMS page,
     // and the 480x480 AMS gauge. The classic strips draw bars only.
@@ -801,6 +817,8 @@ static bool resolvePlaceholder(const char* name, String& out) {
 #endif
     return true;
   }
+  if (strcmp(name, "BUZ_VOL") == 0)       { out = String(buzzerSettings.volume); return true; }
+  if (strcmp(name, "AUDIO_VOL") == 0)     { out = AUDIO_HAS_VOLUME ? "1" : "0"; return true; }
   if (strcmp(name, "BUZ_QS") == 0)        { out = String(buzzerSettings.quietStartHour); return true; }
   if (strcmp(name, "BUZ_QE") == 0)        { out = String(buzzerSettings.quietEndHour); return true; }
   if (strcmp(name, "BUZ_CLICK") == 0)     { out = buzzerSettings.buttonClick ? "checked" : ""; return true; }

@@ -567,6 +567,7 @@ R"rawliteral(
     <div class="card-head"><div><h3>Style</h3><p>Which gauges show is set per printer under <a href="#" onclick="loadSection('printer');return false">Printer &rarr; Gauge Layout</a>.</p></div></div>
 %ROUND_SKIN_ROW%
 %CARD_SKIN_ROW%
+%UI_PANEL_ROW%
     <label class="check-row">
       <input type="checkbox" id="abar" value="1" %ABAR% onchange="toggleSetting('abar',this.checked)">
       <label for="abar">Animated progress bar (shimmer effect)</label>
@@ -789,10 +790,10 @@ R"rawliteral(
   </div>
 
   <div class="card">
-    <div class="card-head"><div><h3>Clock screen info</h3><p>Show each configured printer's name and LAN IP in a small footer on the idle/clock screen. Handy when you run several units side by side.</p></div></div>
+    <div class="card-head"><div><h3>Printers on the clock screen</h3><p>Adds a small footer with each configured printer's name and LAN IP. On the 7" boards it is a card per printer with its status and progress.</p></div></div>
     <label class="check-row">
       <input type="checkbox" id="clkinfo" value="1" %CLK_INFO% onchange="toggleSetting('clkinfo',this.checked)">
-      <label for="clkinfo">Show printer name &amp; IP on clock screen</label>
+      <label for="clkinfo">Show printers on the clock screen</label>
     </label>
   </div>
 
@@ -1012,6 +1013,10 @@ static const char PAGE_HTML_2[] PROGMEM = R"rawliteral(
         <input type="number" id="buzpin" class="mono" min="1" max="48" value="%BUZ_PIN%" style="max-width:120px">
       </div>
       <div id="buzFixedAudioInfo" class="help-text" style="display:none">Built-in sound hardware. No GPIO configuration needed.</div>
+      <div class="field" id="buzVolRow" style="display:none">
+        <label for="buzvol">Volume: <span id="buzVolVal">%BUZ_VOL%</span>%</label>
+        <input type="range" id="buzvol" min="0" max="100" step="5" value="%BUZ_VOL%" oninput="document.getElementById('buzVolVal').textContent=this.value">
+      </div>
       <div class="field">
         <label>Quiet hours (optional)</label>
         <div class="hstack" style="gap:var(--sp-2)">
@@ -1510,7 +1515,7 @@ R"rawliteral(
 <div class="scrim" id="scrim"></div>
 <div class="toast" id="toast" role="status" aria-live="polite">Saved!</div>
 
-<script>var DEV={board:'%BOARD%',fw:'%FW_VER%',flashMb:'%FLASHMB%',otaSlot:'%OTASLOT%',round:'%ISROUND%',fixedAudio:'%FIXED_AUDIO%',hmsFull:'%HMSFULL%',boardBtn:'%BOARDBTN%'};</script>
+<script>var DEV={board:'%BOARD%',fw:'%FW_VER%',flashMb:'%FLASHMB%',otaSlot:'%OTASLOT%',round:'%ISROUND%',lvgl:'%ISLVGL%',fixedAudio:'%FIXED_AUDIO%',audioVol:'%AUDIO_VOL%',hmsFull:'%HMSFULL%',boardBtn:'%BOARDBTN%'};</script>
 <script src="/app.js?v=%JSVER%"></script>
 </body>
 </html>

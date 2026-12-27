@@ -4,6 +4,7 @@
 // ===========================================================================
 #include "camera_client.h"
 #include "config.h"
+#include "core_compat.h"
 
 #if BOARD_HAS_CAMERA
 
@@ -217,7 +218,7 @@ void cameraService() {
       g_tls->setInsecure();
       g_tls->setTimeout(CAM_TLS_TIMEOUT_S);
     }
-    esp_task_wdt_reset();
+    compatWdtReset();
     if (!g_tls->connect(g_ip, CAM_PORT)) {
       teardownSocket();
       g_connectBackoffMs *= 2;

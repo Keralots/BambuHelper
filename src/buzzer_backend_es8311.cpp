@@ -4,7 +4,7 @@
 #if defined(BOARD_HAS_ES8311_AUDIO)
 
 #include <Wire.h>
-#include <driver/i2s.h>
+#include "audio_i2s_tx.h"
 #include <math.h>
 
 namespace {
@@ -34,8 +34,17 @@ constexpr uint8_t ES_REG_DAC_37 = 0x37;
 constexpr uint32_t kSampleRate     = 16000;
 constexpr size_t   kFramesPerChunk = 128;           // per DMA buffer
 constexpr size_t   kChunkSamples   = kFramesPerChunk * 2;  // stereo
-constexpr int16_t  kToneAmplitude  = 9000;
-constexpr uint8_t  kCodecVolume    = 75;            // percent
+#ifndef AUDIO_TONE_PEAK
+#define AUDIO_TONE_PEAK  9000
+#endif
+#ifndef AUDIO_CODEC_VOLUME
+#define AUDIO_CODEC_VOLUME  75
+#endif
+#ifndef AUDIO_PA_SETTLE_MS
+#define AUDIO_PA_SETTLE_MS  100
+#endif
+constexpr int16_t  kToneAmplitude  = AUDIO_TONE_PEAK;
+constexpr uint8_t  kCodecVolume    = AUDIO_CODEC_VOLUME;   // percent
 
 // Envelope for click-free transitions between tones
 constexpr uint16_t kEnvMax  = 256;
@@ -55,6 +64,7 @@ volatile uint16_t gCurrentFreq  = 0;
 volatile uint32_t gPhaseStep    = 0;
 volatile uint16_t gTargetGain   = 0;
 volatile uint16_t gCurrentGain  = 0;
+volatile int32_t  gPeak         = 0;
 
 // Internal state
 bool     gWireReady   = false;
@@ -116,40 +126,19 @@ bool esRead(uint8_t reg, uint8_t& val) {
 bool initI2s() {
   if (gI2sReady) return true;
 
-  i2s_config_t cfg = {};
-  cfg.mode            = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX);
-  cfg.sample_rate     = kSampleRate;
-  cfg.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
-  cfg.channel_format  = I2S_CHANNEL_FMT_RIGHT_LEFT;
-  cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
-  cfg.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
-  cfg.dma_buf_count   = 6;
-  cfg.dma_buf_len     = kFramesPerChunk;
-  cfg.use_apll        = false;
-  cfg.tx_desc_auto_clear = true;
-  cfg.fixed_mclk      = kSampleRate * 256;
-  cfg.mclk_multiple   = I2S_MCLK_MULTIPLE_256;
-  cfg.bits_per_chan    = I2S_BITS_PER_CHAN_16BIT;
-
-  if (i2s_driver_install((i2s_port_t)AUDIO_I2S_PORT, &cfg, 0, nullptr) != ESP_OK) {
-    Serial.println("ES8311: i2s_driver_install failed");
+  I2sTxConfig cfg = {};
+  cfg.port         = AUDIO_I2S_PORT;
+  cfg.sampleRate   = kSampleRate;
+  cfg.mclk         = AUDIO_I2S_MCLK;
+  cfg.bclk         = AUDIO_I2S_BCLK;
+  cfg.lrc          = AUDIO_I2S_LRC;
+  cfg.dout         = AUDIO_I2S_DOUT;
+  cfg.dmaBufCount  = 6;
+  cfg.dmaBufFrames = kFramesPerChunk;
+  if (!i2sTxBegin(cfg)) {
+    Serial.println("ES8311: I2S init failed");
     return false;
   }
-
-  i2s_pin_config_t pins = {};
-  pins.mck_io_num    = AUDIO_I2S_MCLK;
-  pins.bck_io_num    = AUDIO_I2S_BCLK;
-  pins.ws_io_num     = AUDIO_I2S_LRC;
-  pins.data_out_num  = AUDIO_I2S_DOUT;
-  pins.data_in_num   = I2S_PIN_NO_CHANGE;
-
-  if (i2s_set_pin((i2s_port_t)AUDIO_I2S_PORT, &pins) != ESP_OK) {
-    Serial.println("ES8311: i2s_set_pin failed");
-    i2s_driver_uninstall((i2s_port_t)AUDIO_I2S_PORT);
-    return false;
-  }
-
-  i2s_zero_dma_buffer((i2s_port_t)AUDIO_I2S_PORT);
   gI2sReady = true;
   return true;
 }
@@ -246,7 +235,7 @@ void fillChunk(int16_t* out) {
     if (gCurrentGain > 0 && step != 0) {
       uint8_t idx = (uint8_t)(gPhase >> 24);
       int32_t raw = gWaveTable[idx];
-      int64_t scaled = (int64_t)raw * kToneAmplitude * gCurrentGain;
+      int64_t scaled = (int64_t)raw * gPeak * gCurrentGain;
       sample = (int16_t)(scaled / ((int64_t)32767 * kEnvMax));
       gPhase += step;
     }
@@ -264,9 +253,7 @@ void audioTask(void*) {
 
   while (!gShutdownRequested) {
     fillChunk(chunk);
-    size_t written = 0;
-    i2s_write((i2s_port_t)AUDIO_I2S_PORT, chunk, sizeof(chunk),
-              &written, pdMS_TO_TICKS(50));
+    i2sTxWrite(chunk, sizeof(chunk), 50);
   }
 
   // Clean self-exit
@@ -295,7 +282,7 @@ void ensureTaskStarted() {
 // audibly clipped while immediately repeated sounds played fine. The delay is
 // invisible to melody timing (buzzer.cpp arms the step timer after this
 // returns), it only postpones the first sound's onset.
-constexpr uint32_t kPaSettleMs = 100;
+constexpr uint32_t kPaSettleMs = AUDIO_PA_SETTLE_MS;
 
 bool ensureAudioRunning() {
   if (gAudioState == AUDIO_RUNNING) return true;
@@ -321,7 +308,7 @@ void shutdownAudio() {
   // Signal task to stop cooperatively
   gShutdownRequested = true;
 
-  // Wait for task to finish current i2s_write and self-exit
+  // Wait for task to finish current I2S write and self-exit
   if (gTaskStarted && gAudioTask != nullptr) {
     uint32_t waitStart = millis();
     while (gTaskStarted && (millis() - waitStart < 100)) {
@@ -340,8 +327,7 @@ void shutdownAudio() {
 
   // Tear down I2S
   if (gI2sReady) {
-    i2s_zero_dma_buffer((i2s_port_t)AUDIO_I2S_PORT);
-    i2s_driver_uninstall((i2s_port_t)AUDIO_I2S_PORT);
+    i2sTxEnd();
     gI2sReady = false;
   }
 
@@ -385,6 +371,7 @@ void buzzerBackendInit() {
 
 void buzzerBackendApplyStep(uint16_t freq) {
   if (freq > 0) {
+    gPeak = audioTonePeak(kToneAmplitude);
     if (!ensureAudioRunning()) return;
     gIdleStartMs = 0;  // reset idle timer
     if (gPhaseStep == 0) {

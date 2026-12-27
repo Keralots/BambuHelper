@@ -1,0 +1,153 @@
+#include "config.h"
+#if HAS_UI_LVGL
+
+#include "screen_message.h"
+#include <initializer_list>
+#include <stdio.h>
+#include <string.h>
+
+LV_FONT_DECLARE(ui_font_16)
+LV_FONT_DECLARE(ui_font_22)
+LV_FONT_DECLARE(ui_font_32)
+LV_FONT_DECLARE(ui_font_44)
+LV_FONT_DECLARE(ui_font_clock)
+
+static const int W = 1024, H = 600, QR = 280, QUIET = 24, SIDE = QR + 2 * QUIET, BAR_W = 560;
+
+static struct {
+  lv_obj_t *screen, *body, *title, *big, *digits, *art, *spinner, *bar, *fill, *ring, *pct;
+  lv_obj_t *line[UI_MESSAGE_LINES], *side, *qr, *hint;
+  char      code[160];
+} ui;
+
+static lv_obj_t* box(lv_obj_t* parent, int w, int h) {
+  lv_obj_t* o = lv_obj_create(parent);
+  lv_obj_remove_style_all(o);
+  lv_obj_remove_flag(o, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+  lv_obj_set_size(o, w, h);
+  return o;
+}
+
+static lv_obj_t* text(lv_obj_t* parent, const lv_font_t* font) {
+  lv_obj_t* l = lv_label_create(parent);
+  lv_obj_set_style_text_font(l, font, 0);
+  lv_label_set_text(l, "");
+  return l;
+}
+
+static void show(lv_obj_t* o, bool on) {
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) != on) return;
+  if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void setText(lv_obj_t* l, const char* t, uint32_t color) {
+  if (strcmp(lv_label_get_text(l), t)) lv_label_set_text(l, t);
+  const lv_color_t c = lv_color_hex(color);
+  if (!lv_color_eq(lv_obj_get_style_text_color(l, LV_PART_MAIN), c)) lv_obj_set_style_text_color(l, c, 0);
+  show(l, t[0]);
+}
+
+static void setBg(lv_obj_t* o, uint32_t color) {
+  const lv_color_t c = lv_color_hex(color);
+  if (lv_obj_get_style_bg_opa(o, LV_PART_MAIN) == LV_OPA_COVER && lv_color_eq(lv_obj_get_style_bg_color(o, LV_PART_MAIN), c)) return;
+  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(o, c, 0);
+}
+
+static void setArcColor(lv_obj_t* arc, uint32_t color, lv_part_t part) {
+  const lv_color_t c = lv_color_hex(color);
+  if (!lv_color_eq(lv_obj_get_style_arc_color(arc, part), c)) lv_obj_set_style_arc_color(arc, c, part);
+}
+
+lv_obj_t* messageCreate() {
+  memset(&ui, 0, sizeof(ui));
+  ui.screen = lv_obj_create(nullptr);
+  lv_obj_remove_flag(ui.screen, LV_OBJ_FLAG_SCROLLABLE);
+
+  ui.body = box(ui.screen, W, H);
+  lv_obj_set_flex_flow(ui.body, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(ui.body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  ui.title = text(ui.body, &ui_font_32);
+  ui.big = text(ui.body, &ui_font_44);
+  ui.digits = text(ui.body, &ui_font_clock);
+  ui.art = box(ui.body, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  ui.spinner = lv_spinner_create(ui.art);
+  lv_obj_remove_style_all(ui.spinner);
+  lv_obj_remove_flag(ui.spinner, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(ui.spinner, 96, 96);
+  lv_spinner_set_anim_params(ui.spinner, 1200, 90);
+  ui.bar = box(ui.art, BAR_W, 20);
+  lv_obj_set_style_radius(ui.bar, 10, 0);
+  ui.fill = box(ui.bar, 0, 20);
+  lv_obj_set_style_radius(ui.fill, 10, 0);
+  ui.ring = lv_arc_create(ui.art);
+  lv_obj_remove_style_all(ui.ring);
+  lv_obj_remove_flag(ui.ring, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(ui.ring, 190, 190);
+  lv_arc_set_bg_angles(ui.ring, 0, 360);
+  lv_arc_set_rotation(ui.ring, 270);
+  for (lv_obj_t* a : {ui.spinner, ui.ring})
+    for (lv_part_t p : {(lv_part_t)LV_PART_MAIN, (lv_part_t)LV_PART_INDICATOR}) {
+      lv_obj_set_style_arc_width(a, a == ui.ring ? 26 : 12, p);
+      lv_obj_set_style_arc_opa(a, LV_OPA_COVER, p);
+    }
+  ui.pct = text(ui.body, &ui_font_44);
+  for (lv_obj_t*& l : ui.line) l = text(ui.body, &ui_font_22);
+  for (lv_obj_t* l : {ui.big, ui.digits, ui.art, ui.pct}) lv_obj_set_style_margin_top(l, 20, 0);
+  lv_obj_set_style_margin_top(ui.line[0], 26, 0);
+  for (int i = 1; i < UI_MESSAGE_LINES; i++) lv_obj_set_style_margin_top(ui.line[i], 8, 0);
+
+  ui.side = box(ui.screen, SIDE, LV_SIZE_CONTENT);
+  lv_obj_align(ui.side, LV_ALIGN_RIGHT_MID, -72, 0);
+  lv_obj_set_flex_flow(ui.side, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(ui.side, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(ui.side, 16, 0);
+  ui.qr = lv_qrcode_create(ui.side);
+  lv_qrcode_set_size(ui.qr, QR);
+  lv_qrcode_set_dark_color(ui.qr, lv_color_black());
+  lv_qrcode_set_light_color(ui.qr, lv_color_white());
+  lv_obj_set_style_border_color(ui.qr, lv_color_white(), 0);
+  lv_obj_set_style_border_width(ui.qr, QUIET, 0);
+  ui.hint = text(ui.side, &ui_font_16);
+  return ui.screen;
+}
+
+void messageUpdate(const UiMessage& m) {
+  setBg(ui.screen, m.bg);
+  setText(ui.title, m.title, m.titleColor);
+  setText(ui.big, m.digits ? "" : m.big, m.bigColor);
+  setText(ui.digits, m.digits ? m.big : "", m.bigColor);
+  for (int i = 0; i < UI_MESSAGE_LINES; i++) setText(ui.line[i], m.line[i], m.lineColor[i]);
+
+  show(ui.art, m.art != UI_ART_NONE);
+  show(ui.spinner, m.art == UI_ART_SPINNER);
+  show(ui.bar, m.art == UI_ART_BAR);
+  show(ui.ring, m.art == UI_ART_RING);
+  setArcColor(ui.spinner, m.track, LV_PART_MAIN);
+  setArcColor(ui.spinner, m.accent, LV_PART_INDICATOR);
+  setArcColor(ui.ring, m.track, LV_PART_MAIN);
+  setArcColor(ui.ring, m.accent, LV_PART_INDICATOR);
+  setBg(ui.bar, m.track);
+  setBg(ui.fill, m.accent);
+  const float v = m.value < 0 ? 0 : m.value > 1 ? 1 : m.value;
+  const int w = (int)(BAR_W * v + 0.5f), deg = (int)(360 * v + 0.5f);
+  if (lv_obj_get_style_width(ui.fill, LV_PART_MAIN) != w) lv_obj_set_width(ui.fill, w);
+  if (lv_arc_get_angle_end(ui.ring) != deg) lv_arc_set_angles(ui.ring, 0, deg);
+  lv_obj_set_style_arc_opa(ui.ring, deg ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_INDICATOR);
+  char b[8] = "";
+  if (m.art == UI_ART_BAR) snprintf(b, sizeof(b), "%d%%", (int)(v * 100 + 0.5f));
+  setText(ui.pct, b, m.text);
+
+  // With a code the text moves to the left of it.
+  const int bodyW = m.qr[0] ? W - SIDE - 72 : W;
+  if (lv_obj_get_style_width(ui.body, LV_PART_MAIN) != bodyW) lv_obj_set_width(ui.body, bodyW);
+  show(ui.side, m.qr[0]);
+  setText(ui.hint, m.qrHint, m.dim);
+  if (m.qr[0] && strcmp(ui.code, m.qr)) {
+    snprintf(ui.code, sizeof(ui.code), "%s", m.qr);
+    lv_qrcode_update(ui.qr, m.qr, (uint32_t)strlen(m.qr));
+  }
+}
+
+#endif  // HAS_UI_LVGL
