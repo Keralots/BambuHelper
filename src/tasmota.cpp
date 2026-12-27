@@ -73,6 +73,8 @@ struct TasmotaPlugRuntime {
   float    totalKwh;
   float    printStartTotalKwh;
   float    printUsedKwh;
+  uint32_t jobKey;          // print whose baseline is in NVS (0 = not looked up yet)
+  bool     mayResume;       // the print may have started before we were watching
   uint32_t lastOkMs;        // millis() of last successful poll
   uint32_t nextPollMs;
   uint8_t  failCount;
@@ -111,6 +113,29 @@ static float loadLastPrintKwh(uint8_t i) {
   float v = p.getFloat(key, -1.0f);
   p.end();
   return v;
+}
+
+// Baseline of the running print (tsm{i}_pb): job key << 32 | float bits. One
+// entry, so key and value cannot come from two different prints.
+static void persistPrintBaseline(uint8_t i, uint32_t job, float kwh) {
+  uint32_t bits; memcpy(&bits, &kwh, sizeof(bits));
+  Preferences p;
+  if (!p.begin(NVS_NAMESPACE, false)) return;
+  char key[12]; snprintf(key, sizeof(key), "tsm%u_pb", (unsigned)i);
+  p.putULong64(key, ((uint64_t)job << 32) | bits);
+  p.end();
+}
+
+static float loadPrintBaseline(uint8_t i, uint32_t job) {
+  Preferences p;
+  if (!p.begin(NVS_NAMESPACE, true)) return -1.0f;
+  char key[12]; snprintf(key, sizeof(key), "tsm%u_pb", (unsigned)i);
+  uint64_t v = p.getULong64(key, 0);
+  p.end();
+  if ((uint32_t)(v >> 32) != job) return -1.0f;
+  uint32_t bits = (uint32_t)v;
+  float kwh; memcpy(&kwh, &bits, sizeof(kwh));
+  return kwh;
 }
 
 // ---------------------------------------------------------------------------
@@ -799,6 +824,7 @@ static void resetRuntime() {
     g_rt[i].yesterdayKwh       = -1.0f;
     g_rt[i].totalKwh           = -1.0f;
     g_rt[i].printStartTotalKwh = -1.0f;
+    g_rt[i].mayResume          = true;
     g_rt[i].printUsedKwh       = loadLastPrintKwh(i);   // -1.0f if never recorded
     g_rt[i].lastOkMs           = 0;
     g_rt[i].nextPollMs         = 0;
@@ -873,9 +899,11 @@ void tasmotaInit() {
 // ---------------------------------------------------------------------------
 //  Print start/end marks (per-plug)
 // ---------------------------------------------------------------------------
-void tasmotaMarkPrintStart(uint8_t i) {
+void tasmotaMarkPrintStart(uint8_t i, bool mayResume) {
   if (i >= TASMOTA_PLUG_COUNT) return;
   if (!tasmotaSettings[i].enabled) return;
+  g_rt[i].jobKey    = 0;
+  g_rt[i].mayResume = mayResume;
   if (g_rt[i].totalKwh < 0.0f) {
     // No successful poll yet — refuse to baseline. markEnd will see start<0
     // and skip persisting a bogus 0-kWh print.
@@ -887,6 +915,36 @@ void tasmotaMarkPrintStart(uint8_t i) {
   g_rt[i].printStartTotalKwh = g_rt[i].totalKwh;
   g_rt[i].printUsedKwh = -1.0f;
   Serial.printf("[Power %u] Print start marked, Total=%.3fkWh\n", i, g_rt[i].totalKwh);
+}
+
+static uint32_t hashStr(uint32_t h, const char* s) {
+  do { h = (h ^ (uint8_t)*s) * 16777619UL; } while (*s++);
+  return h;
+}
+
+void tasmotaTrackPrint(uint8_t i, const char* taskId, const char* name) {
+  if (i >= TASMOTA_PLUG_COUNT || !tasmotaSettings[i].enabled) return;
+  TasmotaPlugRuntime& rt = g_rt[i];
+  // The plug is part of the key: another plug has another odometer.
+  uint32_t job = hashStr(2166136261UL, tasmotaSettings[i].ip);
+  job = (job ^ tasmotaSettings[i].plugOutlet) * 16777619UL;
+  job = (job ^ tasmotaSettings[i].plugOutletExtra) * 16777619UL;
+  job = hashStr(hashStr(job, taskId), name);
+  if (job == 0) job = 1;
+  if (job == rt.jobKey) return;
+  rt.jobKey = job;
+
+  if (rt.mayResume) {
+    rt.mayResume = false;
+    float base = loadPrintBaseline(i, job);
+    if (base >= 0.0f && (rt.totalKwh < 0.0f || base <= rt.totalKwh)) {
+      rt.printStartTotalKwh = base;
+      rt.printUsedKwh = -1.0f;
+      Serial.printf("[Power %u] Print resumed, start Total=%.3fkWh\n", i, base);
+      return;
+    }
+  }
+  if (rt.printStartTotalKwh >= 0.0f) persistPrintBaseline(i, job, rt.printStartTotalKwh);
 }
 
 void tasmotaMarkPrintEnd(uint8_t i) {

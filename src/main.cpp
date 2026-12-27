@@ -1853,8 +1853,9 @@ static void handleGcodeStateTransitions() {
         bool wasPrinting = isPrintingGcodeState(prevGcodeStateId[i]);
         bool isPrinting  = isPrintingGcodeState(ps.gcodeStateId);
         if (isPrinting && !wasPrinting) {
-          tasmotaMarkPrintStart(plug);
+          tasmotaMarkPrintStart(plug, prevGcodeStateId[i] == GCODE_UNKNOWN);
         }
+        if (isPrinting && ps.taskId[0]) tasmotaTrackPrint(plug, ps.taskId, ps.subtaskName);
         if (ps.gcodeStateId == GCODE_FINISH && prevGcodeStateId[i] != GCODE_FINISH) {
           tasmotaMarkPrintEnd(plug);
         }
