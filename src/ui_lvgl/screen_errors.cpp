@@ -115,6 +115,7 @@ lv_obj_t* errorsCreate(void (*onClose)()) {
 
   ui.side = box(ui.screen, SIDE_W, LV_SIZE_CONTENT);
   lv_obj_set_pos(ui.side, SIDE_X, LIST_Y);
+  lv_obj_add_flag(ui.side, LV_OBJ_FLAG_HIDDEN);    // until there is an address to scan
   lv_obj_set_flex_flow(ui.side, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(ui.side, 16, 0);
   ui.qr = lv_qrcode_create(ui.side);

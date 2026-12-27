@@ -78,7 +78,8 @@ static std::atomic<bool> s_toClassic{false};         // waiting for loop() to re
 static std::atomic<bool> s_classicFresh{false};      // ... which it has
 static bool      s_sendingInFrame = false;           // UI task
 static std::atomic<bool> s_sendingShown{false};      // "Sending..." was presented
-static uint32_t  s_tapUntil = 0;                     // a button of ours stands in for a classic tap
+static bool      s_tapOn = false;                    // a button of ours stands in for a classic tap
+static uint32_t  s_tapAt = 0;
 static std::atomic<const uint16_t*> s_front{nullptr};
 
 static bool s_touched = false;           // UI task only, as are the coordinates
@@ -145,7 +146,8 @@ static void pollTouch() {
   }
   s_touched = tp.isDown;
   s_ownTouch = own;
-  s_canvasTouch = (s_touched && !own) || (int32_t)(s_tapUntil - millis()) > 0 ? UiTouch::Down : UiTouch::Up;
+  if (s_tapOn && millis() - s_tapAt >= 150) s_tapOn = false;
+  s_canvasTouch = (s_touched && !own) || s_tapOn ? UiTouch::Down : UiTouch::Up;
 }
 
 static void indevCb(lv_indev_t*, lv_indev_data_t* data) {
@@ -178,7 +180,7 @@ static void placeClassic() {
 }
 
 // loop() owns the error screen's state: close it the way a tap does.
-static void errorsClosed() { s_tapUntil = millis() + 150; }
+static void errorsClosed() { s_tapAt = millis(); s_tapOn = true; }
 
 static void nameTapped() { s_nerd = true; placeClassic(); }
 static void backTapped(lv_event_t*) { s_nerd = false; placeClassic(); }
@@ -236,6 +238,7 @@ static void buildScreen() {
 
   s_dot = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(s_dot);
+  lv_obj_remove_flag(s_dot, LV_OBJ_FLAG_CLICKABLE);   // it sits under the finger: must not take the press
   lv_obj_set_size(s_dot, 24, 24);
   lv_obj_set_style_radius(s_dot, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_style_border_width(s_dot, 3, 0);
