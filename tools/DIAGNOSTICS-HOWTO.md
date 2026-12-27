@@ -10,7 +10,8 @@ it for analysis.
    from this folder to your Desktop or any folder you can find.
 
    First time only: Windows may show "Windows protected your PC". Click **More info**,
-   then **Run anyway**. This is normal for unsigned tools.
+   then **Run anyway**. This is normal for unsigned tools. To be sure you have the
+   real file, compare its checksum first - see [Troubleshooting](#troubleshooting).
 
 **2.** Double-click the exe. An app window opens - no terminal, no commands.
 
@@ -72,8 +73,12 @@ LAN mode, which needs no account.
 
 - **"Windows protected your PC":** click **More info** then **Run anyway**. The exe is
   unsigned because code signing certificates cost money; this is expected.
-- **Antivirus blocks the exe:** add an exception, or use the Mac/Linux Python path above
-  on a different machine.
+- **Is this the real file?** In PowerShell run
+  `Get-FileHash .\BambuHelper-CompanionTool.exe` and compare the result with
+  [`BambuHelper-CompanionTool.exe.sha256`](BambuHelper-CompanionTool.exe.sha256) in this
+  folder. Do not run a file that does not match.
+- **Antivirus blocks the exe:** leave the protection on and run the tool from source
+  instead - the Python path above works on Windows too.
 - **The window is blank or never appears:** on Windows 10 the app needs Microsoft's
   Edge WebView2 runtime. Install it, or run the exe with `--browser` to use your
   normal browser instead.
