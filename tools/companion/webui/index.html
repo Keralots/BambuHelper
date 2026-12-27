@@ -130,7 +130,19 @@
               <input type="email" id="email" autocomplete="username" placeholder="you@example.com">
             </div>
           </div>
-          <div class="field">
+          <div class="choice-grid">
+            <label class="choice">
+              <input type="radio" name="lmethod" value="code" checked>
+              <span class="choice-title">Email code</span>
+              <p>Bambu mails you a 6-digit code. No password is typed or sent.</p>
+            </label>
+            <label class="choice">
+              <input type="radio" name="lmethod" value="password">
+              <span class="choice-title">Password</span>
+              <p>For accounts without an authenticator app.</p>
+            </label>
+          </div>
+          <div class="field hidden" id="password-field">
             <label for="password">Password</label>
             <div class="pw-wrap">
               <input type="password" id="password" autocomplete="current-password" placeholder="Your Bambu Lab password">
@@ -140,7 +152,7 @@
           </div>
           <p class="banner" id="login-msg"></p>
           <div class="row">
-            <button class="btn" id="btn-login" type="button">Sign in</button>
+            <button class="btn" id="btn-login" type="button">Send code</button>
             <span class="spinner hidden" id="login-spin"></span>
           </div>
         </div>
@@ -324,10 +336,10 @@
       <section class="card">
         <div class="card-head"><div><h3>Cloud sign-in fails</h3></div></div>
         <ul class="checklist">
-          <li><strong>HTTP 403 with "CSRF".</strong> You are on an old build. Bambu added a CSRF check to the 2FA step in mid-2026. Grab the current Companion Tool.</li>
-          <li><strong>HTTP 403 or 429 otherwise.</strong> Bambu's servers refused the request. Repeated attempts can cause that, so wait a few minutes before trying again.</li>
+          <li><strong>HTTP 403 or 429.</strong> Bambu's servers refused the request. Repeated attempts can cause that, so wait a few minutes before trying again.</li>
           <li><strong>Wrong region.</strong> An account created in China cannot sign in against the US/EU servers, and the other way round.</li>
-          <li><strong>Still refused.</strong> Sign in on the BambuHelper device itself with an emailed code, or use LAN mode, which needs no account.</li>
+          <li><strong>Authenticator app on the account.</strong> Sign in with the email code; the password route cannot answer the authenticator step.</li>
+          <li><strong>Still refused.</strong> Use LAN mode, which needs no account.</li>
         </ul>
       </section>
 

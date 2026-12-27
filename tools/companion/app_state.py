@@ -138,7 +138,6 @@ class AppState:
         self._lock = threading.Lock()
         # Cloud login flow
         self._region = "us"
-        self._tfa_key = ""
         self._email = ""
         self._token = ""
         self._user_id = ""
@@ -156,19 +155,13 @@ class AppState:
         with self._lock:
             self._email = email
             self._region = region
-            self._tfa_key = ""
             self._token = ""
             self._user_id = ""
             self._devices = []
 
-    def set_tfa_key(self, key):
-        with self._lock:
-            self._tfa_key = key or ""
-
     def get_login_context(self):
         with self._lock:
-            return {"email": self._email, "region": self._region,
-                    "tfa_key": self._tfa_key}
+            return {"email": self._email, "region": self._region}
 
     def set_session(self, token, user_id, devices):
         with self._lock:
@@ -213,5 +206,4 @@ class AppState:
             self._token = ""
             self._user_id = ""
             self._devices = []
-            self._tfa_key = ""
             self._printer = None

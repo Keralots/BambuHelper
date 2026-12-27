@@ -16,8 +16,9 @@ it for analysis.
 
 **3.** On the **Set up a device** page, pick your printer first:
 
-  - **Cloud** - sign in with your Bambu Lab email and password (plus a 2FA code
-    if your account uses one), then choose your printer from the list
+  - **Cloud** - type your Bambu Lab email, enter the code Bambu mails you, then
+    choose your printer from the list. A password works too, on accounts
+    without an authenticator app
   - **LAN** - enter the printer's IP, Access Code, and Serial Number
     (all visible on the printer LCD under Settings)
 
@@ -55,14 +56,10 @@ version, run `python tools/bambu_diag.py`.
 
 ## Cloud login fails with "HTTP 403"
 
-If it says `CSRF error`, you are on an old build. Bambu added a CSRF check to
-the 2FA step in mid-2026 and it broke every version before that; current
-versions handle it. Update the tool.
-
-Otherwise Bambu's servers refused the request. Repeated attempts can cause
-that, so wait a few minutes before trying again. If it keeps happening, sign in
-on the BambuHelper device itself (**Printer -> Bambu Cloud -> Email code**), or
-use LAN mode, which needs no account.
+Bambu's servers refused the request. Repeated attempts can cause that, so wait a
+few minutes before trying again. Use the **Email code** option - accounts with an
+authenticator app cannot sign in with a password here. If it keeps happening, use
+LAN mode, which needs no account.
 
 ## Privacy note
 
@@ -82,8 +79,8 @@ use LAN mode, which needs no account.
   normal browser instead.
 - **LAN mode "TCP fail":** printer and computer must be on the same WiFi/network, and
   LAN Only Mode must be enabled on the printer (Settings > LAN Only Mode).
-- **Cloud login fails:** double-check email/password by logging into bambulab.com in a
-  browser. If you use 2FA, have your authenticator app or email ready.
+- **Cloud login fails:** check the email address and the region, and look for the code in
+  your spam folder.
 
 ## What the Companion Tool also does
 
