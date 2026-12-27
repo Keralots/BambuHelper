@@ -532,7 +532,7 @@ Install [PlatformIO](https://platformio.org/) (the VS Code extension is enough) 
 | **core4** - Arduino 4.0 / ESP-IDF 6.1 | `ws_lcd_200`, `ws_lcd_154`, `ws_lcd_280`, `ws_lcd_350`, `ws_lcd_28c`, `ws_amoled_175`, `ws_p4_7b`, `viewe_p4_7`, `jc3248w535`, `es3n28p`, `es3c35p`, `sc05_x`, `freenove_fnk0104s`, `wt32_sc01_plus` | see below |
 | **core2** - Arduino 2.0.17 / ESP-IDF 4.4 | all others, including the DIY envs | `.pio/build/<env>/firmware.bin` |
 
-> **Do not use the PlatformIO Build / Upload buttons in VS Code, or a plain `pio run -e <env>`, for a core4 board.** Both toolchains would then share one package folder and break each other. The commands below keep them apart. For core2 boards the buttons work as usual.
+> **Do not use the PlatformIO Build / Upload buttons in VS Code, or a plain `pio run -e <env>`, for a core4 board.** Both toolchains would then share one package folder and break each other. The commands below keep them apart. For core2 boards the buttons work as usual. If you see `IncompatiblePlatform ... depends on PlatformIO Core >=6.2.0`, upgrading PlatformIO alone is not the fix - use the commands below.
 
 **Windows** - one script for every board. It picks the toolchain and installs what is missing on first use. Run it in the project folder:
 
