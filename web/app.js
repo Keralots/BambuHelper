@@ -484,7 +484,7 @@ function cloudLogout(){
 
 
 
-var clLoginMode = 'password';
+var clLoginMode = 'code';
 
 /* This file is shared by every board, but the sign-in markup is not: boards
    without the flow render the token block alone and no method picker. Bail out

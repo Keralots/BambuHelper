@@ -192,6 +192,7 @@ static const char PAGE_HTML_1[] PROGMEM = R"rawliteral(
   <div class="sidebar-footer">
     <div>BambuHelper</div>
     <div style="margin-top:2px">%BOARD% &middot; %FW_VER%</div>
+    <div style="margin-top:6px">Independent project, not affiliated with Bambu Lab</div>
   </div>
 </aside>
 
@@ -296,11 +297,11 @@ R"rawliteral(
       </div>
 
       <div id="cl_signinWrap" style="margin-top:var(--sp-3)">
-        <p class="small text-dim" style="margin:0 0 var(--sp-3);line-height:1.6">The device signs in and fetches the token itself. This page has no password and runs over plain HTTP, so what you type here crosses your network unencrypted - use it on a network you trust.</p>
+        <p class="small text-dim" style="margin:0 0 var(--sp-3);line-height:1.6">The device signs in and fetches the token itself. This page runs over plain HTTP, so what you type here crosses your network unencrypted. The email code is the safer choice: it works once, a password keeps working. BambuHelper is an independent project, not made or endorsed by Bambu Lab.</p>
 
         <div class="seg" style="margin-bottom:var(--sp-3)">
-          <button type="button" id="cl-mode-pass-btn" aria-pressed="true" onclick="clSetLoginMode('password')">Password</button>
-          <button type="button" id="cl-mode-code-btn" aria-pressed="false" onclick="clSetLoginMode('code')">Email code</button>
+          <button type="button" id="cl-mode-code-btn" aria-pressed="true" onclick="clSetLoginMode('code')">Email code</button>
+          <button type="button" id="cl-mode-pass-btn" aria-pressed="false" onclick="clSetLoginMode('password')">Password</button>
         </div>
 
         <div class="field">
@@ -308,7 +309,7 @@ R"rawliteral(
           <input type="email" id="cl_email" data-nodirty placeholder="you@example.com" autocomplete="username">
         </div>
 
-        <div id="cl_passWrap">
+        <div id="cl_passWrap" style="display:none">
           <div class="field" style="margin-top:var(--sp-3)">
             <label for="cl_pass">Password</label>
             <input type="password" id="cl_pass" data-nodirty autocomplete="current-password">
@@ -320,7 +321,7 @@ R"rawliteral(
         </div>
 
         <div class="hstack" style="gap:var(--sp-3);margin-top:var(--sp-3);flex-wrap:wrap">
-          <button type="button" class="btn btn-primary btn-sm" id="cl_signinBtn" onclick="cloudSignIn()">Sign in</button>
+          <button type="button" class="btn btn-primary btn-sm" id="cl_signinBtn" onclick="cloudSignIn()">Email me a code</button>
           <span id="cl_loginMsg" class="small text-dim" role="status" aria-live="polite"></span>
         </div>
 
