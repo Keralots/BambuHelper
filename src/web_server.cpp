@@ -944,6 +944,7 @@ static void handleToggleSetting() {
   else if (key == "clkinfo") dispSettings.showClockInfo = on;
 #if HAS_UI_LVGL
   else if (key == "uipanel") dispSettings.uiPanel = on;
+  else if (key == "gshine")  dispSettings.gaugeShine = on;
 #endif
   else if (key == "amst")    dispSettings.amsTrayTypes = on;
   else if (key == "amsg")    dispSettings.amsGrams = on;
@@ -1869,6 +1870,7 @@ static void handleSettingsExport() {
   disp["showClockInfo"] = dispSettings.showClockInfo;
 #if HAS_UI_LVGL
   disp["uiPanel"] = dispSettings.uiPanel;
+  disp["gaugeShine"] = dispSettings.gaugeShine;
 #endif
   disp["amsTrayTypes"] = dispSettings.amsTrayTypes;
   disp["amsGrams"] = dispSettings.amsGrams;
@@ -2256,6 +2258,7 @@ static void handleSettingsImportFinish() {
     if (disp["hideClockDate"].is<bool>()) dispSettings.hideClockDate = disp["hideClockDate"].as<bool>();
     if (disp["showClockInfo"].is<bool>()) dispSettings.showClockInfo = disp["showClockInfo"].as<bool>();
 #if HAS_UI_LVGL
+    if (disp["gaugeShine"].is<bool>()) dispSettings.gaugeShine = disp["gaugeShine"].as<bool>();
     if (disp["uiPanel"].is<uint8_t>()) dispSettings.uiPanel = disp["uiPanel"].as<uint8_t>() == 1;
 #endif
     if (disp["amsTrayTypes"].is<bool>())  dispSettings.amsTrayTypes = disp["amsTrayTypes"].as<bool>();

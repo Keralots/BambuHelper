@@ -85,6 +85,8 @@ struct UiModel {
   char     alertCode[24];
   uint32_t alertColor;
 
+  bool     shimmer;         // a light runs along the progress bar
+  bool     gaugeShine;      // ... and along the gauges
   uint8_t  easing;          // arc easing: 0 off, 1 slow, 2 normal, 3 fast
   int16_t  tempMax;         // chart scale
   uint32_t historyGen;

@@ -416,6 +416,8 @@ void uiModelFill(UiModel& m, uint8_t slot, UiMode mode) {
 
   m.chartFirst = d.uiPanel == 1;
   m.easing = d.gaugeSmoothing;
+  m.shimmer = d.animatedBar && mode == UI_PRINT && s.printing;
+  m.gaugeShine = d.gaugeShine && mode == UI_PRINT && s.printing;
   m.tempMax = d.nozzleScaleMax ? d.nozzleScaleMax : GAUGE_NOZZLE_SCALE_DEFAULT;
   m.historyColor[0] = rgb888(d.nozzle.arc);
   m.historyColor[1] = rgb888(d.bed.arc);

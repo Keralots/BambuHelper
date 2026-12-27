@@ -82,6 +82,7 @@ static UiModel base(const char* name, const char* job, float p) {
   strcpy(m.speed, "Standard"); m.speedColor = 0x00FF00;
   m.rssi = -58;
   m.easing = 2;
+  m.shimmer = m.gaugeShine = true;
   m.tempMax = 300;
   m.historyGen = 1;
   m.chamber = true;

@@ -114,6 +114,7 @@ struct DisplaySettings {
   uint8_t  clockDateSize;  // 0=Auto (match effective time size), 1=Normal(1.0x), 2=Medium(1.5x), 3=Large(2.0x). Clamped down if the date wouldn't fit.
   bool     hideClockDate;  // minimalist mode: time only, no date line
 #if HAS_UI_LVGL
+  bool     gaugeShine;     // a light runs along the gauges while printing (7" boards)
   uint8_t  uiPanel;        // panel over the AMS: 0 = plate preview, chart without one; 1 = chart
 #endif
   bool     showClockInfo;  // footer on the idle/clock screen: each configured printer's name + LAN IP

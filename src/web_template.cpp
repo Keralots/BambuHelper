@@ -393,6 +393,9 @@ static bool resolvePlaceholder(const char* name, String& out) {
     out += "Temperature chart</option></select>";
     out += "<div class=\"hint\">A tap on the panel switches it for the current print. "
            "The preview needs a Bambu Cloud sign-in. With three or more AMS units there is no room for it.</div></div>";
+    out += "<label class=\"check-row\"><input type=\"checkbox\" id=\"gshine\" value=\"1\" ";
+    out += dispSettings.gaugeShine ? "checked " : "";
+    out += "onchange=\"toggleSetting('gshine',this.checked)\"><label for=\"gshine\">Light running along the gauges while printing</label></label>";
 #else
     out = "";
 #endif

@@ -5,6 +5,7 @@
 #include "screen_gauges.h"
 #include "clock_face.h"
 #include <initializer_list>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -57,9 +58,20 @@ static lv_obj_t* box(lv_obj_t* parent, int x, int y, int w, int h) {
   return o;
 }
 
+// LVGL redraws an object on every style set, changed or not: compare first.
 static void fill(lv_obj_t* o, uint32_t c) {
-  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(o, rgb(c), 0);
+  if (lv_obj_get_style_bg_opa(o, LV_PART_MAIN) != LV_OPA_COVER) lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+  if (!lv_color_eq(lv_obj_get_style_bg_color(o, LV_PART_MAIN), rgb(c))) lv_obj_set_style_bg_color(o, rgb(c), 0);
+}
+
+static void border(lv_obj_t* o, int w, uint32_t c) {
+  if (lv_obj_get_style_border_width(o, LV_PART_MAIN) != w) lv_obj_set_style_border_width(o, w, 0);
+  if (!lv_color_eq(lv_obj_get_style_border_color(o, LV_PART_MAIN), rgb(c))) lv_obj_set_style_border_color(o, rgb(c), 0);
+}
+
+static void place(lv_obj_t* o, lv_align_t align, int x, int y) {
+  if (lv_obj_get_style_align(o, LV_PART_MAIN) != align || lv_obj_get_style_x(o, LV_PART_MAIN) != x ||
+      lv_obj_get_style_y(o, LV_PART_MAIN) != y) lv_obj_align(o, align, x, y);
 }
 
 static lv_obj_t* text(lv_obj_t* parent, const lv_font_t* font) {
@@ -90,14 +102,21 @@ static int textW(const char* t, const lv_font_t* f) {
 }
 
 // --- Objects ----------------------------------------------------------------
-struct GaugeUi { lv_obj_t *arc, *value, *sub, *label; float cur, target; int deg; };
+struct GaugeUi {
+  lv_obj_t *arc, *value, *sub, *label;
+  lv_draw_buf_t* buf;               // the ring, drawn by paintRing()
+  uint32_t bg, track, color;
+  float cur, target;
+  int   deg;                        // filled part, 0..240
+  int   lightAt, light;             // 1/64 degree from the start; strength 0..255
+};
 struct AmsUi { lv_obj_t* panel; lv_obj_t *heat, *title, *humidity, *temp; lv_obj_t* card[UI_TRAYS]; };
 
 enum TopView : uint8_t { TOP_PLATE, TOP_CHART, TOP_VIEWS };
 
 static struct {
   GaugesTapCb onName;
-  lv_obj_t *screen, *bar, *barFill, *name, *job, *state, *dot, *pages;
+  lv_obj_t *screen, *bar, *barFill, *shineClip, *shine, *name, *job, *state, *dot, *pages;
   GaugeUi gauge[UI_GAUGES];
   lv_obj_t* info;
   ClockFace face;                    // ready
@@ -118,6 +137,9 @@ static struct {
   int16_t  topH;
   uint8_t  easing;
   float    barCur, barTarget;
+  bool     shimmer, gaugeShine;
+  lv_draw_buf_t* shineBuf;
+  uint32_t sweepAt;                 // start of the current sweep
 } ui;
 
 // --- Right column layout ----------------------------------------------------
@@ -191,20 +213,20 @@ static void updateCard(lv_obj_t* card, const UiTray& t, int number, bool active,
   show(heat, t.present && t.drying);
   const bool twoLines = h >= textH;
 
-  lv_obj_set_style_outline_width(card, active ? 3 : 0, 0);
+  const int outline = active ? 3 : 0;
+  if (lv_obj_get_style_outline_width(card, LV_PART_MAIN) != outline) lv_obj_set_style_outline_width(card, outline, 0);
   show(num, number > 0 && h >= textH + 18);
   char b[20];
   snprintf(b, sizeof(b), "%d", number);
 
   if (!t.present) {
     fill(card, mix(m.track, m.panel, 40));
-    lv_obj_set_style_border_width(card, 1, 0);
-    lv_obj_set_style_border_color(card, rgb(mix(m.dim, m.panel, 35)), 0);
+    border(card, 1, mix(m.dim, m.panel, 35));
     show(level, false);
     show(left, false);
     setText(num, b, mix(m.dim, m.panel, 75));
     setText(type, "Empty", mix(m.dim, m.panel, 75));
-    lv_obj_align(type, LV_ALIGN_BOTTOM_MID, 0, -6);
+    place(type, LV_ALIGN_BOTTOM_MID, 0, -6);
     return;
   }
 
@@ -214,8 +236,7 @@ static void updateCard(lv_obj_t* card, const UiTray& t, int number, bool active,
   const uint32_t body = mix(t.color, m.panel, 30);
   const int lh = h * pct / 100;
   fill(card, body);
-  lv_obj_set_style_border_width(card, luma(t.color) < 45 ? 1 : 0, 0);
-  lv_obj_set_style_border_color(card, rgb(0x4A5359), 0);
+  border(card, luma(t.color) < 45 ? 1 : 0, 0x4A5359);
   show(level, lh > 0);
   lv_obj_set_pos(level, 0, h - lh);
   lv_obj_set_size(level, w, lh);
@@ -229,11 +250,11 @@ static void updateCard(lv_obj_t* card, const UiTray& t, int number, bool active,
   fitType(t.type, w - 14, name, sizeof(name));
   show(type, twoLines || !t.left[0]);
   setText(type, name, inkAt(twoLines ? 5 + lineH + lineH / 2 : 4 + lineH / 2));
-  lv_obj_align(type, LV_ALIGN_BOTTOM_LEFT, 8, twoLines ? -5 - lineH : -4);
+  place(type, LV_ALIGN_BOTTOM_LEFT, 8, twoLines ? -5 - lineH : -4);
   show(left, true);
   snprintf(b, sizeof(b), t.remain >= 0 && t.remain <= 10 && w >= 74 ? "%s low" : "%s", t.left);
   setText(left, b, inkAt(5 + lineH / 2));
-  lv_obj_align(left, LV_ALIGN_BOTTOM_LEFT, 8, -5);
+  place(left, LV_ALIGN_BOTTOM_LEFT, 8, -5);
 }
 
 static void updateAms(AmsUi& a, const UiAms& u, const UiModel& m) {
@@ -466,18 +487,123 @@ static void buildColumn(const UiModel& m) {
 }
 
 // --- Gauges -----------------------------------------------------------------
+// The ring is a picture of our own: a table lists its pixels by angle, so a step
+// of the fill or of the light repaints a few degrees instead of whole arcs.
+static const int RING_SPILL = 11, RING_CX = GAUGE_R + RING_SPILL + 1;
+static const int RING_W = 2 * RING_CX, RING_H = RING_CX + 60;
+static const int RING_A0 = -20, RING_A1 = 260, LIGHT_HALF = 30;   // degrees from the start of the scale
+struct RingPx { uint16_t x, y; int16_t angle; uint8_t cover, spill; };   // angle in 1/64 degree
+static RingPx*  s_ring;
+static uint16_t s_ringAt[RING_A1 - RING_A0 + 1];
+static uint8_t  s_bell[LIGHT_HALF * 4 + 1];
+
+static bool ringBuild() {
+  if (s_ring) return true;
+  for (int i = 0; i <= LIGHT_HALF * 4; i++) {
+    const float c = cosf(i * (float)M_PI / (LIGHT_HALF * 8));
+    s_bell[i] = (uint8_t)(255 * c * c * c + 0.5f);
+  }
+  for (int pass = 0; pass < 2; pass++) {
+    static uint16_t fillAt[RING_A1 - RING_A0];
+    for (int y = 0; y < RING_H; y++) for (int x = 0; x < RING_W; x++) {
+      const float dx = x + 0.5f - RING_CX, dy = y + 0.5f - RING_CX, r = sqrtf(dx * dx + dy * dy);
+      const float out = r > GAUGE_R ? r - GAUGE_R : GAUGE_R - GAUGE_T - r;      // > 0 outside of the ring
+      if (out >= RING_SPILL) continue;
+      float a = atan2f(dy, dx) * 180 / (float)M_PI - 150;
+      if (a < -60) a += 360;
+      if (a < RING_A0 || a >= RING_A1) continue;
+      const int d = (int)floorf(a) - RING_A0;
+      if (!pass) { s_ringAt[d + 1]++; continue; }
+      const float cover = 0.5f - out, v = out > 0 ? 1 - out / RING_SPILL : 1;
+      s_ring[fillAt[d]++] = {(uint16_t)x, (uint16_t)y, (int16_t)(a * 64),
+                             (uint8_t)(255 * (cover < 0 ? 0 : cover > 1 ? 1 : cover)), (uint8_t)(255 * v * v)};
+    }
+    if (pass) break;
+    for (int d = 0; d < RING_A1 - RING_A0; d++) { s_ringAt[d + 1] += s_ringAt[d]; fillAt[d] = s_ringAt[d]; }
+    s_ring = (RingPx*)lv_malloc(s_ringAt[RING_A1 - RING_A0] * sizeof(RingPx));
+    if (!s_ring) { memset(s_ringAt, 0, sizeof(s_ringAt)); return false; }
+  }
+  return true;
+}
+
+static inline uint32_t blendRgb(uint32_t a, uint32_t b, uint32_t t) {   // t = 0..255
+  t += t >> 7;
+  const uint32_t rb = ((a & 0xFF00FF) * (256 - t) + (b & 0xFF00FF) * t) >> 8 & 0xFF00FF;
+  return rb | (((a & 0x00FF00) * (256 - t) + (b & 0x00FF00) * t) >> 8 & 0x00FF00);
+}
+// How far 1/64 degrees reach over a pixel's edge, 0..255 (1.4 px per degree).
+static inline uint32_t over(int d) { const int v = 128 + d * 11 / 2; return v < 0 ? 0 : v > 255 ? 255 : v; }
+
+// Repaints the ring from degree `from` to `to`.
+static void paintRing(GaugeUi& g, int from, int to) {
+  if (!g.buf) return;
+  if (from < RING_A0) from = RING_A0;
+  if (to > RING_A1) to = RING_A1;
+  if (from >= to) return;
+  int x0 = RING_W, y0 = RING_H, x1 = -1, y1 = -1;
+  const int end = g.deg * 64;
+  uint8_t* const base = g.buf->data;
+  const uint32_t stride = g.buf->header.stride;
+  for (const RingPx *p = s_ring + s_ringAt[from - RING_A0], *e = s_ring + s_ringAt[to - RING_A0]; p < e; p++) {
+    // Only pixels next to an end of the scale or of the fill need the soft edge.
+    const int a = p->angle;
+    const uint32_t inScale = a > 64 && a < 240 * 64 - 64 ? 255 : (over(a) * over(240 * 64 - a)) >> 8;
+    const uint32_t filled = a > 64 && a < end - 64 ? 255 : g.deg > 0 ? (over(end - a) * over(a)) >> 8 : 0;
+    uint32_t light = 0;
+    if (g.light && filled) {
+      const int d = abs(a - g.lightAt) >> 4;
+      if (d <= LIGHT_HALF * 4) light = (s_bell[d] * g.light * filled) >> 16;
+    }
+    uint32_t c = g.bg;
+    if (light && p->cover < 255) c = blendRgb(c, g.color, light * p->spill * 110 >> 16);
+    if (p->cover) {
+      uint32_t ring = filled == 255 ? g.color : filled ? blendRgb(g.track, g.color, filled) : g.track;
+      if (light) ring = blendRgb(ring, 0xFFFFFF, light * 190 >> 8);
+      const uint32_t cover = p->cover * inScale / 255;
+      c = cover == 255 ? ring : blendRgb(c, ring, cover);
+    }
+    ((uint16_t*)(base + p->y * stride))[p->x] = (c >> 8 & 0xF800) | (c >> 5 & 0x07E0) | (c >> 3 & 0x1F);
+    if (p->x < x0) x0 = p->x;
+    if (p->x > x1) x1 = p->x;
+    if (p->y < y0) y0 = p->y;
+    if (p->y > y1) y1 = p->y;
+  }
+  lv_area_t at;
+  lv_obj_get_coords(g.arc, &at);
+  const lv_area_t dirty = {at.x1 + x0, at.y1 + y0, at.x1 + x1, at.y1 + y1};
+  if (x1 >= 0) lv_obj_invalidate_area(g.arc, &dirty);
+}
+
+static void setRingColors(GaugeUi& g, uint32_t bg, uint32_t track, uint32_t color) {
+  if (!g.buf || (g.bg == bg && g.track == track && g.color == color)) return;
+  if (g.bg != bg || lv_image_get_src(g.arc) == nullptr) {
+    const uint16_t c = (bg >> 8 & 0xF800) | (bg >> 5 & 0x07E0) | (bg >> 3 & 0x1F);
+    for (int y = 0; y < RING_H; y++) {
+      uint16_t* row = (uint16_t*)(g.buf->data + y * g.buf->header.stride);
+      for (int x = 0; x < RING_W; x++) row[x] = c;
+    }
+  }
+  g.bg = bg; g.track = track; g.color = color;
+  if (!lv_image_get_src(g.arc)) lv_image_set_src(g.arc, g.buf);
+  paintRing(g, RING_A0, RING_A1);
+}
+
+// Moves the light; strength 0 takes it away.
+static void setLight(GaugeUi& g, int at, int strength) {
+  if (!g.light && !strength) return;
+  int from = 999, to = -999;
+  auto add = [&](int a) { from = LV_MIN(from, a / 64 - LIGHT_HALF - 1); to = LV_MAX(to, a / 64 + LIGHT_HALF + 2); };
+  if (g.light) add(g.lightAt);
+  if (strength) add(at);
+  g.lightAt = at; g.light = strength;
+  paintRing(g, from, LV_MIN(to, g.deg + 2));
+}
+
 static void makeGauge(GaugeUi& g, int cx, int cy) {
-  g.arc = lv_arc_create(ui.screen);
-  lv_obj_remove_style_all(g.arc);
-  lv_obj_remove_flag(g.arc, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_pos(g.arc, cx - GAUGE_R, cy - GAUGE_R);
-  lv_obj_set_size(g.arc, 2 * GAUGE_R, 2 * GAUGE_R);
-  lv_arc_set_bg_angles(g.arc, 150, 30);
-  lv_arc_set_angles(g.arc, 150, 150);
-  lv_obj_set_style_arc_width(g.arc, GAUGE_T, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(g.arc, GAUGE_T, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_opa(g.arc, LV_OPA_COVER, LV_PART_MAIN);
-  lv_obj_set_style_arc_opa(g.arc, LV_OPA_COVER, LV_PART_INDICATOR);
+  g.arc = lv_image_create(ui.screen);
+  lv_obj_set_pos(g.arc, cx - RING_CX, cy - RING_CX);
+  if (ringBuild()) g.buf = lv_draw_buf_create(RING_W, RING_H, LV_COLOR_FORMAT_RGB565, 0);
+  g.bg = g.track = g.color = 0xFF000000;         // no colours yet
   const struct { lv_obj_t** l; const lv_font_t* f; int w; } LABELS[] = {
     {&g.value, &ui_font_54, 2 * (GAUGE_R - GAUGE_T) + 4}, {&g.sub, &ui_font_22, 120}, {&g.label, &ui_font_22, 2 * GAUGE_R + 20}};
   for (const auto& d : LABELS) {
@@ -494,14 +620,9 @@ static void makeGauge(GaugeUi& g, int cx, int cy) {
 static void setArc(GaugeUi& g) {
   const int deg = (int)(g.cur * 240 + 0.5f);
   if (deg == g.deg) return;
+  const int was = g.deg < 0 ? 0 : g.deg;
   g.deg = deg;
-  lv_arc_set_angles(g.arc, 150, (150 + deg) % 360);
-  lv_obj_set_style_arc_opa(g.arc, deg > 0 ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_INDICATOR);
-}
-
-static void setArcColor(lv_obj_t* arc, uint32_t color, lv_part_t part) {
-  if (!lv_color_eq(lv_obj_get_style_arc_color(arc, part), rgb(color)))
-    lv_obj_set_style_arc_color(arc, rgb(color), part);
+  paintRing(g, LV_MIN(was, deg) - 2, LV_MAX(was, deg) + 2);
 }
 
 static void updateGauge(GaugeUi& g, const UiGauge& d, int i, const UiModel& m) {
@@ -510,8 +631,7 @@ static void updateGauge(GaugeUi& g, const UiGauge& d, int i, const UiModel& m) {
   show(g.sub, d.used && d.sub[0]);
   show(g.label, d.used);
   if (!d.used) return;
-  setArcColor(g.arc, m.track, LV_PART_MAIN);
-  setArcColor(g.arc, d.arc, LV_PART_INDICATOR);
+  setRingColors(g, m.bg, m.track, d.arc);
   const lv_font_t* f = &ui_font_54;
   if (textW(d.value, f) > 2 * (GAUGE_R - GAUGE_T) - 2) f = &ui_font_44;
   if (textW(d.value, f) > 2 * (GAUGE_R - GAUGE_T) - 2) f = &ui_font_32;
@@ -545,6 +665,62 @@ static void easeTimer(lv_timer_t*) {
   }
 }
 
+// A soft light runs along the filled part of the bar and spills a little below
+// it, slows down and fades at the tip, rests, and starts again.
+static const int SHINE_W = 260, SHINE_H = 30;
+
+static void paintShine(uint32_t color) {
+  if (!ui.shineBuf) ui.shineBuf = lv_draw_buf_create(SHINE_W, SHINE_H, LV_COLOR_FORMAT_ARGB8888, 0);
+  if (!ui.shineBuf) return;
+  const lv_color_t spill = rgb(color);
+  for (int y = 0; y < SHINE_H; y++) {
+    lv_color32_t* px = (lv_color32_t*)lv_draw_buf_goto_xy(ui.shineBuf, 0, y);
+    const float v = 1.0f - (float)(y - BAR_H + 1) / (SHINE_H - BAR_H + 1);
+    for (int x = 0; x < SHINE_W; x++) {
+      const float s = sinf((float)M_PI * (x + 0.5f) / SHINE_W);
+      const float bell = s * s * s * s;
+      if (y < BAR_H) px[x] = {255, 255, 255, (uint8_t)(205 * bell)};
+      else px[x] = {spill.blue, spill.green, spill.red, (uint8_t)(120 * bell * v * v)};
+    }
+  }
+  lv_image_set_src(ui.shine, ui.shineBuf);
+  lv_obj_invalidate(ui.shine);
+}
+
+// Fades in after the start and out towards the end; p = 0..1 along the way.
+static lv_opa_t shineOpa(float p) {
+  return (lv_opa_t)(255 * (p < 0.15f ? p / 0.15f : p > 0.75f ? (1.0f - p) / 0.25f : 1.0f));
+}
+
+// One light after the other: the bar, then the gauges in reading order.
+static void shimmerTimer(lv_timer_t*) {
+  constexpr uint32_t REST_MS = 1500, GAUGES_AT = 350, GAUGE_STEP = 230;
+  if (!ui.shineBuf || lv_obj_get_screen(ui.bar) != lv_screen_active()) return;
+  const uint32_t t = lv_tick_elaps(ui.sweepAt);
+  // Position 0..1 with a soft start and stop, -1 outside of the run.
+  auto at = [t](uint32_t start, uint32_t len) {
+    return t < start || t >= start + len ? -1.0f : 0.5f - 0.5f * cosf((float)M_PI * (t - start) / len);
+  };
+  const int filled = (int)(W * ui.barCur + 0.5f);
+  uint32_t end = 700 + filled * 3 / 2;
+  const float p = ui.shimmer && filled >= 40 ? at(0, end) : -1;
+  show(ui.shineClip, p >= 0);
+  if (p >= 0) {
+    lv_obj_set_width(ui.shineClip, filled);
+    lv_obj_set_x(ui.shine, (int)(p * filled) - SHINE_W / 2);
+    lv_obj_set_style_image_opa(ui.shine, shineOpa(p), 0);
+  }
+  for (int i = 0; i < UI_GAUGES; i++) {
+    GaugeUi& g = ui.gauge[i];
+    const uint32_t start = GAUGES_AT + i * GAUGE_STEP, len = 500 + g.deg * 4;
+    const bool lit = ui.gaugeShine && g.buf && g.deg >= 25 && !lv_obj_has_flag(g.arc, LV_OBJ_FLAG_HIDDEN);
+    const float q = lit ? at(start, len) : -1;
+    if (lit && start + len > end) end = start + len;
+    setLight(g, q < 0 ? 0 : (int)(q * g.deg * 64), q < 0 ? 0 : shineOpa(q));
+  }
+  if (t >= end + REST_MS) ui.sweepAt = lv_tick_get();
+}
+
 // --- Screen -----------------------------------------------------------------
 static lv_obj_t* footItem() {
   lv_obj_t* o = box(ui.foot, 0, 0, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -563,6 +739,9 @@ lv_obj_t* gaugesCreate(GaugesTapCb onName) {
   lv_obj_remove_flag(ui.screen, LV_OBJ_FLAG_SCROLLABLE);
   ui.bar = box(ui.screen, 0, 0, W, BAR_H);
   ui.barFill = box(ui.bar, 0, 0, 0, BAR_H);
+  ui.shineClip = box(ui.screen, 0, 0, 0, SHINE_H);   // as wide as the filled part
+  ui.shine = lv_image_create(ui.shineClip);
+  show(ui.shineClip, false);
 
   lv_obj_t* head = box(ui.screen, 24, 18, W - 48, 48);
   lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
@@ -646,6 +825,7 @@ lv_obj_t* gaugesCreate(GaugesTapCb onName) {
   show(ui.alert, false);
 
   lv_timer_create(easeTimer, 33, nullptr);
+  lv_timer_create(shimmerTimer, 16, nullptr);
   return ui.screen;
 }
 
@@ -661,9 +841,11 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
     buildColumn(m);
   }
   ui.easing = m.easing;
+  ui.shimmer = m.shimmer;
+  ui.gaugeShine = m.gaugeShine;
 
   if (!lv_color_eq(lv_obj_get_style_bg_color(ui.barFill, LV_PART_MAIN), rgb(m.progressColor)) || first)
-    fill(ui.barFill, m.progressColor);
+    { fill(ui.barFill, m.progressColor); paintShine(m.progressColor); }
   ui.barTarget = m.progress;
   setText(ui.name, m.printer, m.printerColor);
   setText(ui.job, m.job, mix(m.text, m.bg, 87));

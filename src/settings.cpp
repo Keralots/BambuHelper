@@ -181,6 +181,7 @@ void defaultDisplaySettings(DisplaySettings& ds) {
   ds.trackColor = CLR_TRACK;
   ds.progressBarColor = CLR_GREEN;
   ds.animatedBar = true;
+  ds.gaugeShine = true;
   ds.pongClock = false;
   ds.smallLabels = false;
   ds.timeDisplayMode = 0;      // ETA (wall-clock finish time)
@@ -627,6 +628,7 @@ void loadSettings() {
   dispSettings.hideClockDate = prefs.getBool("dsp_clkhd", def.hideClockDate);
   dispSettings.showClockInfo = prefs.getBool("dsp_clkif", def.showClockInfo);
 #if HAS_UI_LVGL
+  dispSettings.gaugeShine = prefs.getBool("dsp_gshine", def.gaugeShine);
   dispSettings.uiPanel = prefs.getUChar("dsp_uipnl", 0) == 1;
 #endif
   dispSettings.amsTrayTypes = prefs.getBool("dsp_amst", def.amsTrayTypes);
@@ -1013,6 +1015,7 @@ void saveSettings() {
   prefs.putBool("dsp_clkhd", dispSettings.hideClockDate);
   prefs.putBool("dsp_clkif", dispSettings.showClockInfo);
 #if HAS_UI_LVGL
+  prefs.putBool("dsp_gshine", dispSettings.gaugeShine);
   prefs.putUChar("dsp_uipnl", dispSettings.uiPanel);
 #endif
   prefs.putBool("dsp_amst", dispSettings.amsTrayTypes);
