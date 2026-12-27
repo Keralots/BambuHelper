@@ -4,6 +4,7 @@
 #include "bambu_mqtt.h"
 #include "bambu_state.h"
 #include "config.h"
+#include <atomic>
 #include <Arduino.h>
 #include <HTTPClient.h>
 #include <WiFiClient.h>
@@ -90,6 +91,7 @@ struct TasmotaPlugRuntime {
 
 static TasmotaPlugRuntime g_rt[TASMOTA_PLUG_COUNT];
 static TaskHandle_t g_taskHandle = NULL;
+static std::atomic<bool> g_reinit{false};   // settings changed: the task starts over
 
 // ---------------------------------------------------------------------------
 //  Persistence for last-print kWh (tsm{i}_lpk in NVS)
@@ -786,55 +788,7 @@ static void maybeWattTriggerRefresh(uint8_t i) {
   }
 }
 
-// ---------------------------------------------------------------------------
-//  FreeRTOS task — per-plug scheduling
-// ---------------------------------------------------------------------------
-static void pollTask(void*) {
-  for (;;) {
-    if (!isWiFiConnected()) {
-      vTaskDelay(pdMS_TO_TICKS(2000));
-      continue;
-    }
-    uint32_t now = millis();
-    uint32_t earliestNext = now + 30000;
-    bool anyEnabled = false;
-    for (uint8_t i = 0; i < TASMOTA_PLUG_COUNT; ++i) {
-      if (!tasmotaSettings[i].enabled) continue;
-      anyEnabled = true;
-      if ((int32_t)(now - g_rt[i].nextPollMs) >= 0) {
-        pollOne(i);
-        evaluateAutoOff(i);
-        maybeWattTriggerRefresh(i);
-        uint8_t pi = tasmotaSettings[i].pollInterval;
-        if (pi < 10) pi = 10;
-        if (pi > 60) pi = 60;
-        g_rt[i].nextPollMs = millis() + (uint32_t)pi * 1000UL;
-      }
-      if ((int32_t)(g_rt[i].nextPollMs - earliestNext) < 0) {
-        earliestNext = g_rt[i].nextPollMs;
-      }
-    }
-    if (!anyEnabled) {
-      vTaskDelay(pdMS_TO_TICKS(2000));
-      continue;
-    }
-    int32_t sleepMs = (int32_t)(earliestNext - millis());
-    if (sleepMs < 200) sleepMs = 200;
-    if (sleepMs > 30000) sleepMs = 30000;
-    vTaskDelay(pdMS_TO_TICKS(sleepMs));
-  }
-}
-
-// ---------------------------------------------------------------------------
-//  Lifecycle
-// ---------------------------------------------------------------------------
-void tasmotaInit() {
-  if (g_taskHandle != NULL) {
-    vTaskSuspend(g_taskHandle);
-    vTaskDelete(g_taskHandle);
-    g_taskHandle = NULL;
-  }
-
+static void resetRuntime() {
   for (uint8_t i = 0; i < TASMOTA_PLUG_COUNT; ++i) {
     g_rt[i] = {};
     // Explicit "no data yet" sentinels. Zero would look like valid 0 W / 0 kWh
@@ -848,6 +802,61 @@ void tasmotaInit() {
     g_rt[i].printUsedKwh       = loadLastPrintKwh(i);   // -1.0f if never recorded
     g_rt[i].lastOkMs           = 0;
     g_rt[i].nextPollMs         = 0;
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  FreeRTOS task — per-plug scheduling
+// ---------------------------------------------------------------------------
+static void pollTask(void*) {
+  for (;;) {
+    if (g_reinit.exchange(false)) resetRuntime();   // drops a reading taken with the old settings
+    if (!isWiFiConnected()) {
+      vTaskDelay(pdMS_TO_TICKS(2000));
+      continue;
+    }
+    uint32_t now = millis();
+    uint32_t earliestNext = now + 30000;
+    bool anyEnabled = false;
+    for (uint8_t i = 0; i < TASMOTA_PLUG_COUNT; ++i) {
+      if (!tasmotaSettings[i].enabled) continue;
+      anyEnabled = true;
+      if ((int32_t)(now - g_rt[i].nextPollMs) >= 0) {
+        pollOne(i);
+        if (g_reinit) break;
+        evaluateAutoOff(i);
+        maybeWattTriggerRefresh(i);
+        uint8_t pi = tasmotaSettings[i].pollInterval;
+        if (pi < 10) pi = 10;
+        if (pi > 60) pi = 60;
+        g_rt[i].nextPollMs = millis() + (uint32_t)pi * 1000UL;
+      }
+      if ((int32_t)(g_rt[i].nextPollMs - earliestNext) < 0) {
+        earliestNext = g_rt[i].nextPollMs;
+      }
+    }
+    if (g_reinit) continue;
+    if (!anyEnabled) {
+      ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2000));
+      continue;
+    }
+    int32_t sleepMs = (int32_t)(earliestNext - millis());
+    if (sleepMs < 200) sleepMs = 200;
+    if (sleepMs > 30000) sleepMs = 30000;
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(sleepMs));
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  Lifecycle
+// ---------------------------------------------------------------------------
+void tasmotaInit() {
+  resetRuntime();
+  if (g_taskHandle != NULL) {
+    // Never delete the task: it may be inside a network call.
+    g_reinit = true;
+    xTaskNotifyGive(g_taskHandle);
+    return;
   }
 
   bool anyEnabled = false;

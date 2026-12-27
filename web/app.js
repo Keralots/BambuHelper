@@ -938,6 +938,7 @@ function applyLabelMaxlen(){
 
 /* ============ Power monitoring ============ */
 var currentPowerPlug = 0;
+var powerPlugReady = false;   // its settings are in the form
 var powerPlugCount = document.querySelectorAll('#powerTabBar .power-tab-btn').length || 1;
 /* Grey out the display-mode radios when the status-bar readout is hidden
    (Display tab) - the whole readout is gone, so the choice does nothing. */
@@ -974,8 +975,12 @@ function selectPowerTab(plug){
     if (!btn) continue;
     btn.classList.toggle('active', i === plug);
   }
+  powerPlugReady = false;
+  document.getElementById('tsm_en').disabled = true;
   fetch('/power/config?plug=' + plug).then(function(r){return r.json();}).then(function(d){
     if (plug !== currentPowerPlug) return;
+    powerPlugReady = true;
+    document.getElementById('tsm_en').disabled = false;
     document.getElementById('tsm_en').checked = !!d.enabled;
     document.getElementById('tsm_pt').value = (d.plugType >= 0 && d.plugType <= 3) ? String(d.plugType) : '0';
     document.getElementById('tsm_po').value = (d.plugOutlet >= 0 && d.plugOutlet <= 3) ? String(d.plugOutlet) : '0';
@@ -995,7 +1000,10 @@ function selectPowerTab(plug){
     if (typeof d.tariff === 'number') document.getElementById('tsm_tar').value = d.tariff;
     if (typeof d.currency === 'string') document.getElementById('tsm_cur').value = d.currency;
     refreshPowerStats();
-  }).catch(function(e){console.warn('selectPowerTab:',e);});
+  }).catch(function(e){
+    console.warn('selectPowerTab:',e);
+    setTimeout(function(){ if (plug === currentPowerPlug && !powerPlugReady) selectPowerTab(plug); }, 3000);
+  });
 }
 function onPlugTypeChange(){
   var type = document.getElementById('tsm_pt').value;
@@ -1070,6 +1078,7 @@ function powerControl(on){
     .catch(function(e){showToast(label + ' failed');console.warn('powerControl:',e);});
 }
 function savePower(){
+  if (!powerPlugReady) { showToast('Plug settings not loaded yet'); return; }
   var p = new URLSearchParams();
   p.append('plug', String(currentPowerPlug));
   p.append('tsm_en', document.getElementById('tsm_en').checked ? '1' : '0');
@@ -2136,6 +2145,7 @@ applyThemeMode(document.documentElement.getAttribute('data-theme') || 'dark');
   loadSection(initId);
   applyLabelMaxlen();
   setTimeout(function(){ selectPrinterTab(0); }, 80);
+  applyPowerEnableState();
   setTimeout(function(){ selectPowerTab(0); }, 140);
   refreshHwInfo();
   initRollback();
