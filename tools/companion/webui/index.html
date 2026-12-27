@@ -128,9 +128,22 @@
             <div class="field">
               <label for="email">Bambu Lab email</label>
               <input type="email" id="email" autocomplete="username" placeholder="you@example.com">
+              <p class="field-hint">An independent community tool - not made or endorsed by Bambu Lab.</p>
             </div>
           </div>
-          <div class="field">
+          <div class="choice-grid">
+            <label class="choice">
+              <input type="radio" name="lmethod" value="code" checked>
+              <span class="choice-title">Email code</span>
+              <p>Bambu mails you a 6-digit code. No password is typed or sent.</p>
+            </label>
+            <label class="choice">
+              <input type="radio" name="lmethod" value="password">
+              <span class="choice-title">Password</span>
+              <p>For accounts without an authenticator app.</p>
+            </label>
+          </div>
+          <div class="field hidden" id="password-field">
             <label for="password">Password</label>
             <div class="pw-wrap">
               <input type="password" id="password" autocomplete="current-password" placeholder="Your Bambu Lab password">
@@ -140,7 +153,7 @@
           </div>
           <p class="banner" id="login-msg"></p>
           <div class="row">
-            <button class="btn" id="btn-login" type="button">Sign in</button>
+            <button class="btn" id="btn-login" type="button">Send code</button>
             <span class="spinner hidden" id="login-spin"></span>
           </div>
         </div>
@@ -324,10 +337,10 @@
       <section class="card">
         <div class="card-head"><div><h3>Cloud sign-in fails</h3></div></div>
         <ul class="checklist">
-          <li><strong>HTTP 403 with "CSRF".</strong> You are on an old build. Bambu added a CSRF check to the 2FA step in mid-2026. Grab the current Companion Tool.</li>
-          <li><strong>HTTP 403 otherwise.</strong> Cloudflare fronts Bambu's login servers and turns away anything that doesn't look like a browser. From source, run <code>pip install -U curl_cffi</code>. From the exe, download the current build - the library is baked in.</li>
+          <li><strong>HTTP 403 or 429.</strong> Bambu's servers refused the request. Repeated attempts can cause that, so wait a few minutes before trying again.</li>
           <li><strong>Wrong region.</strong> An account created in China cannot sign in against the US/EU servers, and the other way round.</li>
-          <li><strong>Still blocked.</strong> Use LAN mode instead, or paste a token from the Bambu Handy app into the device's own web UI.</li>
+          <li><strong>Authenticator app on the account.</strong> Sign in with the email code; the password route cannot answer the authenticator step.</li>
+          <li><strong>Still refused.</strong> Use LAN mode, which needs no account.</li>
         </ul>
       </section>
 
@@ -359,6 +372,7 @@
         </ul>
       </section>
 
+      <p class="hint" style="margin-top:var(--sp-6)">BambuHelper is an independent, community-made open-source project. It is not affiliated with, endorsed by or supported by Bambu Lab. Bambu Lab, Bambu Studio and Bambu Handy are names and trademarks of their respective owner, used here only to describe compatibility.</p>
       <footer class="footer">
         <span>BambuHelper Companion <span id="foot-version"></span></span>
         <span><button class="nav-item" data-open="https://github.com/Keralots/BambuHelper" type="button" style="padding:0">source</button></span>

@@ -11,9 +11,6 @@ Default is the graphical wizard. The terminal wizard is still there behind
 
 Requirements:
     pip install paho-mqtt              # diagnostic mode
-    pip install -U curl_cffi           # cloud login (Cloudflare bypass);
-                                       # keep it updated, Cloudflare retires old
-                                       # browser fingerprints over time
     pip install pywebview              # optional: native window instead of a
                                        # browser tab
 """

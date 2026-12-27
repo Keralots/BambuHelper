@@ -12,9 +12,6 @@ working. It forwards straight to the terminal wizard.
 
 Requirements:
     pip install paho-mqtt              # always required
-    pip install -U curl_cffi           # only for Cloud mode (Cloudflare bypass);
-                                       # keep it updated, Cloudflare retires old
-                                       # browser fingerprints over time
 """
 
 import atexit

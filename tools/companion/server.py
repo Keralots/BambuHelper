@@ -31,7 +31,7 @@ from urllib.parse import urlparse, parse_qs
 
 import bambu_core as core
 
-APP_VERSION = "1.0"
+APP_VERSION = core.APP_VERSION
 
 _CTYPES = {
     ".html": "text/html; charset=utf-8",
@@ -140,8 +140,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             self.route_post(path, self._read_json())
-        except core.CurlCffiMissing as e:
-            self._fail(503, str(e))
+        except core.CloudRefused as e:
+            self._fail(502, str(e))
         except core.MqttMissing as e:
             self._fail(503, str(e))
         except Exception as e:
@@ -249,13 +249,20 @@ class Handler(BaseHTTPRequestHandler):
         email = (body.get("email") or "").strip()
         password = body.get("password") or ""
         region = "cn" if body.get("region") == "cn" else "us"
-        if not email or not password:
-            self._fail(400, "Email and password are both required.")
+        by_code = body.get("method") == "code"
+        if not email or not (by_code or password):
+            self._fail(400, "Email and password are both required."
+                       if not by_code else "Enter your email.")
             return
 
         # A retry after a failed attempt must not inherit the old cookie jar.
         core.reset_cloud_session()
         self.state.begin_login(email, region)
+
+        if by_code:
+            core.cloud_request_email_code(email, region)
+            self._json(200, {"state": "verifyCode"})
+            return
 
         data = core.cloud_login(email, password, region)
         token = core.cloud_extract_token(data)
@@ -264,12 +271,8 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         login_type = data.get("loginType", "")
-        tfa_key = data.get("tfaKey") or ""
-        # A TOTP account gets the challenge as a tfaKey with an EMPTY loginType,
-        # so the key itself is what decides here.
-        if login_type == "tfa" or (not login_type and tfa_key):
-            self.state.set_tfa_key(tfa_key)
-            self._json(200, {"state": "tfa"})
+        if core.cloud_wants_authenticator(data):
+            self._fail(400, core.AUTHENTICATOR_HINT)
         elif login_type == "verifyCode":
             self._json(200, {"state": "verifyCode"})
         else:
@@ -284,11 +287,11 @@ class Handler(BaseHTTPRequestHandler):
         ctx = self.state.get_login_context()
         region = ctx["region"]
 
-        if ctx["tfa_key"]:
-            token = core.cloud_verify_totp(code, ctx["tfa_key"])
-        else:
-            data = core.cloud_verify_email(ctx["email"], code, region)
-            token = core.cloud_extract_token(data)
+        data = core.cloud_verify_email(ctx["email"], code, region)
+        token = core.cloud_extract_token(data)
+        if not token and core.cloud_wants_authenticator(data):
+            self._fail(400, core.AUTHENTICATOR_HINT)
+            return
         if not token:
             self._fail(400, "The code was not accepted and no access token came back.")
             return

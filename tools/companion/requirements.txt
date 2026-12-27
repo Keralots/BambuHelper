@@ -10,9 +10,8 @@ paho-mqtt<3     # MQTT client for the printer diagnostic. Pinned below 3.x:
                 # credentials, 5 = not authorized) to tell the user their
                 # Access Code or cloud token is wrong, and that needs paho's
                 # v1 callback API, which 3.x is expected to drop.
-curl_cffi       # Cloud login: TLS/JA3 impersonation to get past Cloudflare.
-                # Keep this updated - Cloudflare retires browser fingerprints
-                # over time and an old build eventually starts getting 403s.
+certifi         # CA bundle for the cloud login (python.org builds on macOS
+                # have no certificate store of their own).
 pywebview       # Optional: native app window hosting the local web UI.
                 # Without it the app still runs and opens in the default
                 # browser instead, so this is not a hard requirement.
