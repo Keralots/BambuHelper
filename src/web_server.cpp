@@ -2592,7 +2592,7 @@ static void handleOtaAuto() {
   // Pin to core 1: the WiFi task lives on core 0 and a concurrent TLS
   // download here would compete for the same core, starving IDLE0 and
   // tripping the task watchdog mid-flash on slower boards (CYD).
-  if (!job || xTaskCreatePinnedToCore(otaAutoTaskFn, "otaAuto", 8192, (void*)job,
+  if (!job || xTaskCreatePinnedToCore(otaAutoTaskFn, "otaAuto", 10240, (void*)job,
                                           5, nullptr, 1) != pdPASS) {
     delete job;
     setOtaAutoStatus("failed: out of memory");
@@ -2871,7 +2871,11 @@ static void __attribute__((noinline)) onG(const char* uri, HTTPMethod m, RouteFn
   server.on(uri, m, [fn]() { if (portalAuthGuard()) fn(); });
 }
 static void __attribute__((noinline)) onGU(const char* uri, HTTPMethod m, RouteFn fn, RouteFn up) {
-  server.on(uri, m, [fn]() { if (portalAuthGuard()) fn(); }, [up]() { if (portalAuthOk()) up(); });
+  // Core 2.x also calls the upload handler for a body that is no file upload, and
+  // server.upload() is a null reference then.
+  server.on(uri, m, [fn]() { if (portalAuthGuard()) fn(); }, [up]() {
+    if (server.header("Content-Type").startsWith("multipart/") && portalAuthOk()) up();
+  });
 }
 
 void initWebServer() {
@@ -2942,8 +2946,8 @@ void initWebServer() {
 #endif
   server.onNotFound(handleNotFound);
   // Authorization is always collected
-  const char* collected[] = {"X-MD5", "Cookie", "Origin", "X-Forwarded-Host"};
-  server.collectHeaders(collected, 4);
+  const char* collected[] = {"X-MD5", "Cookie", "Origin", "X-Forwarded-Host", "Content-Type"};
+  server.collectHeaders(collected, 5);
   server.begin();
   Serial.println("Web server started on port 80");
 }
