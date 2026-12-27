@@ -598,9 +598,7 @@ bool cloudLoginRefreshStored() {
     Serial.println("CLOUD: account asks for 2FA - stored password cannot refresh it");
     clearCloudPassword();
     cloudLoginReset();
-    g_state = CLOUD_LOGIN_FAILED;
-    g_message = "The saved password needs a 2FA code, so the token could not be renewed. Sign in again.";
-    return false;
+    return fail("The saved password needs a 2FA code, so the token could not be renewed. Sign in again.");
   }
   // 400/401 is the account service saying the password is wrong (changed since).
   // Asking again cannot help and looks like someone guessing. An edge block
