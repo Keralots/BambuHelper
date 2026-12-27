@@ -131,8 +131,9 @@ TouchPoll touchPoll() {
     TouchPoll tp = {TouchEvent::None, down, down};
     // M5Stack StopWatch CST820 reports half-resolution coordinates (0..233)
     // for the 466x466 panel (per M5GFX m5stopwatch.json spec).
-    tp.x = (int16_t)((((b[1] & 0x0F) << 8) | b[2]) * 2);
-    tp.y = (int16_t)((((b[3] & 0x0F) << 8) | b[4]) * 2);
+    // Raw 233 would land on 466, one past the panel edge.
+    tp.x = (int16_t)min((((b[1] & 0x0F) << 8) | b[2]) * 2, 465);
+    tp.y = (int16_t)min((((b[3] & 0x0F) << 8) | b[4]) * 2, 465);
     return tp;
   }
 

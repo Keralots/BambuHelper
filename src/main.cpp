@@ -886,7 +886,7 @@ static void handleClockKey() {
 
   if (pressEdge) {
     if (glowIsArmed()) glowDismiss();   // same as any other press
-    pressStartMs = now;
+    pressStartMs = changeMs;            // real press edge, before the debounce
     holdFired    = false;
     wokeOnPress  = false;
     ScreenState cur = getScreenState();
@@ -900,7 +900,11 @@ static void handleClockKey() {
   if (stable && !holdFired && !wokeOnPress && (now - pressStartMs) >= KEYB_HOLD_OFF_MS) {
     holdFired = true;
     ScreenState cur = getScreenState();
-    if (cur == SCREEN_OTA_UPDATE || cur == SCREEN_POWER_CONFIRM || cur == SCREEN_SPLASH) return;
+    // Setup screens would not come back after the wake; PIN and touch test
+    // reopen themselves at once.
+    if (cur == SCREEN_OTA_UPDATE || cur == SCREEN_POWER_CONFIRM || cur == SCREEN_SPLASH ||
+        cur == SCREEN_AP_MODE || cur == SCREEN_CONNECTING_WIFI ||
+        cur == SCREEN_PORTAL_PIN || cur == SCREEN_TOUCH_TEST) return;
     manualClock = false;
     manualScreenOff = true;
     finishActive = false;
