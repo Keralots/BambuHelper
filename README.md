@@ -458,7 +458,7 @@ These pins are otherwise reserved and cannot be picked for a single-colour LED -
 
 ## Requirements
 
-- For flashing: a desktop browser (Chrome or Edge) is enough - use the [web flasher](https://keralots.github.io/BambuHelper/). [PlatformIO](https://platformio.org/) is only needed if you want to modify the firmware yourself.
+- For flashing: a desktop browser (Chrome or Edge) is enough - use the [web flasher](https://keralots.github.io/BambuHelper/). [PlatformIO](https://platformio.org/) is only needed if you want to modify the firmware yourself, see [Building From Source](#building-from-source).
 - **LAN mode:** Bambu Lab printer with LAN mode enabled, printer and ESP32 on the same local network
 - **Cloud mode:** Bambu Lab account, ESP32 with internet access
 
@@ -521,7 +521,54 @@ The device reboots automatically once the update is written; the web page reload
 | ESP32-C3 Super Mini | `BambuHelper-esp32c3-v3.9.5-Full.bin` |
 | ESP32-C3 Super Mini + 1.28" GC9A01 round | `BambuHelper-esp32c3_round-v3.9.5-Full.bin` |
 
-> The SenseCAP Indicator is not part of the automated release pipeline - build it locally with `pio.exe run -e sensecap_indicator` and flash the resulting `.pio/build/sensecap_indicator/firmware.bin`.
+> The SenseCAP Indicator is not part of the automated release pipeline - build it locally with `pio run -e sensecap_indicator` (see [Building From Source](#building-from-source)) and flash the resulting `.pio/build/sensecap_indicator/firmware.bin`.
+
+## Building From Source
+
+Install [PlatformIO](https://platformio.org/) (the VS Code extension is enough) and clone this repository. The firmware is built with **two different toolchains**, and each board (PlatformIO calls it an *env*) belongs to one of them:
+
+| Toolchain | Boards (`-e` name) | Output |
+|---|---|---|
+| **core4** - Arduino 4.0 / ESP-IDF 6.1 | `ws_lcd_200`, `ws_lcd_154`, `ws_lcd_280`, `ws_lcd_350`, `ws_lcd_28c`, `ws_amoled_175`, `ws_p4_7b`, `viewe_p4_7`, `jc3248w535`, `es3n28p`, `es3c35p`, `sc05_x`, `freenove_fnk0104s`, `wt32_sc01_plus` | see below |
+| **core2** - Arduino 2.0.17 / ESP-IDF 4.4 | all others, including the DIY envs | `.pio/build/<env>/firmware.bin` |
+
+> **Do not use the PlatformIO Build / Upload buttons in VS Code, or a plain `pio run -e <env>`, for a core4 board.** Both toolchains would then share one package folder and break each other. The commands below keep them apart. For core2 boards the buttons work as usual.
+
+**Windows** - one script for every board. It picks the toolchain and installs what is missing on first use. Run it in the project folder:
+
+```powershell
+# build
+powershell -ExecutionPolicy Bypass -File tools\pio.ps1 -e ws_lcd_200
+
+# build and upload over USB, settings are kept
+powershell -ExecutionPolicy Bypass -File tools\pio.ps1 -e ws_lcd_200 -t upload
+```
+
+core4 firmware lands in `.pio-core4\build\<env>\firmware.bin`.
+
+**Linux / macOS** - core4 boards need PlatformIO Core 6.2 or newer (`pip install platformio==6.2.0`) and their own config file:
+
+```bash
+pio run -e esp32s3                               # core2 board
+pio run -c platformio-core4.ini -e ws_lcd_200    # core4 board
+```
+
+core4 firmware lands in `.pio/core4/build/<env>/firmware.bin`.
+
+Build one env at a time. The first build of a toolchain downloads several hundred MB.
+
+To update a running device over WiFi, upload `firmware.bin` under **WiFi & System** -> **Firmware update**, or:
+
+```bash
+curl -F "firmware=@<path to firmware.bin>" http://<device-ip>/ota/upload
+```
+
+**Adding a board:** put its env in a new `boards/<name>.ini` and name the toolchain with exactly one line, otherwise the automatic build of your pull request fails:
+
+- `platform = ${core4.platform}` for boards with 8 MB of flash or more, and for every ESP32-P4.
+- `platform = ${core2.platform}` for 4 MB boards. A core4 image does not fit their update partition.
+
+Code that differs between the two toolchains goes through `include/core_compat*.h`. Every pull request is built for all boards, and the finished firmware files can be downloaded from its **Actions** run for 14 days.
 
 ## Setup
 
@@ -665,9 +712,10 @@ Steps:
    ```
 5. Rebuild the firmware for your target:
    ```bash
-   pio.exe run -e cyd
+   pio run -e cyd
    ```
-6. Flash the new `.pio/build/<env>/firmware.bin` over USB or push it OTA via the web UI's firmware update page.
+   Boards on the newer toolchain need a different command, see [Building From Source](#building-from-source).
+6. Flash the new `firmware.bin` over USB or push it OTA via the web UI's firmware update page.
 
 Tips:
 
