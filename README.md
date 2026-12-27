@@ -558,7 +558,7 @@ Cloud mode runs on an access token from your Bambu Lab account. There are three 
 
 In the web interface, open **Printer**, set the connection mode to **Bambu Cloud**, and under **Account access** choose **Sign in with your Bambu account**. Then either:
 
-- **Email code** - enter your account email and press **Email me a code**. Bambu sends a 6-digit code; type it in. No password is involved at any point.
+- **Email code** (suggested, and the default) - enter your account email and press **Email me a code**. Bambu sends a 6-digit code; type it in. No password is involved at any point.
 - **Password** - enter your email and password. If your account uses two-factor authentication, the device asks for the code next: either the 6 digits from your authenticator app, or a code Bambu emails you, depending on how your account is set up. A wrong code can simply be retyped.
 
 Tick **Remember the password** only if you want the device to renew the token by itself every ~3 months. That works only on accounts **without** two-factor authentication - with 2FA the device deletes the password as soon as it sees the prompt, because it could never complete the sign-in unattended anyway.

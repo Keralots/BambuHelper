@@ -310,6 +310,7 @@ R"rawliteral(
         </div>
 
         <div id="cl_passWrap" style="display:none">
+          <p class="small text-dim" style="margin:var(--sp-3) 0 0"><strong>We suggest the email code instead.</strong> It works on every account, also with an authenticator app, and nothing secret stays on the device.</p>
           <div class="field" style="margin-top:var(--sp-3)">
             <label for="cl_pass">Password</label>
             <input type="password" id="cl_pass" data-nodirty autocomplete="current-password">
