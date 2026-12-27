@@ -22,6 +22,8 @@ struct MqttDiag {
   bool     tcpOk;           // last TCP reachability result
   unsigned long connectTime;   // millis() of current MQTT connection (0 if down)
   unsigned long lastAttemptMs; // millis() of last attempt
+  uint16_t fails;              // failures in a row, drives the backoff
+  unsigned long retryDelayMs;  // cloud: wait before the next attempt
   unsigned long connectDurMs;  // how long last connect() took
   unsigned long lastPushallMs; // millis() of last pushall request
   uint8_t  lastPushallReason;  // PushallReason code of the last request
@@ -58,6 +60,7 @@ const MqttDiag& getMqttDiag(uint8_t slot = 0);
 const char* pushallReasonToString(uint8_t reason);
 bool isDualNozzleSerial(const char* serial);  // known dual-nozzle models, before any MQTT data
 
+void mqttTokenChanged();                 // a new cloud token is stored: stop waiting out the old one
 void resetMqttBackoff();                 // reset backoff + force immediate reconnect
 void deferMqttReconnect();               // skip reconnect attempts for one iteration
 void requestCloudRefresh(uint8_t slot);  // manual pushall for cloud non-printing states (debounced)

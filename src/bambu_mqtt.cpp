@@ -34,6 +34,8 @@ struct MqttConn {
   bool gotDataSinceConnect;  // true after first message on current connection
   bool active;           // connection slot in use
   uint16_t consecutiveFails;  // for exponential backoff
+  uint8_t authRefusals;       // cloud: CONNACK 4/5 in a row, i.e. a dead token
+  unsigned long retryDelayMs; // cloud: wait before the next attempt, drawn once per failure
   bool printerUnreachable;    // LAN TCP probe failed: printer off, probe on a flat interval
   unsigned long disconnectSince;  // grace period before showing "connecting" screen
   bool wasConnected;              // track connected->disconnected transitions for logging
@@ -1885,6 +1887,15 @@ static bool tryStoredPasswordRelogin(uint8_t slot) {
   return true;
 }
 
+// Cloud: how long to wait after the failure just counted.
+static unsigned long cloudRetryDelay(const MqttConn& c) {
+  unsigned long base = BAMBU_CLOUD_RETRY_BASE_MS;
+  for (uint16_t i = 1; i < c.consecutiveFails && base < BAMBU_CLOUD_RETRY_CAP_MS; i++) base *= 2;
+  if (base > BAMBU_CLOUD_RETRY_CAP_MS) base = BAMBU_CLOUD_RETRY_CAP_MS;
+  if (c.authRefusals >= BAMBU_CLOUD_REFUSED_MAX) base = BAMBU_CLOUD_REFUSED_MS;
+  return base - base / 4 + esp_random() % (base / 2);
+}
+
 // ---------------------------------------------------------------------------
 //  Reconnect one connection
 // ---------------------------------------------------------------------------
@@ -1910,10 +1921,11 @@ static void reconnectConn(MqttConn& c) {
 
   unsigned long now = millis();
 
-  // Exponential backoff: increase interval after repeated failures
-  // Cloud uses longer base interval to avoid triggering broker rate limits
-  unsigned long interval = isCloudMode(cfg.mode) ? 30000 : BAMBU_RECONNECT_INTERVAL;
-  if (c.consecutiveFails >= BAMBU_BACKOFF_PHASE1 + BAMBU_BACKOFF_PHASE2) {
+  // Cloud waits are drawn when the failure happens; LAN steps through phases.
+  unsigned long interval = BAMBU_RECONNECT_INTERVAL;
+  if (isCloudMode(cfg.mode)) {
+    interval = c.retryDelayMs;
+  } else if (c.consecutiveFails >= BAMBU_BACKOFF_PHASE1 + BAMBU_BACKOFF_PHASE2) {
     interval = BAMBU_BACKOFF_PHASE3_MS;
   } else if (c.consecutiveFails >= BAMBU_BACKOFF_PHASE1) {
     interval = BAMBU_BACKOFF_PHASE2_MS;
@@ -1926,6 +1938,7 @@ static void reconnectConn(MqttConn& c) {
 
   c.diag.lastAttemptMs = now;
   c.lastReconnectAttempt = now;
+  c.retryDelayMs = BAMBU_CLOUD_RETRY_BASE_MS;   // for the exits below that count no failure
 
   MQTT_LOG("[%d] === reconnect (attempts=%u probes=%u fails=%u, interval=%lus) [%s] ===",
            c.slotIndex, c.diag.attempts, c.diag.probes, c.consecutiveFails, interval / 1000,
@@ -1944,6 +1957,7 @@ static void reconnectConn(MqttConn& c) {
     c.diag.attempts++;
     c.diag.lastRc = -10;   // not a network failure: no heap for TLS / buffers
     c.consecutiveFails++;
+    c.retryDelayMs = cloudRetryDelay(c);
     c.lastReconnectAttempt = millis();  // respect backoff on OOM
     return;
   }
@@ -1971,13 +1985,12 @@ static void reconnectConn(MqttConn& c) {
   }
   c.diag.attempts++;
 
-  // Client ID: cloud uses random suffix (like pybambu) to avoid session
-  // collision when broker hasn't cleaned up the previous TLS session yet.
-  // LAN uses deterministic ID (stable per device).
+  // Client ID: cloud says who we are, plus a random part so that a session the
+  // broker has not cleaned up yet cannot collide. Kept within the 23 characters
+  // every MQTT 3.1.1 broker must accept. LAN uses a deterministic ID.
   char clientId[32];
   if (isCloudMode(cfg.mode)) {
-    snprintf(clientId, sizeof(clientId), "bblp_%08x%04x",
-             (uint32_t)esp_random(), (uint16_t)(esp_random() & 0xFFFF));
+    snprintf(clientId, sizeof(clientId), "BambuHelper-%08x", (uint32_t)esp_random());
   } else {
     snprintf(clientId, sizeof(clientId), "bambu_%08x_%d",
              (uint32_t)(ESP.getEfuseMac() & 0xFFFFFFFF), c.slotIndex);
@@ -2011,15 +2024,13 @@ static void reconnectConn(MqttConn& c) {
       MQTT_LOG("[%d] subscribe FAILED for %s — disconnecting", c.slotIndex, topic);
       c.mqtt->disconnect();
       c.consecutiveFails++;
+      c.retryDelayMs = cloudRetryDelay(c);
       c.diag.lastRc = -2;
       return;
     }
 
     printers[c.slotIndex].state.connected = true;
-    // Detect "quick disconnect" pattern: if last connection lasted < 30s,
-    // don't reset backoff — the broker may be rejecting us
-    bool quickDisconnect = c.connectTime > 0 &&
-                           (millis() - c.connectTime < 30000);
+    c.authRefusals = 0;
     c.connectTime = millis();
     c.diag.connectTime = c.connectTime;
     c.initialPushallSent = false;
@@ -2036,12 +2047,6 @@ static void reconnectConn(MqttConn& c) {
     c.hmsBaselineOpen = true;
     c.hmsBaselineSeal = false;
 #endif
-    if (!quickDisconnect) {
-      c.consecutiveFails = 0;  // only reset backoff on stable connections
-    } else {
-      MQTT_LOG("[%d] previous connection was short-lived, keeping backoff=%u",
-               c.slotIndex, c.consecutiveFails);
-    }
     c.diag.lastRc = 0;
     c.diag.connectDurMs = millis() - t0;
     MQTT_LOG("[%d] CONNECTED in %lums, subscribed to %s", c.slotIndex, c.diag.connectDurMs, topic);
@@ -2049,14 +2054,20 @@ static void reconnectConn(MqttConn& c) {
     printers[c.slotIndex].state.connected = false;
     c.consecutiveFails++;
     c.diag.lastRc = c.mqtt->state();
+    const bool refused = c.diag.lastRc == 4 || c.diag.lastRc == 5;
+    if (!refused) c.authRefusals = 0;
+    else if (c.authRefusals < 255) c.authRefusals++;
+    c.retryDelayMs = cloudRetryDelay(c);
     c.diag.connectDurMs = millis() - t0;
     MQTT_LOG("[%d] CONNECT FAILED rc=%d (%s) took %lums",
              c.slotIndex, c.diag.lastRc, mqttRcToString(c.diag.lastRc), c.diag.connectDurMs);
     if (isCloudMode(cfg.mode)) {
       MQTT_LOG("[%d] config: serial=%s userId=%s region=%d",
                c.slotIndex, cfg.serial, cfg.cloudUserId, cfg.region);
-      if (c.diag.lastRc == 4 || c.diag.lastRc == 5) {
-        if (!tryStoredPasswordRelogin(c.slotIndex)) {
+      if (refused) {
+        if (tryStoredPasswordRelogin(c.slotIndex)) {
+          mqttTokenChanged();
+        } else {
           MQTT_LOG("[%d] Cloud token may be expired — re-login via web UI", c.slotIndex);
         }
       }
@@ -2075,6 +2086,7 @@ static void handleConn(MqttConn& c) {
   BambuState& s = printers[c.slotIndex].state;
 
   bool isConnected = c.mqtt && c.mqtt->connected();
+  const bool cloud = isCloudMode(cfg.mode);
 
   // Detect connected->disconnected transition for diagnostics
   if (!isConnected && c.wasConnected) {
@@ -2089,8 +2101,22 @@ static void handleConn(MqttConn& c) {
              c.diag.messagesRx, (int)c.initialPushallSent);
     MQTT_LOG("[%d] *** TLS: connected=%d available=%d lastError=%d [%s]",
              c.slotIndex, tlsConn, tlsAvail, tlsErr, errBuf);
+    if (cloud) {
+      // The broker may accept a session and drop it at once: that is a failure
+      // too. After a good session, wait a random moment - when the broker goes
+      // down, every device loses it in the same second.
+      if (alive < BAMBU_SHORT_SESSION_MS) c.consecutiveFails++;
+      c.retryDelayMs = c.consecutiveFails > 0 ? cloudRetryDelay(c)
+                                              : esp_random() % BAMBU_CLOUD_DROP_SPREAD_MS;
+      c.lastReconnectAttempt = millis();
+    }
+  } else if (isConnected && c.consecutiveFails > 0 &&
+             millis() - c.connectTime >= BAMBU_SHORT_SESSION_MS) {
+    c.consecutiveFails = 0;   // only a session that holds resets the backoff
   }
   c.wasConnected = isConnected;
+  c.diag.fails = c.consecutiveFails;
+  c.diag.retryDelayMs = cloud && !isConnected ? c.retryDelayMs : 0;
 
   if (isConnected) {
     c.mqtt->loop();
@@ -2169,7 +2195,6 @@ static void handleConn(MqttConn& c) {
   //
   // Clear to IDLE only when the connection itself is dead (lastUpdate stale).
 
-  bool cloud = isCloudMode(cfg.mode);
   unsigned long connStaleMs = cloud ? BAMBU_STALE_TIMEOUT * 5 : BAMBU_STALE_TIMEOUT;
   bool connAlive = s.lastUpdate > 0 && (millis() - s.lastUpdate <= connStaleMs);
 
@@ -2440,6 +2465,8 @@ static void initConnSlot(uint8_t i) {
   c.initialPushallSent = false;
   c.gotDataSinceConnect = false;
   c.consecutiveFails = 0;
+  c.authRefusals = 0;
+  c.retryDelayMs = 0;
   c.printerUnreachable = false;
   c.disconnectSince = 0;
   c.wasConnected = false;
@@ -2544,12 +2571,27 @@ void handleBambuMqtt() {
   }
 }
 
+void mqttTokenChanged() {
+  // Every cloud slot shares the token.
+  for (uint8_t i = 0; i < MAX_ACTIVE_PRINTERS; i++) conns[i].authRefusals = 0;
+  resetMqttBackoff();
+}
+
 void resetMqttBackoff() {
   for (uint8_t i = 0; i < MAX_ACTIVE_PRINTERS; i++) {
-    conns[i].consecutiveFails = 0;
-    conns[i].lastReconnectAttempt = 0;  // force immediate retry
+    MqttConn& c = conns[i];
+    c.consecutiveFails = 0;
+    // Waking the screen again and again must not hammer the cloud broker.
+    const unsigned long since = millis() - c.diag.lastAttemptMs;
+    if (isCloudMode(printers[i].config.mode) && c.diag.lastAttemptMs && since < BAMBU_CLOUD_RETRY_BASE_MS) {
+      c.lastReconnectAttempt = c.diag.lastAttemptMs;
+      c.retryDelayMs = BAMBU_CLOUD_RETRY_BASE_MS;
+      continue;
+    }
+    c.lastReconnectAttempt = 0;  // force immediate retry
+    c.retryDelayMs = 0;
   }
-  Serial.println("MQTT: backoff reset, reconnecting immediately");
+  Serial.println("MQTT: backoff reset");
 }
 
 void requestCloudRefresh(uint8_t slot) {

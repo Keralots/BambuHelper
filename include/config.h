@@ -85,6 +85,14 @@
 #define BAMBU_BACKOFF_PHASE2_MS     60000   // 60s after phase 1 exhausted
 #define BAMBU_BACKOFF_PHASE2        10      // next N attempts at phase 2 interval
 #define BAMBU_BACKOFF_PHASE3_MS     120000  // 120s after phase 2 exhausted
+// Cloud: doubles from the base to the cap, spread by +-25% so that devices do not
+// come back in step after an outage. A refused token gets the long wait.
+#define BAMBU_CLOUD_RETRY_BASE_MS   30000
+#define BAMBU_CLOUD_RETRY_CAP_MS    300000
+#define BAMBU_CLOUD_REFUSED_MAX     3       // refusals in a row before the long wait
+#define BAMBU_CLOUD_REFUSED_MS      1800000 // 30 min
+#define BAMBU_CLOUD_DROP_SPREAD_MS  15000   // a lost session waits up to this long first
+#define BAMBU_SHORT_SESSION_MS      30000   // a session shorter than this counts as a failure
 #define BAMBU_OFFLINE_PROBE_MS      20000   // LAN: TCP probe interval while the printer is off
 #define BAMBU_STALE_TIMEOUT         60000   // 60s no data = stale
 #define BAMBU_PRINT_STALE_TIMEOUT   120000  // cloud: 120s no core print data = stale (LAN uses BAMBU_STALE_TIMEOUT)
