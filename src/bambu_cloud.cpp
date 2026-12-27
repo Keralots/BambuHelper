@@ -51,65 +51,32 @@ static void setCloudHeaders(HTTPClient& http) {
   http.addHeader("Accept", "application/json");
 }
 
-// Make an HTTPS request with a given TLS client.
-// Returns HTTP status code, or -1 on error. Response body in `response`.
-static int httpsRequestWith(WiFiClientSecure& tls, const char* method,
-                            const char* url, const char* body,
-                            const char* authToken, String& response,
-                            const char* cookie = nullptr) {
-  HTTPClient http;
-  if (!http.begin(tls, url)) { http.end(); return -1; }
-
-  setCloudHeaders(http);
-  if (authToken && strlen(authToken) > 0) {
-    String auth = "Bearer ";
-    auth += authToken;
-    http.addHeader("Authorization", auth);
-  }
-  if (cookie && strlen(cookie) > 0) http.addHeader("Cookie", cookie);
-
-  int httpCode;
-  if (strcmp(method, "GET") == 0) {
-    httpCode = http.GET();
-  } else {
-    httpCode = http.POST(body ? body : "");
-  }
-
-  if (httpCode > 0) {
-    response = http.getString();
-  }
-
-  http.end();
-  return httpCode;
-}
-
-// Make an HTTPS request. Tries with CA-verified TLS first; if the
-// connection fails (CA mismatch, chain rotation), retries without
-// verification so deployed devices don't lose cloud connectivity.
-// Returns HTTP status code, or -1 on error. Response body in `response`.
 static int s_lastHttp = 0, s_lastTls = 0;   // last request, for the portal's error text
 int cloudLastHttpCode() { return s_lastHttp; }
 int cloudLastTlsError() { return s_lastTls; }
 
-static int httpsRequest(const char* method, const char* url,
-                        const char* body, const char* authToken,
-                        String& response, const char* cookie = nullptr) {
+// GET with the account token. Returns the HTTP status, or a negative code when
+// the connection failed. Fails closed: an unverified retry would hand the token
+// to whoever sits in the middle.
+static int httpsGet(const char* url, const char* token, String& response) {
   s_lastTls = 0;
   WiFiClientSecure* tls = new (std::nothrow) WiFiClientSecure();
   if (!tls) { s_lastHttp = -1; return -1; }
   tls->setTimeout(10);
   tls->setHandshakeTimeout(10);   // a handshake that never returns takes the
                                   // single-threaded web server down with it
-
-  // First attempt: proper CA verification
   tls->setCACertBundle(rootca_crt_bundle_start);
-  int httpCode = httpsRequestWith(*tls, method, url, body, authToken, response, cookie);
 
-  if (httpCode == -1) {
-    // TLS handshake likely failed — retry without verification
-    Serial.println("CLOUD: TLS verified request failed, retrying without CA check");
-    tls->setInsecure();
-    httpCode = httpsRequestWith(*tls, method, url, body, authToken, response, cookie);
+  int httpCode = -1;
+  {
+    HTTPClient http;
+    if (http.begin(*tls, url)) {
+      setCloudHeaders(http);
+      http.addHeader("Authorization", String("Bearer ") + token);
+      httpCode = http.GET();
+      if (httpCode > 0) response = http.getString();
+    }
+    http.end();
   }
   if (httpCode < 0) { char e[2]; s_lastTls = tls->lastError(e, sizeof(e)); }
   s_lastHttp = httpCode;
@@ -188,7 +155,7 @@ bool cloudFetchUserId(const char* token, char* userId, size_t len, CloudRegion r
   String url = String(getBambuApiBase(region)) + "/v1/user-service/my/profile";
 
   String response;
-  int httpCode = httpsRequest("GET", url.c_str(), nullptr, token, response);
+  int httpCode = httpsGet(url.c_str(), token, response);
 
   Serial.printf("CLOUD: Profile HTTP %d, len=%d\n", httpCode, response.length());
 
@@ -331,7 +298,7 @@ bool cloudFetchDeviceList(const char* token, CloudRegion region, String& respons
   // works, but sending both makes the proxy answer 401 "Please login.".
   String url = String(getBambuSiteBase(region)) + "/api/v1/iot-service/api/user/bind";
 
-  int httpCode = httpsRequest("GET", url.c_str(), nullptr, token, response);
+  int httpCode = httpsGet(url.c_str(), token, response);
   Serial.printf("CLOUD: device list HTTP %d, len=%d\n", httpCode, response.length());
   return httpCode == 200;
 }

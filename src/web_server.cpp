@@ -2037,11 +2037,9 @@ static String        otaAutoStatus     = "";
 
 static bool isExpectedOtaAssetUrl(const String& url) {
   if (url.length() == 0) return false;
-  if (!url.startsWith("https://github.com/") &&
-      !url.startsWith("https://objects.githubusercontent.com/") &&
-      !url.startsWith("https://release-assets.githubusercontent.com/")) {
-    return false;
-  }
+  // The exact path of our own releases; the redirect to GitHub's file host is
+  // followed from there.
+  if (!url.startsWith("https://github.com/Keralots/BambuHelper/releases/download/")) return false;
 
   int q = url.indexOf('?');
   String clean = q >= 0 ? url.substring(0, q) : url;
@@ -2554,23 +2552,13 @@ static void otaAutoTaskFn(void* param) {
       int lastErr = httpUpdate.getLastError();
       String err = httpUpdate.getLastErrorString();
       Serial.printf("OTA auto: failed (%d) %s\n", lastErr, err.c_str());
-      // Retry once with setInsecure() in case CA bundle fails. Deterministic
-      // failures are excluded: HTTP_UE_TOO_LESS_SPACE (firmware exceeds the
-      // OTA slot) and HTTP_UE_BIN_FOR_WRONG_FLASH (image header mismatch)
-      // fail identically on any transport.
-      if (lastErr != HTTP_UE_TOO_LESS_SPACE && lastErr != HTTP_UE_BIN_FOR_WRONG_FLASH) {
-        client.setInsecure();
-        ret = httpUpdate.update(client, url);
-        if (ret == HTTP_UPDATE_OK) {
-          otaAutoProgress = 100;
-          otaAutoStatus = "done";
-          scheduleRestart(4000);
-          break;
-        }
-      }
+      // No second try without certificate checks: this downloads the code the
+      // device will run.
       otaAutoStatus = "failed: " + err;
       if (lastErr == HTTP_UE_TOO_LESS_SPACE && isUnderPartitioned())
         otaAutoStatus += REPARTITION_HINT;
+      else if (lastErr < 0 && lastErr > -100)   // connection or TLS, not the file
+        otaAutoStatus += ". Try again, or download the file and use Manual update.";
       otaMqttReinitPending = true;  // no reboot coming - restore MQTT
       break;
     }
