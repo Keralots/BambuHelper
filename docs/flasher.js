@@ -308,6 +308,23 @@ const BOARDS = {
     ],
     credit: { name: '@theNailz', u: 'https://github.com/theNailz' },
   },
+  ws_p4_7b: {
+    chipFamily: 'ESP32-P4',
+    label: 'Waveshare ESP32-P4-WIFI6-Touch-LCD-7B (7", 1024x600)',
+    name: 'Waveshare ESP32-P4-WIFI6-Touch-LCD-7B',
+    display: '7" EK79007 IPS, 1024x600, MIPI-DSI',
+    touch: 'GT911 capacitive',
+    printers: 'up to 2 (opt-in 4)',
+    desc: 'The large one: six gauges, every AMS unit with its spools, a ' +
+          'preview of the plate being printed or a temperature chart, and ' +
+          'sound through the onboard speaker output. WiFi runs on a second ' +
+          'chip, an ESP32-C6. Needs ESP32-P4 chip revision 3.x. The case in ' +
+          'the photo is available on MakerWorld.',
+    links: [
+      { t: 'product page', u: 'https://www.waveshare.com/esp32-p4-wifi6-touch-lcd-7b.htm' },
+      { t: '3D-printable case', u: 'https://makerworld.com/en/models/3622177' },
+    ],
+  },
   cyd: {
     chipFamily: 'ESP32',
     label: 'CYD / ESP32-2432S028 (ILI9341, 240x320)',

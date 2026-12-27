@@ -60,6 +60,7 @@ WEB_FLASHER_BOARDS = [
     "ws_amoled_175",
     "wt32_sc01_plus",
     "jc3248w535",
+    "ws_p4_7b",
     "cyd",
     "tzt_2432",
     "cyd_2432s024",
