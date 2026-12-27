@@ -80,6 +80,15 @@ bool isDualNozzleSerial(const char* serial) {
          strncmp(serial, "31B", 3) == 0 || strncmp(serial, "20P", 3) == 0;
 }
 
+// P1P/P1S/A1/A1 mini/A2L have no chamber sensor; they still send a placeholder
+// chamber_temper (5 on a live P1S), so it is gated by model, not value.
+bool hasChamberSensor(const char* serial) {
+  if (!serial || strlen(serial) < 3) return true;
+  return !(strncmp(serial, "01P", 3) == 0 || strncmp(serial, "01S", 3) == 0 ||
+           strncmp(serial, "039", 3) == 0 || strncmp(serial, "030", 3) == 0 ||
+           strncmp(serial, "26A", 3) == 0);
+}
+
 // Printers that report the door sensor in home_flag bit 23 (per Bambu Lab wiki
 // + ha-bambulab convention): X1C "00M", X1 "00W", X1E "03W".
 // H2 series, P2S and H3C use "stat" instead; P1/A1 have no door sensor.

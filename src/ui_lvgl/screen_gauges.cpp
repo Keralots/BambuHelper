@@ -4,6 +4,7 @@
 
 #include "screen_gauges.h"
 #include "clock_face.h"
+#include <initializer_list>
 #include <stdio.h>
 #include <string.h>
 
@@ -145,7 +146,7 @@ int16_t gaugesPlateSize(const UiModel& m) {
 }
 
 static uint32_t signatureOf(const UiModel& m) {
-  uint32_t s = m.amsCount + 1;
+  uint32_t s = (m.amsCount + 1) * 2 + m.chamber;
   for (int i = 0; i < m.amsCount && i < UI_AMS_UNITS; i++) s = s * 7 + m.ams[i].trays;
   s = s * 31 + m.bg + 3 * m.panel + 5 * m.track + (uint32_t)m.tempMax;   // colours and scale are set once per build
   return s;
@@ -351,7 +352,7 @@ static void makeTop(int h, const UiModel& m) {
   lv_obj_set_flex_flow(leg, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(leg, 18, 0);
   static const char* const NAMES[3] = {"Nozzle", "Bed", "Chamber"};
-  for (int i = 0; i < 3; i++) fill(legend(leg, NAMES[i]), m.historyColor[i]);
+  for (int i = 0; i < (m.chamber ? 3 : 2); i++) fill(legend(leg, NAMES[i]), m.historyColor[i]);
   const int cy = 42, ch = h - 76;
   ui.chart = lv_chart_create(ui.chartBox);
   lv_obj_remove_style_all(ui.chart);
@@ -410,8 +411,8 @@ static void updateTop(const UiModel& m, const uint16_t* plate) {
   }
   if (!ui.viewPicked || (ui.view == TOP_PLATE && !have)) {
     ui.view = have && !m.chartFirst ? TOP_PLATE : TOP_CHART;
-    showTopView();
   }
+  showTopView();       // also after a rebuild, which leaves both views visible
   const int px = lv_obj_get_style_x(ui.plateLeft, LV_PART_MAIN), py = 10;
   const int cut = side - (int)(side * m.progress + 0.5f);
   lv_obj_set_size(ui.plateLeft, side, cut);
@@ -676,6 +677,12 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
   show(ui.pages, m.printerCount > 1);
 
   for (int i = 0; i < UI_GAUGES; i++) updateGauge(ui.gauge[i], m.gauge[i], i, m);
+  // Two gauges below the clock (no chamber sensor) sit centred under it.
+  const bool two = m.mode != UI_PRINT && m.gauge[3].used && m.gauge[4].used && !m.gauge[5].used;
+  const int shift = two ? (GAUGE_X[1] - GAUGE_X[0]) / 2 : 0;
+  for (int i = 3; i < 5; i++)
+    for (lv_obj_t* o : {ui.gauge[i].arc, ui.gauge[i].value, ui.gauge[i].sub, ui.gauge[i].label})
+      if (lv_obj_get_style_translate_x(o, LV_PART_MAIN) != shift) lv_obj_set_style_translate_x(o, shift, 0);
   if (first) {   // no sweep from zero on the first frame
     for (GaugeUi& g : ui.gauge) { g.cur = g.target; setArc(g); }
     ui.barCur = ui.barTarget;

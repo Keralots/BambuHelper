@@ -84,6 +84,7 @@ static UiModel base(const char* name, const char* job, float p) {
   m.easing = 2;
   m.tempMax = 300;
   m.historyGen = 1;
+  m.chamber = true;
   m.historyColor[0] = 0xFF7D00; m.historyColor[1] = 0x00FFFF; m.historyColor[2] = 0x00FF00;
   for (int k = 0; k < UI_HISTORY; k++) {
     const bool none = k < 40;

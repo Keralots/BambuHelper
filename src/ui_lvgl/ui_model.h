@@ -88,6 +88,7 @@ struct UiModel {
   uint8_t  easing;          // arc easing: 0 off, 1 slow, 2 normal, 3 fast
   int16_t  tempMax;         // chart scale
   uint32_t historyGen;
+  bool     chamber;                   // the printer has a chamber sensor
   int16_t  history[3][UI_HISTORY];   // nozzle, bed, chamber; oldest first
   uint32_t historyColor[3];
 };

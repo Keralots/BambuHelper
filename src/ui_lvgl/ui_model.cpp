@@ -58,7 +58,7 @@ void uiModelSample() {
     const float noz = s.dualNozzle ? s.nozzleTempN[s.activeNozzle ? 1 : 0] : s.nozzleTemp;
     const float now[3] = {noz, s.bedTemp, s.chamberTemp};
     for (int i = 0; i < 3; i++)
-      h.v[i][h.head] = live && !(i == 2 && now[i] <= 0) ? (int16_t)lroundf(now[i]) : UI_NO_SAMPLE;
+      h.v[i][h.head] = live && !(i == 2 && (now[i] <= 0 || !hasChamberSensor(printers[p].config.serial))) ? (int16_t)lroundf(now[i]) : UI_NO_SAMPLE;
     h.head = (h.head + 1) % UI_HISTORY;
     h.gen++;
   }
@@ -112,7 +112,9 @@ static void fillGauge(UiGauge& g, uint8_t type, const BambuState& s, uint8_t slo
     case GAUGE_NOZZLE_RIGHT: temp(g, s.nozzleTempN[0], s.nozzleTargetN[0], d.nozzleScaleMax, d.nozzle, nozzleSideLabel('R')); return;
     case GAUGE_NOZZLE_LEFT:  temp(g, s.nozzleTempN[1], s.nozzleTargetN[1], d.nozzleScaleMax, d.nozzle, nozzleSideLabel('L')); return;
     case GAUGE_BED:          temp(g, s.bedTemp, s.bedTarget, d.bedScaleMax, d.bed, gaugeLabelOr(gaugeLabels.bed, "Bed")); return;
-    case GAUGE_CHAMBER_TEMP: temp(g, s.chamberTemp, 0, d.chamberScaleMax, d.chamberTemp, gaugeLabelOr(gaugeLabels.chamberTemp, "Chamber")); return;
+    case GAUGE_CHAMBER_TEMP:
+      if (!m.chamber) return;
+      temp(g, s.chamberTemp, 0, d.chamberScaleMax, d.chamberTemp, gaugeLabelOr(gaugeLabels.chamberTemp, "Chamber")); return;
     case GAUGE_PART_FAN:     fan(g, s.coolingFanPct, d.partFan, gaugeLabelOr(gaugeLabels.partFan, "Part")); return;
     case GAUGE_AUX_FAN:      fan(g, s.auxFanPct, d.auxFan, gaugeLabelOr(gaugeLabels.auxFan, s.airductFuncs & 1u << 6 ? "L.Aux" : "Aux")); return;
     case GAUGE_AUX_FAN_RIGHT: fan(g, s.auxFanRightPct, d.auxFanRight, gaugeLabelOr(gaugeLabels.auxFanRight, "R.Aux")); return;
@@ -341,6 +343,7 @@ void uiModelFill(UiModel& m, uint8_t slot, UiMode mode) {
   const PrinterSlot& p = printers[slot];
   const BambuState& s = p.state;
   const DisplaySettings& d = dispSettings;
+  m.chamber = hasChamberSensor(p.config.serial);
 
   m.bg = rgb888(d.bgColor);
   m.track = rgb888(d.trackColor);

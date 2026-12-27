@@ -57,6 +57,7 @@ uint8_t getActiveConnCount();            // how many connections are live
 const MqttDiag& getMqttDiag(uint8_t slot = 0);
 const char* pushallReasonToString(uint8_t reason);
 bool isDualNozzleSerial(const char* serial);  // known dual-nozzle models, before any MQTT data
+bool hasChamberSensor(const char* serial);    // false: chamber_temper is a placeholder
 
 void resetMqttBackoff();                 // reset backoff + force immediate reconnect
 void deferMqttReconnect();               // skip reconnect attempts for one iteration
