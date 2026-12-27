@@ -29,17 +29,6 @@ const char* getBambuApiBase(CloudRegion region) {
   }
 }
 
-// The website host proxies the same services under /api/. It matters because a
-// Cloudflare WAF rule refuses some api.bambulab.com paths from this device
-// (measured: sign-in and the device-bind list both answer 403 with a block
-// page) while the site host answers normally.
-static const char* getBambuSiteBase(CloudRegion region) {
-  switch (region) {
-    case REGION_CN: return "https://bambulab.cn";
-    default:        return "https://bambulab.com";
-  }
-}
-
 // ---------------------------------------------------------------------------
 //  Helpers
 // ---------------------------------------------------------------------------
@@ -171,7 +160,7 @@ bool cloudFetchUserId(const char* token, char* userId, size_t len, CloudRegion r
   else if (!doc["uid"].isNull()) uidStr = String((long)doc["uid"].as<long long>());
 
   if (uidStr.length() == 0) {
-    Serial.printf("CLOUD: No uid in profile: %s\n", response.substring(0, 300).c_str());
+    Serial.println("CLOUD: No uid in profile");   // the reply is account data
     return false;
   }
 
@@ -265,6 +254,7 @@ bool cloudDownload(const char* url, uint8_t* buf, size_t cap, size_t* len) {
   HTTPClient http;
   if (!http.begin(tls, url)) return false;
   http.setTimeout(10000);
+  http.setUserAgent(CLOUD_USER_AGENT);
   int code = http.GET();
   int size = http.getSize();
   if (code != 200 || size <= 0 || (size_t)size > cap) {
@@ -288,15 +278,9 @@ bool cloudDownload(const char* url, uint8_t* buf, size_t cap, size_t* len) {
 }
 
 bool cloudFetchDeviceList(const char* token, CloudRegion region, String& response) {
-  // Deliberately the site host, not api.bambulab.com: measured on hardware, the
-  // direct path answers this device with a Cloudflare block page (403, ~5.4 KB
-  // of HTML) while the same service proxied under bambulab.com/api/ answers
-  // normally. The rule is path-based - a Bearer GET to
-  // api.bambulab.com/v1/user-service/my/profile still returns 200.
-  //
-  // Send the token ONE way only. Bearer alone works and a `token` cookie alone
-  // works, but sending both makes the proxy answer 401 "Please login.".
-  String url = String(getBambuSiteBase(region)) + "/api/v1/iot-service/api/user/bind";
+  // The 403 this host used to give us was for the borrowed slicer User-Agent
+  // (#206); under our own name it answers.
+  String url = String(getBambuApiBase(region)) + "/v1/iot-service/api/user/bind";
 
   int httpCode = httpsGet(url.c_str(), token, response);
   Serial.printf("CLOUD: device list HTTP %d, len=%d\n", httpCode, response.length());
