@@ -43,10 +43,11 @@ WebServer server(80);
 // ---------------------------------------------------------------------------
 //  Deferred restart — avoids blocking delay() before ESP.restart()
 // ---------------------------------------------------------------------------
-static unsigned long pendingRestartAt = 0;
+static volatile unsigned long pendingRestartAt = 0;   // 0 = none; also set by the update task
 
 static void scheduleRestart(unsigned long delayMs = 1000) {
-  pendingRestartAt = millis() + delayMs;
+  const unsigned long at = millis() + delayMs;
+  pendingRestartAt = at ? at : 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -2036,9 +2037,27 @@ static volatile bool otaMqttReinitPending = false;
 #ifdef ENABLE_OTA_AUTO
 static volatile bool otaAutoInProgress = false;
 static volatile int  otaAutoProgress   = 0;
-static String        otaAutoStatus     = "";
 
+// Written by the update task, read by the loop: copied under a lock, a String
+// could be reallocated under the reader.
+static char          otaAutoStatus[320] = "";
+static portMUX_TYPE  otaAutoStatusMux   = portMUX_INITIALIZER_UNLOCKED;
+static void setOtaAutoStatus(const char* text) {
+  portENTER_CRITICAL(&otaAutoStatusMux);
+  strlcpy(otaAutoStatus, text, sizeof(otaAutoStatus));
+  portEXIT_CRITICAL(&otaAutoStatusMux);
+}
 #endif
+
+static bool otaUploadDone = false;   // this upload arrived whole and is activated
+
+// An update is being written, or a finished one waits for its restart.
+static bool otaBusy() {
+#ifdef ENABLE_OTA_AUTO
+  if (otaAutoInProgress) return true;
+#endif
+  return otaInProgress || pendingRestartAt;
+}
 
 static void gaugeColorsFromJson(JsonObject obj, GaugeColors& gc) {
   if (obj["arc"].is<const char*>())   gc.arc   = htmlToRgb565(obj["arc"]);
@@ -2507,7 +2526,7 @@ struct OtaJob { String tag, sha256; };
 
 // Returns normally: vTaskDelete() never unwinds, so everything must be gone before it.
 static void otaAutoRun(OtaJob* job) {
-  otaAutoStatus = "downloading";
+  setOtaAutoStatus("downloading");
 
   // Pause IDLE0 watchdog: a sustained TLS download keeps the WiFi task on
   // core 0 hot enough that IDLE0 can be starved past the 5 s TWDT window,
@@ -2523,7 +2542,7 @@ static void otaAutoRun(OtaJob* job) {
 
   if (ok) {
     otaAutoProgress = 100;
-    otaAutoStatus = "done";
+    setOtaAutoStatus("done");
     Serial.println("OTA auto: success, scheduling restart");
     scheduleRestart(4000);  // let JS poller detect "done" before reboot
   } else {
@@ -2533,7 +2552,7 @@ static void otaAutoRun(OtaJob* job) {
       err += REPARTITION_HINT;
     else
       err += ". Try again, or use Manual download and Manual update.";
-    otaAutoStatus = "failed: " + err;
+    setOtaAutoStatus(("failed: " + err).c_str());
     otaMqttReinitPending = true;  // no reboot coming - restore MQTT
   }
 
@@ -2547,7 +2566,7 @@ static void otaAutoTaskFn(void* param) {
 }
 
 static void handleOtaAuto() {
-  if (otaAutoInProgress) {
+  if (otaBusy()) {
     server.send(409, "application/json", "{\"error\":\"Update already in progress\"}");
     return;
   }
@@ -2567,7 +2586,7 @@ static void handleOtaAuto() {
 
   otaAutoInProgress = true;
   otaAutoProgress   = 0;
-  otaAutoStatus     = "starting";
+  setOtaAutoStatus("starting");
 
   OtaJob* job = new (std::nothrow) OtaJob{tag, sha};
   // Pin to core 1: the WiFi task lives on core 0 and a concurrent TLS
@@ -2576,7 +2595,7 @@ static void handleOtaAuto() {
   if (!job || xTaskCreatePinnedToCore(otaAutoTaskFn, "otaAuto", 8192, (void*)job,
                                           5, nullptr, 1) != pdPASS) {
     delete job;
-    otaAutoStatus = "failed: out of memory";
+    setOtaAutoStatus("failed: out of memory");
     otaAutoInProgress = false;
     otaMqttReinitPending = true;  // no reboot coming - restore MQTT
     server.send(500, "application/json", "{\"error\":\"Out of memory\"}");
@@ -2588,13 +2607,19 @@ static void handleOtaAuto() {
 
 bool        isOtaAutoInProgress() { return otaAutoInProgress; }
 int         getOtaAutoProgress()  { return otaAutoProgress; }
-const char* getOtaAutoStatus()    { return otaAutoStatus.c_str(); }
+const char* getOtaAutoStatus() {       // loop task only: the copy is shared
+  static char copy[sizeof(otaAutoStatus)];
+  portENTER_CRITICAL(&otaAutoStatusMux);
+  memcpy(copy, otaAutoStatus, sizeof(copy));
+  portEXIT_CRITICAL(&otaAutoStatusMux);
+  return copy;
+}
 
 static void handleOtaStatus() {
   JsonDocument doc;
   doc["inProgress"] = (bool)otaAutoInProgress;
   doc["progress"]   = (int)otaAutoProgress;
-  doc["status"]     = otaAutoStatus;
+  doc["status"]     = getOtaAutoStatus();
   String json;
   serializeJson(doc, json);
   server.send(200, "application/json", json);
@@ -2605,6 +2630,12 @@ static void handleOtaUpload() {
   HTTPUpload& upload = server.upload();
 
   if (upload.status == UPLOAD_FILE_START) {
+    otaUploadDone = false;
+    // Both ways share the Update object and the app slot: only one at a time.
+    if (otaBusy()) {
+      otaError = "Another update is running";
+      return;
+    }
     otaError = "";
     otaInProgress = true;
     otaFirstChunk = true;
@@ -2662,6 +2693,7 @@ static void handleOtaUpload() {
     if (!otaInProgress) return;
 
     if (Update.end(true)) {
+      otaUploadDone = true;
       Serial.printf("OTA: success, %u bytes\n", upload.totalSize);
     } else {
       otaError = Update.errorString();
@@ -2672,6 +2704,7 @@ static void handleOtaUpload() {
     otaInProgress = false;
 
   } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    if (otaBusy() && !otaInProgress) return;   // not ours to stop
     Update.abort();
     otaInProgress = false;
     // Client dropped the connection: handleOtaFinish() never runs for this
@@ -2682,6 +2715,9 @@ static void handleOtaUpload() {
 }
 
 static void handleOtaFinish() {
+  const bool done = otaUploadDone;
+  otaUploadDone = false;
+  if (!done && otaError.length() == 0) otaError = "No firmware file received";
   if (otaError.length() > 0) {
     String msg = "{\"status\":\"error\",\"message\":\"" + otaError + "\"}";
     server.send(400, "application/json", msg);
@@ -2755,6 +2791,10 @@ static void handleOtaSlots() {
 }
 
 static void handleOtaRollback() {
+  if (otaBusy()) {
+    server.send(200, "application/json", "{\"status\":\"error\",\"message\":\"An update is running.\"}");
+    return;
+  }
   String fw;
   const char* reason;
   const esp_partition_t* other = rollbackCandidate(fw, &reason);
@@ -2912,18 +2952,14 @@ void handleWebServer() {
   server.handleClient();
 
   if (otaMqttReinitPending) {
-    bool otaBusy = otaInProgress;
-#ifdef ENABLE_OTA_AUTO
-    otaBusy = otaBusy || otaAutoInProgress;
-#endif
-    if (!otaBusy) {
+    if (!otaBusy()) {
       otaMqttReinitPending = false;
       Serial.println("OTA: update failed/aborted, re-initializing MQTT");
       initBambuMqtt();
     }
   }
 
-  if (pendingRestartAt && millis() >= pendingRestartAt) {
+  if (pendingRestartAt && (long)(millis() - pendingRestartAt) >= 0) {
     Serial.println("Deferred restart triggered");
     ESP.restart();
   }
