@@ -297,6 +297,7 @@ static void handleSavePrinter() {
     // Save token if provided
     if (server.hasArg("token") && server.arg("token").length() > 0) {
       tokenStoreFailed = !saveCloudToken(server.arg("token").c_str());
+      if (!tokenStoreFailed) mqttTokenChanged();
     }
     // Extract userId from stored token
     char tokenBuf[1200];
@@ -671,6 +672,8 @@ static void handleDebug() {
     p["name"] = printers[i].config.name;
     p["connected"] = st.connected;
     p["attempts"] = d.attempts;
+    p["fails"] = d.fails;
+    if (d.retryDelayMs) p["retry_s"] = d.retryDelayMs / 1000;
     p["probes"] = d.probes;
     p["messages"] = d.messagesRx;
     p["last_rc"] = d.lastRc;
@@ -1163,6 +1166,7 @@ static void refreshCloudUserIds() {
     }
   }
   saveSettings();
+  mqttTokenChanged();
 }
 
 static const char* cloudLoginStateName() {

@@ -259,15 +259,19 @@ These taps act when the finger lifts, so a swipe is never also a tap. The fifth 
 
 ### MQTT Reconnect Backoff
 
-When a printer is physically powered off, BambuHelper uses exponential backoff to avoid wasting resources on repeated connection attempts:
+When a connection fails, BambuHelper waits longer and longer before it tries again.
+
+**LAN:**
 
 | Phase | Attempts | Interval |
 |---|---|---|
-| Normal | First 5 | Every 10 seconds (LAN) / 30 seconds (Cloud) |
+| Normal | First 5 | Every 10 seconds |
 | Phase 2 | Next 10 | Every 60 seconds |
 | Phase 3 | Beyond 15 | Every 120 seconds |
 
-When the printer comes back online, the backoff resets once the connection has held for 30 seconds. A connection that drops again within 30 seconds keeps the slower pace - this protects against a broker that accepts and immediately rejects the session (e.g. an expired cloud token or a duplicate client), which would otherwise hammer the server at full speed forever.
+**Bambu Cloud:** 30 seconds, doubling up to 5 minutes. Each wait is varied by up to a quarter, and a lost connection is picked up after a random moment of up to 15 seconds, so that devices do not all return at the same second after an outage. When Bambu refuses the access token three times in a row, it is tried every 30 minutes until you sign in again.
+
+The pace returns to normal once a connection has held for 30 seconds. A cloud session that drops sooner counts as another failure, so a broker that accepts and immediately ends the session is not asked again at full speed. Waking the screen with the button tries again right away.
 
 ## Power Monitoring
 

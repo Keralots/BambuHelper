@@ -24,6 +24,7 @@ static bool   g_neededTwoFactor = false;
 // A refused code leaves the flow waiting on the same step, so the state alone
 // cannot tell the portal whether to show the message as a prompt or a problem.
 static bool   g_lastFailed = false;
+static int    g_loginHttp = 0;       // status of the last password sign-in
 
 CloudLoginState cloudLoginState()   { return g_state; }
 const char*     cloudLoginMessage() { return g_message.c_str(); }
@@ -465,10 +466,12 @@ bool cloudLoginWithPassword(const char* email, const char* password) {
   serializeJson(body, payload);
 
   CloudResponse r;
+  g_loginHttp = 0;
   if (!cloudRequest(apiHost(currentRegion()), "/v1/user-service/user/login", "POST",
                     payload.c_str(), false, r)) {
     return fail("Could not reach the Bambu sign-in service.");
   }
+  g_loginHttp = r.status;
   Serial.printf("CLOUD: user/login HTTP %d, len=%d\n", r.status, r.body.length());
   return handleLoginReply(r);
 }
@@ -598,6 +601,14 @@ bool cloudLoginRefreshStored() {
     g_state = CLOUD_LOGIN_FAILED;
     g_message = "The saved password needs a 2FA code, so the token could not be renewed. Sign in again.";
     return false;
+  }
+  // 400/401 is the account service saying the password is wrong (changed since).
+  // Asking again cannot help and looks like someone guessing. An edge block
+  // (403/429) or an outage says nothing about the password, so that keeps it.
+  if (!ok && (g_loginHttp == 400 || g_loginHttp == 401) && g_message.indexOf("assword") >= 0) {
+    Serial.println("CLOUD: stored password refused - forgetting it");
+    clearCloudPassword();
+    g_message = "Bambu refused the saved password, so it was removed. Sign in again.";
   }
   return ok && g_state == CLOUD_LOGIN_OK;
 }
