@@ -1985,7 +1985,10 @@ function rebootDevice(){
 function factoryReset(){
   if (!confirm('Factory reset wipes ALL settings (WiFi, printers, gauge layout). Continue?')) return;
   if (!confirm('Are you absolutely sure? This cannot be undone.')) return;
-  location = '/reset';
+  fetch('/reset',{method:'POST'}).then(function(r){
+    if (!r.ok) throw new Error(r.status);
+    document.body.innerHTML = '<div style="text-align:center;padding-top:80px;font-family:sans-serif"><h2 style="color:#F85149">Factory reset</h2><p style="color:#8B949E;margin-top:10px">Restarting. Join the BambuHelper WiFi network to set the device up again.</p></div>';
+  }).catch(function(e){ showToast('Factory reset failed'); console.warn('reset:',e); });
 }
 
 /* ============ Security (portal PIN) ============ */

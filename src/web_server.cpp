@@ -622,10 +622,7 @@ static void handleTimezones() {
 }
 
 static void handleReset() {
-  server.send(200, "text/html",
-    "<html><body style='background:#0D1117;color:#E6EDF3;text-align:center;padding-top:80px;font-family:sans-serif'>"
-    "<h2 style='color:#F85149'>Factory Reset</h2>"
-    "<p>Restarting...</p></body></html>");
+  server.send(200, "application/json", "{\"status\":\"ok\"}");
   portalAuthFactoryReset();
   resetSettings();  // clears NVS and calls ESP.restart()
 }
@@ -2883,7 +2880,7 @@ void initWebServer() {
   onG("/brightness", HTTP_GET, handleBrightnessPreview);
   server.on("/status", HTTP_GET, handleStatus);
   onG("/api/timezones", HTTP_GET, handleTimezones);
-  onG("/reset", HTTP_GET, handleReset);
+  onG("/reset", HTTP_POST, handleReset);
   onG("/reboot", HTTP_POST, handleReboot);
   onG("/debug", HTTP_GET, handleDebug);
   onG("/card.bmp", HTTP_GET, handleCardBmp);
@@ -2903,7 +2900,7 @@ void initWebServer() {
   onG("/cloud/login", HTTP_POST, handleCloudLoginStart);
   onG("/cloud/login/code", HTTP_POST, handleCloudLoginCode);
   onG("/cloud/login/status", HTTP_GET, handleCloudLoginStatus);
-  onG("/cloud/login/selftest", HTTP_GET, handleCloudSelfTest);
+  onG("/cloud/login/selftest", HTTP_POST, handleCloudSelfTest);
 #endif
   onG("/lan/scan", HTTP_POST, handleLanScan);
   onG("/lan/scan", HTTP_GET, handleLanScan);
@@ -2919,8 +2916,9 @@ void initWebServer() {
   onG("/ota/status", HTTP_GET, handleOtaStatus);
 #endif
   server.onNotFound(handleNotFound);
-  const char* collected[] = {"X-MD5", "Cookie"};   // Authorization is always collected
-  server.collectHeaders(collected, 2);
+  // Authorization is always collected
+  const char* collected[] = {"X-MD5", "Cookie", "Origin", "X-Forwarded-Host"};
+  server.collectHeaders(collected, 4);
   server.begin();
   Serial.println("Web server started on port 80");
 }
