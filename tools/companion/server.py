@@ -276,8 +276,9 @@ class Handler(BaseHTTPRequestHandler):
         elif login_type == "verifyCode":
             self._json(200, {"state": "verifyCode"})
         else:
-            self._fail(400, f"Unexpected login response (loginType={login_type or 'none'}). "
-                            f"{json.dumps(data)[:200]}")
+            # Field names only: the values are account data.
+            self._fail(400, f"Unexpected login response (loginType={login_type or 'none'}), "
+                            f"fields: {', '.join(sorted(data))}")
 
     def api_verify(self, body):
         code = (body.get("code") or "").strip()
