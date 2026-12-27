@@ -60,6 +60,8 @@ static void setArcColor(lv_obj_t* arc, uint32_t color, lv_part_t part) {
   if (!lv_color_eq(lv_obj_get_style_arc_color(arc, part), c)) lv_obj_set_style_arc_color(arc, c, part);
 }
 
+static void spinCb(void* arc, int32_t deg) { lv_arc_set_rotation((lv_obj_t*)arc, deg); }
+
 lv_obj_t* messageCreate() {
   memset(&ui, 0, sizeof(ui));
   ui.screen = lv_obj_create(nullptr);
@@ -72,11 +74,21 @@ lv_obj_t* messageCreate() {
   ui.big = text(ui.body, &ui_font_44);
   ui.digits = text(ui.body, &ui_font_clock);
   ui.art = box(ui.body, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  ui.spinner = lv_spinner_create(ui.art);
+  // Not lv_spinner: the start of its arc overtakes the end when the arc is short.
+  ui.spinner = lv_arc_create(ui.art);
   lv_obj_remove_style_all(ui.spinner);
   lv_obj_remove_flag(ui.spinner, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_size(ui.spinner, 96, 96);
-  lv_spinner_set_anim_params(ui.spinner, 1200, 90);
+  lv_arc_set_bg_angles(ui.spinner, 0, 360);
+  lv_arc_set_angles(ui.spinner, 0, 90);
+  lv_anim_t spin;
+  lv_anim_init(&spin);
+  lv_anim_set_var(&spin, ui.spinner);
+  lv_anim_set_exec_cb(&spin, spinCb);
+  lv_anim_set_values(&spin, 0, 360);
+  lv_anim_set_duration(&spin, 1200);
+  lv_anim_set_repeat_count(&spin, LV_ANIM_REPEAT_INFINITE);
+  lv_anim_start(&spin);
   ui.bar = box(ui.art, BAR_W, 20);
   lv_obj_set_style_radius(ui.bar, 10, 0);
   ui.fill = box(ui.bar, 0, 20);
