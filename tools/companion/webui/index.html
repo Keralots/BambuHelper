@@ -325,9 +325,9 @@
         <div class="card-head"><div><h3>Cloud sign-in fails</h3></div></div>
         <ul class="checklist">
           <li><strong>HTTP 403 with "CSRF".</strong> You are on an old build. Bambu added a CSRF check to the 2FA step in mid-2026. Grab the current Companion Tool.</li>
-          <li><strong>HTTP 403 otherwise.</strong> Cloudflare fronts Bambu's login servers and turns away anything that doesn't look like a browser. From source, run <code>pip install -U curl_cffi</code>. From the exe, download the current build - the library is baked in.</li>
+          <li><strong>HTTP 403 or 429 otherwise.</strong> Bambu's servers refused the request. Repeated attempts can cause that, so wait a few minutes before trying again.</li>
           <li><strong>Wrong region.</strong> An account created in China cannot sign in against the US/EU servers, and the other way round.</li>
-          <li><strong>Still blocked.</strong> Use LAN mode instead, or paste a token from the Bambu Handy app into the device's own web UI.</li>
+          <li><strong>Still refused.</strong> Sign in on the BambuHelper device itself with an emailed code, or use LAN mode, which needs no account.</li>
         </ul>
       </section>
 

@@ -96,9 +96,8 @@ when you quit.
   user whether their Access Code or cloud token is wrong. That needs paho's v1
   callback API - under the v2 API paho rewrites those into MQTT5-style reason
   codes and the check silently stops matching. See `_make_mqtt_client`.
-- **Keep `curl_cffi` current.** Cloudflare fronts Bambu's login servers and
-  retires browser fingerprints over time, so an old build eventually starts
-  collecting 403s. `IMPERSONATE_TARGETS` is walked in order on a 403.
-- **All cloud calls share one session.** Cloudflare hands out clearance
-  cookies on the first response and expects them back; a fresh request per call
-  is what used to break the 2FA step specifically.
+- **The tool always identifies itself.** Every cloud call carries
+  `BambuHelper-Companion/<version>`. A 403 or 429 ends the attempt with a
+  message; never answer one by imitating a browser or a Bambu application.
+- **All cloud calls share one cookie jar.** The 2FA step needs the CSRF cookie
+  from `/api/csrf` and returns the token as a cookie.

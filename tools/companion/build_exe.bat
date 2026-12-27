@@ -20,8 +20,8 @@ REM   * --add-data "webui;webui" bundles the web UI. At runtime
 REM     server.webui_dir() resolves it from sys._MEIPASS.
 REM   * --collect-all webview / pythonnet pulls in the pywebview EdgeChromium
 REM     (WebView2) backend, which PyInstaller can't see (loaded via clr).
-REM   * --collect-all curl_cffi is required: the impersonation targets ship as
-REM     data files and a bundled libcurl DLL that a plain import scan misses.
+REM   * --collect-data certifi bundles the CA list the cloud login verifies
+REM     Bambu's certificate against.
 REM   * WebView2 runtime is required for the native window (ships with
 REM     Windows 11; Windows 10 falls back to the default browser).
 REM ---------------------------------------------------------------------------
@@ -60,7 +60,7 @@ if exist dist  rmdir /s /q dist
   --hidden-import cli ^
   --collect-all webview ^
   --collect-all pythonnet ^
-  --collect-all curl_cffi ^
+  --collect-data certifi ^
   --hidden-import clr ^
   --hidden-import paho.mqtt.client ^
   bambu_companion.py

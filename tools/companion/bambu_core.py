@@ -8,17 +8,17 @@ through a `log` callback. That is what lets the same code back both frontends -
 the terminal wizard (cli.py) and the GUI (server.py + webui/).
 
 Three groups:
-  * Cloud       - Bambu account login (CSRF + Cloudflare), printer list, tokens
+  * Cloud       - Bambu account login, printer list, tokens
   * Device      - BambuHelper discovery on the LAN, pushing printer config
   * Diagnostic  - TCP / TLS / MQTT chain test with a pushall capture
 
 Requirements:
     pip install paho-mqtt              # always required
-    pip install -U curl_cffi           # only for Cloud mode (Cloudflare bypass)
 """
 
 import base64
 import concurrent.futures
+import http.cookiejar
 import ipaddress
 import json
 import socket
@@ -61,73 +61,52 @@ API_BASE_CN = "https://api.bambulab.cn"
 TFA_URL = "https://bambulab.com/api/sign-in/tfa"
 WEB_ORIGIN = "https://bambulab.com"
 
-# Cloudflare fronts the Bambu endpoints. curl_cffi's TLS/JA3 impersonation is
-# what gets us past the fingerprint check, but that alone is not enough:
-# Cloudflare hands out clearance cookies on the first response and expects them
-# back on the next request, so every cloud call has to share ONE session. Doing
-# a fresh request per call is what produced "Verification failed: HTTP Error 403"
-# on the 2FA/verification step while the login call itself went through.
-#
-# Impersonation targets are tried in order. "chrome" is an alias for whatever
-# Chrome build the installed curl_cffi ships with; the explicit ones are
-# fallbacks for when Cloudflare starts rejecting that particular fingerprint.
-# Unknown names (older curl_cffi) are skipped automatically.
-IMPERSONATE_TARGETS = ["chrome", "chrome136", "chrome131", "safari18_0"]
+# Sent on every cloud call. This tool always introduces itself by its own name
+# and takes a refusal as the answer - it must never imitate a browser or a Bambu
+# application to get past one.
+APP_VERSION = "1.1"
+USER_AGENT = "BambuHelper-Companion/" + APP_VERSION
 
 # bambulab.com's double-submit CSRF (see _ensure_csrf)
 CSRF_COOKIE = "bbl_csrf_token"
 CSRF_HEADER = "x-bbl-csrf-token"
 CSRF_URL = f"{WEB_ORIGIN}/api/csrf"
 
-BROWSER_HEADERS = {
-    "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Content-Type": "application/json",
-    "Origin": WEB_ORIGIN,
-    "Referer": f"{WEB_ORIGIN}/",
-}
-
-_session = None          # curl_cffi Session shared by every cloud call
-_session_target = None   # impersonation target the live session was built with
+_session = None          # (opener, cookie jar) shared by every cloud call
 
 
-class CurlCffiMissing(RuntimeError):
-    """curl_cffi is required for Cloud mode and is not installed."""
+class CloudRefused(RuntimeError):
+    """Bambu's servers turned the request away (HTTP 403 / 429)."""
 
 
-def _require_curl_cffi():
+class _Response:
+    def __init__(self, status_code, body):
+        self.status_code = status_code
+        self.text = body.decode("utf-8", errors="replace")
+
+    def json(self):
+        return json.loads(self.text)
+
+
+def _tls_context():
+    ctx = ssl.create_default_context()
     try:
-        from curl_cffi import requests
-        return requests
+        # python.org builds on macOS come without a CA store of their own.
+        import certifi
+        ctx.load_verify_locations(certifi.where())
     except ImportError:
-        raise CurlCffiMissing(
-            "'curl_cffi' is required for Cloud mode (Cloudflare bypass).\n"
-            "Install with: pip install curl_cffi")
-
-
-def _build_session(target):
-    """New session on a given impersonation target, or None if unsupported."""
-    requests = _require_curl_cffi()
-    try:
-        session = requests.Session(impersonate=target)
-    except Exception:
-        return None  # target unknown to this curl_cffi build
-    session.headers.update(BROWSER_HEADERS)
-    return session
+        pass
+    return ctx
 
 
 def _cloud_session():
-    global _session, _session_target
+    global _session
     if _session is None:
-        for target in IMPERSONATE_TARGETS:
-            session = _build_session(target)
-            if session is not None:
-                _session, _session_target = session, target
-                break
-        if _session is None:
-            raise CurlCffiMissing(
-                "No usable browser impersonation target in curl_cffi.\n"
-                "Upgrade it with: pip install -U curl_cffi")
+        jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=_tls_context()),
+            urllib.request.HTTPCookieProcessor(jar))
+        _session = (opener, jar)
     return _session
 
 
@@ -138,32 +117,35 @@ def reset_cloud_session():
     password, user goes back a step). Without this the stale cookie jar - and
     any half-completed 2FA state - would ride along into the retry.
     """
-    global _session, _session_target
-    _session, _session_target = None, None
+    global _session
+    _session = None
 
 
-def _next_impersonate_target():
-    """Rebuild the session on the next target after a 403. False when exhausted."""
-    global _session, _session_target
-    try:
-        start = IMPERSONATE_TARGETS.index(_session_target) + 1
-    except ValueError:
-        start = len(IMPERSONATE_TARGETS)
-    for target in IMPERSONATE_TARGETS[start:]:
-        session = _build_session(target)
-        if session is not None:
-            # New session = new cookie jar, so the CSRF token is refetched on
-            # the next write.
-            _session, _session_target = session, target
-            return True
-    return False
-
-
-def _csrf_token():
-    for cookie in _cloud_session().cookies.jar:
-        if cookie.name == CSRF_COOKIE:
+def _cookie(name):
+    for cookie in _cloud_session()[1]:
+        if cookie.name == name and cookie.value:
             return cookie.value
     return None
+
+
+def _send(method, url, payload=None, bearer=None, csrf=None, timeout=15):
+    """One HTTPS request. Error statuses come back as a response, not raised."""
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers={
+        "User-Agent": USER_AGENT,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    })
+    if csrf:
+        req.add_unredirected_header(CSRF_HEADER, csrf)
+    if bearer:
+        # Unredirected: the token must not follow a redirect to another host.
+        req.add_unredirected_header("Authorization", f"Bearer {bearer}")
+    try:
+        with _cloud_session()[0].open(req, timeout=timeout) as resp:
+            return _Response(resp.status, resp.read())
+    except urllib.error.HTTPError as e:
+        return _Response(e.code, e.read() if e.fp else b"")
 
 
 def _ensure_csrf(refresh=False):
@@ -175,62 +157,36 @@ def _ensure_csrf(refresh=False):
     - which is what broke Cloud mode. Only bambulab.com does this; the
     api.bambulab.com endpoints do not.
     """
-    if refresh or not _csrf_token():
+    if refresh or not _cookie(CSRF_COOKIE):
         try:
-            _cloud_session().get(CSRF_URL, timeout=15)
-        except Exception:
+            _send("GET", CSRF_URL)
+        except OSError:
             pass
-    return _csrf_token()
+    return _cookie(CSRF_COOKIE)
 
 
-def _body_snippet(resp):
-    try:
-        return resp.text[:300]
-    except Exception:
-        return ""
+def _cloud_request(method, url, payload=None, bearer=None):
+    """Cloud HTTP call. Raises on any error status."""
+    needs_csrf = url.startswith(WEB_ORIGIN) and method != "GET"
+    csrf = _ensure_csrf() if needs_csrf else None
+    resp = _send(method, url, payload, bearer, csrf)
 
+    # A stale CSRF token is the one refusal worth a second try: the site asks
+    # for a fresh one.
+    if resp.status_code == 403 and needs_csrf and "csrf" in resp.text.lower():
+        resp = _send(method, url, payload, bearer, _ensure_csrf(refresh=True))
 
-def _cloud_request(method, url, **kwargs):
-    """Cloud HTTP call, handling both CSRF and a Cloudflare fingerprint block."""
-    kwargs.setdefault("timeout", 15)
-    needs_csrf = (url.startswith(WEB_ORIGIN)
-                  and method.upper() not in ("GET", "HEAD", "OPTIONS"))
-    csrf_retried = False
-
-    while True:
-        if needs_csrf:
-            token = _ensure_csrf()
-            if token:
-                headers = dict(kwargs.get("headers") or {})
-                headers[CSRF_HEADER] = token
-                kwargs["headers"] = headers
-
-        resp = _cloud_session().request(method, url, **kwargs)
-
-        if resp.status_code != 403:
-            if resp.status_code >= 400:
-                # raise_for_status() alone gives "HTTP Error 400:" with no hint
-                # of what the server objected to; the body usually says.
-                raise RuntimeError(f"HTTP {resp.status_code} - {_body_snippet(resp)}")
-            return resp
-
-        body = _body_snippet(resp)
-
-        # A CSRF rejection is the site's own guard, not Cloudflare - swapping
-        # browser fingerprints would not help. Refetch the token and retry once.
-        if "csrf" in body.lower() and needs_csrf and not csrf_retried:
-            csrf_retried = True
-            _ensure_csrf(refresh=True)
-            continue
-
-        if not _next_impersonate_target():
-            raise RuntimeError(
-                "HTTP 403 - the request was refused on every browser "
-                "fingerprint this curl_cffi build offers.\n"
-                "  Try:  pip install -U curl_cffi\n"
-                "  If it still fails, use LAN mode, or grab the token from the "
-                "Bambu Handy app / bambulab.com and configure the device by hand.\n"
-                f"  Response: {body}")
+    if resp.status_code in (403, 429):
+        raise CloudRefused(
+            f"Bambu's servers refused this request (HTTP {resp.status_code}). "
+            "Wait a few minutes before trying again. If it keeps happening, sign "
+            "in on the BambuHelper device itself with an emailed code, or use "
+            "LAN mode.")
+    if resp.status_code >= 400:
+        # The status alone gives no hint of what the server objected to; the
+        # body usually says.
+        raise RuntimeError(f"HTTP {resp.status_code} - {resp.text[:300]}")
+    return resp
 
 
 def api_base(region):
@@ -243,22 +199,15 @@ def broker_for_region(region):
 
 def cloud_login(email, password, region):
     url = f"{api_base(region)}/v1/user-service/user/login"
-    resp = _cloud_request("POST", url, json={"account": email, "password": password})
+    resp = _cloud_request("POST", url, {"account": email, "password": password})
     return resp.json()
 
 
 def cloud_verify_totp(tfa_code, tfa_key):
     # TFA_URL is on bambulab.com, so _cloud_request adds the CSRF header here.
     resp = _cloud_request("POST", TFA_URL,
-                          json={"tfaKey": tfa_key, "tfaCode": tfa_code})
-    token = resp.cookies.get("token")
-    if not token:
-        # The token cookie is set on the session, not necessarily echoed on this
-        # response, depending on how the redirect chain resolves.
-        for cookie in _cloud_session().cookies.jar:
-            if cookie.name == "token":
-                token = cookie.value
-                break
+                          {"tfaKey": tfa_key, "tfaCode": tfa_code})
+    token = _cookie("token")
     if not token:
         try:
             data = resp.json()
@@ -270,13 +219,13 @@ def cloud_verify_totp(tfa_code, tfa_key):
 
 def cloud_verify_email(email, code, region):
     url = f"{api_base(region)}/v1/user-service/user/login"
-    resp = _cloud_request("POST", url, json={"account": email, "code": code})
+    resp = _cloud_request("POST", url, {"account": email, "code": code})
     return resp.json()
 
 
 def cloud_fetch_devices(token, region):
     url = f"{api_base(region)}/v1/iot-service/api/user/bind"
-    resp = _cloud_request("GET", url, headers={"Authorization": f"Bearer {token}"})
+    resp = _cloud_request("GET", url, bearer=token)
     data = resp.json()
     devices = data.get("data", [])
     if not devices and isinstance(data.get("devices"), list):
@@ -309,12 +258,9 @@ def extract_user_id_jwt(token):
 
 
 def fetch_user_id_api(token, region, log=_noop_log):
-    # Same Cloudflare-fronted host as the login calls, so this goes through the
-    # shared impersonated session too - plain urllib gets a 403 here.
     url = f"{api_base(region)}/v1/user-service/my/profile"
     try:
-        resp = _cloud_request("GET", url,
-                              headers={"Authorization": f"Bearer {token}"})
+        resp = _cloud_request("GET", url, bearer=token)
         data = resp.json()
     except Exception as e:
         log(f"Profile API request failed: {e}", "warn")

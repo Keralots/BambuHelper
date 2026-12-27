@@ -43,7 +43,7 @@ No exe is published for these platforms. Use Python instead - you get the same
 interface, in your browser.
 
 ```
-pip install -U paho-mqtt curl_cffi pywebview
+pip install -r tools/companion/requirements.txt
 python tools/companion/bambu_companion.py
 ```
 
@@ -59,21 +59,10 @@ If it says `CSRF error`, you are on an old build. Bambu added a CSRF check to
 the 2FA step in mid-2026 and it broke every version before that; current
 versions handle it. Update the tool.
 
-Otherwise it is Cloudflare, which fronts Bambu's login servers and turns away
-anything that doesn't look like a real browser. The tool imitates one, but
-Cloudflare retires those signatures over time, so an old `curl_cffi` eventually
-stops working:
-
-```
-pip install -U curl_cffi
-```
-
-On the Windows exe that means grabbing the current
-`BambuHelper-CompanionTool.exe` - the library is baked into the exe, so
-updating it locally does nothing.
-
-Still blocked? Use LAN mode instead, or configure the device by hand with a
-token from the Bambu Handy app.
+Otherwise Bambu's servers refused the request. Repeated attempts can cause
+that, so wait a few minutes before trying again. If it keeps happening, sign in
+on the BambuHelper device itself (**Printer -> Bambu Cloud -> Email code**), or
+use LAN mode, which needs no account.
 
 ## Privacy note
 

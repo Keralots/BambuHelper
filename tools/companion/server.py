@@ -31,7 +31,7 @@ from urllib.parse import urlparse, parse_qs
 
 import bambu_core as core
 
-APP_VERSION = "1.0"
+APP_VERSION = core.APP_VERSION
 
 _CTYPES = {
     ".html": "text/html; charset=utf-8",
@@ -140,8 +140,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             self.route_post(path, self._read_json())
-        except core.CurlCffiMissing as e:
-            self._fail(503, str(e))
+        except core.CloudRefused as e:
+            self._fail(502, str(e))
         except core.MqttMissing as e:
             self._fail(503, str(e))
         except Exception as e:
