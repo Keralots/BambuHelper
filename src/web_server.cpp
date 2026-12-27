@@ -34,7 +34,7 @@
 #include <WiFi.h>
 #include "core_compat.h"
 #ifdef ENABLE_OTA_AUTO
-#include <HTTPUpdate.h>
+#include "fw_install.h"
 #include <WiFiClientSecure.h>
 #endif
 
@@ -635,10 +635,7 @@ static void handleTimezones() {
 }
 
 static void handleReset() {
-  server.send(200, "text/html",
-    "<html><body style='background:#0D1117;color:#E6EDF3;text-align:center;padding-top:80px;font-family:sans-serif'>"
-    "<h2 style='color:#F85149'>Factory Reset</h2>"
-    "<p>Restarting...</p></body></html>");
+  server.send(200, "application/json", "{\"status\":\"ok\"}");
   portalAuthFactoryReset();
   resetSettings();  // clears NVS and calls ESP.restart()
 }
@@ -2094,28 +2091,12 @@ static const char REPARTITION_HINT[] =
 // cannot host the TLS userId extraction initBambuMqtt() may perform.
 static volatile bool otaMqttReinitPending = false;
 
-// Auto-update (device-initiated, HTTPUpdate from GitHub releases)
+// Online update (the device downloads a GitHub release itself, fw_install.cpp)
 #ifdef ENABLE_OTA_AUTO
 static volatile bool otaAutoInProgress = false;
 static volatile int  otaAutoProgress   = 0;
 static String        otaAutoStatus     = "";
 
-static bool isExpectedOtaAssetUrl(const String& url) {
-  if (url.length() == 0) return false;
-  if (!url.startsWith("https://github.com/") &&
-      !url.startsWith("https://objects.githubusercontent.com/") &&
-      !url.startsWith("https://release-assets.githubusercontent.com/")) {
-    return false;
-  }
-
-  int q = url.indexOf('?');
-  String clean = q >= 0 ? url.substring(0, q) : url;
-  int slash = clean.lastIndexOf('/');
-  String file = slash >= 0 ? clean.substring(slash + 1) : clean;
-
-  String prefix = "BambuHelper-" BOARD_VARIANT "-";
-  return file.startsWith(prefix) && file.endsWith("-ota.bin");
-}
 #endif
 
 static void gaugeColorsFromJson(JsonObject obj, GaugeColors& gc) {
@@ -2585,14 +2566,13 @@ static void handleSettingsImportFinish() {
 //  OTA firmware update
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
-//  Auto-update: FreeRTOS task that runs HTTPUpdate from a GitHub release URL
+//  Online update: FreeRTOS task around fwInstallRelease()
 // ---------------------------------------------------------------------------
 #ifdef ENABLE_OTA_AUTO
-// Returns normally: vTaskDelete() never unwinds, so the TLS client must be gone before it.
-static void otaAutoRun(String* urlPtr) {
-  String url = *urlPtr;
-  delete urlPtr;
+struct OtaJob { String tag, sha256; };
 
+// Returns normally: vTaskDelete() never unwinds, so everything must be gone before it.
+static void otaAutoRun(OtaJob* job) {
   otaAutoStatus = "downloading";
 
   // Pause IDLE0 watchdog: a sustained TLS download keeps the WiFi task on
@@ -2601,59 +2581,33 @@ static void otaAutoRun(String* urlPtr) {
   // The OTA task itself runs pinned to core 1 (see handleOtaAuto).
   compatCore0Wdt(false);
 
-  WiFiClientSecure client;
-  compatSetCaBundle(client);
+  String err;
+  const bool ok = fwInstallRelease(job->tag, job->sha256, [](uint32_t done, uint32_t total) {
+    otaAutoProgress = (int)((uint64_t)done * 100 / total);
+  }, err);
+  delete job;
 
-  httpUpdate.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
-  httpUpdate.onProgress([](int cur, int total) {
-    if (total > 0) otaAutoProgress = (int)((cur / (float)total) * 100);
-  });
-
-  t_httpUpdate_return ret = httpUpdate.update(client, url);
-
-  switch (ret) {
-    case HTTP_UPDATE_OK:
-      otaAutoProgress = 100;
-      otaAutoStatus = "done";
-      Serial.println("OTA auto: success, scheduling restart");
-      scheduleRestart(4000);  // let JS poller detect "done" before reboot
-      break;
-    case HTTP_UPDATE_NO_UPDATES:
-      otaAutoStatus = "already_current";
-      otaMqttReinitPending = true;  // no reboot coming - restore MQTT
-      break;
-    case HTTP_UPDATE_FAILED:
-    default: {
-      int lastErr = httpUpdate.getLastError();
-      String err = httpUpdate.getLastErrorString();
-      Serial.printf("OTA auto: failed (%d) %s\n", lastErr, err.c_str());
-      // Retry once with setInsecure() in case CA bundle fails. Deterministic
-      // failures are excluded: HTTP_UE_TOO_LESS_SPACE (firmware exceeds the
-      // OTA slot) and HTTP_UE_BIN_FOR_WRONG_FLASH (image header mismatch)
-      // fail identically on any transport.
-      if (lastErr != HTTP_UE_TOO_LESS_SPACE && lastErr != HTTP_UE_BIN_FOR_WRONG_FLASH) {
-        client.setInsecure();
-        ret = httpUpdate.update(client, url);
-        if (ret == HTTP_UPDATE_OK) {
-          otaAutoProgress = 100;
-          otaAutoStatus = "done";
-          scheduleRestart(4000);
-          break;
-        }
-      }
-      otaAutoStatus = "failed: " + err;
-      if (lastErr == HTTP_UE_TOO_LESS_SPACE && isUnderPartitioned())
-        otaAutoStatus += REPARTITION_HINT;
-      otaMqttReinitPending = true;  // no reboot coming - restore MQTT
-      break;
-    }
+  if (ok) {
+    otaAutoProgress = 100;
+    otaAutoStatus = "done";
+    Serial.println("OTA auto: success, scheduling restart");
+    scheduleRestart(4000);  // let JS poller detect "done" before reboot
+  } else {
+    Serial.printf("OTA auto: failed: %s\n", err.c_str());
+    const uint8_t code = Update.getError();
+    if ((code == UPDATE_ERROR_SIZE || code == UPDATE_ERROR_SPACE) && isUnderPartitioned())
+      err += REPARTITION_HINT;
+    else
+      err += ". Try again, or use Manual download and Manual update.";
+    otaAutoStatus = "failed: " + err;
+    otaMqttReinitPending = true;  // no reboot coming - restore MQTT
   }
 
   compatCore0Wdt(true);
 }
 
 static void otaAutoTaskFn(void* param) {
-  otaAutoRun((String*)param);
+  otaAutoRun((OtaJob*)param);
   otaAutoInProgress = false;
   vTaskDelete(nullptr);
 }
@@ -2664,9 +2618,14 @@ static void handleOtaAuto() {
     return;
   }
 
-  String url = server.arg("url");
-  if (!isExpectedOtaAssetUrl(url)) {
-    server.send(400, "application/json", "{\"error\":\"Missing or invalid url\"}");
+  // The page looked both up on GitHub; the address is built here, so nothing but
+  // a release of this project can be asked for.
+  const String tag = server.arg("version"), sha = server.arg("sha256");
+  bool valid = tag.length() >= 4 && tag.length() <= 24 && tag[0] == 'v' && sha.length() == 64;
+  for (char c : tag) valid = valid && (isalnum((unsigned char)c) || c == '.' || c == '-');
+  for (char c : sha) valid = valid && isxdigit((unsigned char)c);
+  if (!valid) {
+    server.send(400, "application/json", "{\"error\":\"Unknown version\"}");
     return;
   }
 
@@ -2676,13 +2635,13 @@ static void handleOtaAuto() {
   otaAutoProgress   = 0;
   otaAutoStatus     = "starting";
 
-  String* urlHeap = new (std::nothrow) String(url);
+  OtaJob* job = new (std::nothrow) OtaJob{tag, sha};
   // Pin to core 1: the WiFi task lives on core 0 and a concurrent TLS
   // download here would compete for the same core, starving IDLE0 and
   // tripping the task watchdog mid-flash on slower boards (CYD).
-  if (!urlHeap || xTaskCreatePinnedToCore(otaAutoTaskFn, "otaAuto", 8192, (void*)urlHeap,
+  if (!job || xTaskCreatePinnedToCore(otaAutoTaskFn, "otaAuto", 8192, (void*)job,
                                           5, nullptr, 1) != pdPASS) {
-    delete urlHeap;
+    delete job;
     otaAutoStatus = "failed: out of memory";
     otaAutoInProgress = false;
     otaMqttReinitPending = true;  // no reboot coming - restore MQTT
@@ -2998,7 +2957,7 @@ void initWebServer() {
   onG("/brightness", HTTP_GET, handleBrightnessPreview);
   server.on("/status", HTTP_GET, handleStatus);
   onG("/api/timezones", HTTP_GET, handleTimezones);
-  onG("/reset", HTTP_GET, handleReset);
+  onG("/reset", HTTP_POST, handleReset);
   onG("/reboot", HTTP_POST, handleReboot);
   onG("/debug", HTTP_GET, handleDebug);
   onG("/card.bmp", HTTP_GET, handleCardBmp);
@@ -3021,7 +2980,7 @@ void initWebServer() {
   onG("/cloud/login", HTTP_POST, handleCloudLoginStart);
   onG("/cloud/login/code", HTTP_POST, handleCloudLoginCode);
   onG("/cloud/login/status", HTTP_GET, handleCloudLoginStatus);
-  onG("/cloud/login/selftest", HTTP_GET, handleCloudSelfTest);
+  onG("/cloud/login/selftest", HTTP_POST, handleCloudSelfTest);
 #endif
   onG("/lan/scan", HTTP_POST, handleLanScan);
   onG("/lan/scan", HTTP_GET, handleLanScan);
@@ -3037,8 +2996,9 @@ void initWebServer() {
   onG("/ota/status", HTTP_GET, handleOtaStatus);
 #endif
   server.onNotFound(handleNotFound);
-  const char* collected[] = {"X-MD5", "Cookie"};   // Authorization is always collected
-  server.collectHeaders(collected, 2);
+  // Authorization is always collected
+  const char* collected[] = {"X-MD5", "Cookie", "Origin", "X-Forwarded-Host"};
+  server.collectHeaders(collected, 4);
   server.begin();
   Serial.println("Web server started on port 80");
 }
