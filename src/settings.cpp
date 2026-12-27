@@ -181,7 +181,9 @@ void defaultDisplaySettings(DisplaySettings& ds) {
   ds.trackColor = CLR_TRACK;
   ds.progressBarColor = CLR_GREEN;
   ds.animatedBar = true;
+#if HAS_UI_LVGL
   ds.gaugeShine = true;
+#endif
   ds.pongClock = false;
   ds.smallLabels = false;
   ds.timeDisplayMode = 0;      // ETA (wall-clock finish time)
