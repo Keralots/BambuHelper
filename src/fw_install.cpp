@@ -14,6 +14,7 @@
 extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
 
 static const uint32_t STALL_MS = 15000;   // no data for this long = gone
+static const uint32_t LIMIT_MS = 600000;  // a trickle must not keep the printers offline for hours
 
 bool fwInstallRelease(const String& tag, const String& sha256,
                       void (*progress)(uint32_t, uint32_t), String& err) {
@@ -66,8 +67,9 @@ bool fwInstallRelease(const String& tag, const String& sha256,
 
   WiFiClient* stream = http.getStreamPtr();
   int done = 0;
-  uint32_t last = millis();
-  while (stream && done < total && millis() - last < STALL_MS) {
+  const uint32_t begun = millis();
+  uint32_t last = begun;
+  while (stream && done < total && millis() - last < STALL_MS && millis() - begun < LIMIT_MS) {
     const int n = stream->read(buf.get(), std::min(total - done, CHUNK));
     if (n <= 0) {
       if (!stream->connected() && !stream->available()) break;
@@ -79,6 +81,7 @@ bool fwInstallRelease(const String& tag, const String& sha256,
     done += n;
     last = millis();
     progress(done, total);
+    delay(1);   // higher priority than the loop on the same core: let it breathe
   }
   http.end();
 
@@ -88,9 +91,10 @@ bool fwInstallRelease(const String& tag, const String& sha256,
   char hex[65];
   for (uint8_t i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", hash[i]);
 
-  if (!err.length() && done < total) err = "the download stopped early";
-  if (!err.length() && !sha256.equalsIgnoreCase(hex)) err = "wrong checksum";
-  if (err.length()) {
+  // Decided on its own, not by err being empty: a String can fail to allocate.
+  const bool good = done == total && sha256.equalsIgnoreCase(hex);
+  if (!good) {
+    if (!err.length()) err = done < total ? "the download stopped early" : "wrong checksum";
     Update.abort();
     return false;
   }

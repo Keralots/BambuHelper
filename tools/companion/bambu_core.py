@@ -62,7 +62,7 @@ API_BASE_CN = "https://api.bambulab.cn"
 # Sent on every cloud call. This tool always introduces itself by its own name
 # and takes a refusal as the answer - it must never imitate a browser or a Bambu
 # application to get past one.
-APP_VERSION = "1.1"
+APP_VERSION = "1.2"
 USER_AGENT = "BambuHelper-Companion/" + APP_VERSION
 
 _session = None          # opener with a cookie jar, shared by every cloud call
@@ -107,11 +107,19 @@ def _tls_context():
     return ctx
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The account API never redirects; anything that does is not it."""
+
+    def redirect_request(self, *args):
+        return None
+
+
 def _cloud_session():
     global _session
     if _session is None:
         _session = urllib.request.build_opener(
             urllib.request.HTTPSHandler(context=_tls_context()),
+            _NoRedirect(),
             urllib.request.HTTPCookieProcessor())
     return _session
 
@@ -135,8 +143,7 @@ def _send(method, url, payload=None, bearer=None, timeout=15):
         "Content-Type": "application/json",
     })
     if bearer:
-        # Unredirected: the token must not follow a redirect to another host.
-        req.add_unredirected_header("Authorization", f"Bearer {bearer}")
+        req.add_header("Authorization", f"Bearer {bearer}")
     try:
         with _cloud_session().open(req, timeout=timeout) as resp:
             return _Response(resp.status, resp.read(), resp.headers)
@@ -157,10 +164,8 @@ def _cloud_request(step, method, url, payload=None, bearer=None):
     resp = _send(method, url, payload, bearer)
     if resp.status_code in (403, 429):
         raise _refused(step, resp)
-    if resp.status_code >= 400:
-        # The status alone gives no hint of what the server objected to; the
-        # body usually says.
-        raise RuntimeError(f"HTTP {resp.status_code} - {resp.text[:300]}")
+    if not 200 <= resp.status_code < 300:
+        raise RuntimeError(f"The {step} request failed: HTTP {resp.status_code}, {resp.reason()}")
     return resp
 
 
@@ -244,6 +249,8 @@ def fetch_user_id_api(token, region, log=_noop_log):
     try:
         resp = _cloud_request("account profile", "GET", url, bearer=token)
         data = resp.json()
+    except CloudRefused:
+        raise
     except Exception as e:
         log(f"Profile API request failed: {e}", "warn")
         return None
