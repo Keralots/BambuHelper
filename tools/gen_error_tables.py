@@ -81,11 +81,12 @@ import unicodedata
 import urllib.request
 
 FEED_URL = "https://e.bambulab.com/query.php?lang=en"
+USER_AGENT = "BambuHelper-table-gen"    # always our own name, on every request
 
 # Serial prefix -> model, from Bambu Studio resources/printers/*.json
-# (sn_prefix / display_name). Add a model here when Studio does. N8 (35F) is
-# left out on purpose: unreleased, and its 219-code feed would suppress almost
-# everything - a prefix not listed here is judged against the whole union.
+# (sn_prefix / display_name). Add a model here when Studio does and its feed is
+# complete - a short feed would suppress almost everything. A prefix not listed
+# here is judged against the whole union.
 MODELS = [
     ("00M", "X1C"), ("00W", "X1"), ("03W", "X1E"),
     ("01S", "P1P"), ("01P", "P1S"), ("22E", "P2S"), ("331", "P3C"),
@@ -105,8 +106,6 @@ ELLIPSIS = "..."
 # a page can be learned. Both "_" and "-" separators occur.
 WIKI_API_URL = "https://e.bambulab.com/wikijs/GetHmsWikiList.php?lang=en&size=1000"
 WIKI_MAX_ID = 40        # its model ids are sequential; stop at the first repeat
-WIKI_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-           "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
 WIKI_PAGE_RE = re.compile(
     r'^https://wiki\.bambulab\.com/en/([A-Za-z0-9-]+/troubleshooting/hmscode/'
     r'[0-9A-Fa-f]{4}(?:[_-][0-9A-Fa-f]{4}){3})$')
@@ -181,7 +180,7 @@ def load_feeds(in_dir, save_dir):
                 raw = fh.read()
         else:
             req = urllib.request.Request("%s&d=%s" % (FEED_URL, sn),
-                                         headers={"User-Agent": "BambuHelper-table-gen"})
+                                         headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=60) as resp:
                 raw = resp.read().decode("utf-8")
         feed = json.loads(raw)
@@ -566,7 +565,7 @@ def fetch_wiki_index():
             while True:
                 req = urllib.request.Request(
                     "%s&id=%d&page=%d" % (WIKI_API_URL, dev_id, page),
-                    headers={"User-Agent": WIKI_UA})
+                    headers={"User-Agent": USER_AGENT})
                 with urllib.request.urlopen(req, timeout=60) as resp:
                     data = json.loads(resp.read().decode("utf-8"))["data"]
                 sn, records = data.get("devicecode"), data.get("records") or []
