@@ -17,6 +17,7 @@
 #include "portal_auth.h"
 #include "touch_zones.h"
 #include "tasmota.h"
+#include "hosted_mem.h"
 #include "battery.h"
 #include "camera_client.h"
 #include <esp_sleep.h>
@@ -2013,6 +2014,9 @@ void setup() {
 #endif
   Serial.begin(115200);
   Serial.printf("\n=== BambuHelper %s Starting ===\n", FW_VERSION);
+#if WIFI_VIA_COPROCESSOR
+  hostedMemoryBegin();
+#endif
 
   loadSettings();
   recordBootSlotVersion();  // names this slot's fw for the OTA rollback UI
