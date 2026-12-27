@@ -6524,10 +6524,14 @@ void updateDisplay() {
 #endif // !DISPLAY_IS_ROUND
 
 #if DISPLAY_IS_ROUND
+  // Until the throttled pass below repaints, the frame still shows the previous
+  // screen (or a blank one) - no animation may draw on top of it.
+  const bool baseFrameReady = currentScreen == prevScreen && !forceRedraw;
+
   // Experimental progress-arc shimmer, per skin: Rim + Rings sweep the full
   // circle (Rings on its outer progress ring), Speedo sweeps its 240-deg arc.
   // Suppressed while the glow owns the rim ring - both draw the outer band.
-  if (currentScreen == SCREEN_PRINTING && !glowIsActive()) {
+  if (baseFrameReady && currentScreen == SCREEN_PRINTING && !glowIsActive()) {
     BambuState& sh = displayedPrinter().state;
     uint16_t ringColor = roundProgressColor(sh);
     const int16_t cx = SCREEN_W / 2;
@@ -6557,7 +6561,7 @@ void updateDisplay() {
   // it owns the rim band while active; cleanup forces a base repaint that
   // restores the gold rim / progress ring underneath.
   if (glowScreenEligible()) {
-    if (glowTick(tft, rotState.displayIndex, false)) markFrameDirty();
+    if (baseFrameReady && glowTick(tft, rotState.displayIndex, false)) markFrameDirty();
   } else if (glowIsArmed()) {
     glowDismiss();
   }
