@@ -21,6 +21,7 @@ import concurrent.futures
 import http.cookiejar
 import ipaddress
 import json
+import secrets
 import socket
 import ssl
 import threading
@@ -274,7 +275,9 @@ def fetch_user_id_api(token, region, log=_noop_log):
 
     uid = pick(data) or pick(data.get("data") if isinstance(data.get("data"), dict) else None)
     if uid is None:
-        log(f"No uid in profile response: {json.dumps(data)[:300]}", "warn")
+        # Field names only - the values are account data and logs get shared.
+        fields = ", ".join(sorted(data)) if isinstance(data, dict) else type(data).__name__
+        log(f"No uid in profile response, fields: {fields}", "warn")
         return None
     return f"u_{uid}"
 
@@ -757,10 +760,12 @@ class Diagnostic:
         self.log(f"Mode:      {self.cfg['mode'].upper()}")
         self.log(f"Broker:    {self.cfg['broker']}:{PORT}")
         self.log(f"Username:  {self.cfg['username']}")
-        self.log("Client ID: bambu_diag_test")
+        # Random part: a broker drops the older of two sessions sharing an id.
+        client_id = "BambuHelper-Diag-" + secrets.token_hex(4)
+        self.log(f"Client ID: {client_id}")
         self.log("Protocol:  MQTT v3.1.1")
 
-        client = _make_mqtt_client("bambu_diag_test")
+        client = _make_mqtt_client(client_id)
         client.username_pw_set(self.cfg["username"], self.cfg["password"])
         if self.cfg["mode"] == "cloud":
             client.tls_set()
