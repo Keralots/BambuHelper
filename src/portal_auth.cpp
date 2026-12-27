@@ -241,13 +241,33 @@ static int basicAuthState() {
 // ---------------------------------------------------------------------------
 //  Gate
 // ---------------------------------------------------------------------------
+// A page from another site can make the browser send a POST here. Browsers put
+// that site into Origin, so it must match the host we were addressed by. Tools
+// (curl, the Companion) send no Origin and pass. X-Forwarded-Host covers a
+// reverse proxy; another site cannot set it without asking us first.
+static bool foreignOrigin() {
+  if (server.method() == HTTP_GET || isAPMode()) return false;
+  String o = server.header("Origin");
+  if (o.length() == 0) return false;
+  int i = o.indexOf("://");
+  if (i < 0) return true;                       // "null": sandboxed or local page
+  o = o.substring(i + 3);
+  return !o.equalsIgnoreCase(server.hostHeader()) &&
+         !o.equalsIgnoreCase(server.header("X-Forwarded-Host"));
+}
+
 bool portalAuthOk() {
+  if (foreignOrigin()) return false;
   if (g_mode == PA_OFF || isAPMode()) return true;
   if (sessionFromCookie()) return true;
   return !lockedOut() && basicAuthState() == 1;
 }
 
 bool portalAuthGuard() {
+  if (foreignOrigin()) {
+    server.send(403, "text/plain", "Refused: the request came from another site.");
+    return false;
+  }
   if (g_mode == PA_OFF || isAPMode()) return true;
   if (sessionFromCookie()) return true;
   uint32_t left = 0;

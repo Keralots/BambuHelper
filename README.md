@@ -160,7 +160,7 @@ The button, buzzer, and status-LED pins default to *disabled* on a DIY build (th
 - **Physical button / touchscreen** - cycle printers and wake display via optional push button or TTP223, board-built-in buttons (Waveshare 1.54"), or the built-in capacitive touchscreens on CYD / TZT / Waveshare 2" / Waveshare 1.54" / Guition JC3248W535
 - **Optional LED** - status LED on user-configurable pins: a single PWM channel, a 3-pin RGB LED or a WS2812, with a colour per printer state; hold the button/touch to dim
 - **Optional buzzer** - passive buzzer notifications for print finished, connected, and error events; Waveshare 1.54" uses its built-in ES8311 audio codec and Guition JC3248W535 its onboard NS4168 I2S speaker instead
-- **OTA updates** - update firmware from the device's web interface (manual upload or one-click from GitHub Releases)
+- **OTA updates** - update firmware from the device's web interface: install the newest or one of the previous releases straight from GitHub (betas only if you opt in), or upload a file. The device checks the download against its SHA-256 before using it
 - **Battery support (Waveshare 2" and 1.54")** - on-screen battery indicator, charging detection, hold-to-power-off
 - **Exponential backoff** - reconnect attempts to offline printers gradually slow down to conserve resources
 
@@ -558,7 +558,7 @@ Cloud mode runs on an access token from your Bambu Lab account. There are three 
 
 In the web interface, open **Printer**, set the connection mode to **Bambu Cloud**, and under **Account access** choose **Sign in with your Bambu account**. Then either:
 
-- **Email code** - enter your account email and press **Email me a code**. Bambu sends a 6-digit code; type it in. No password is involved at any point.
+- **Email code** (suggested, and the default) - enter your account email and press **Email me a code**. Bambu sends a 6-digit code; type it in. No password is involved at any point.
 - **Password** - enter your email and password. If your account uses two-factor authentication, the device asks for the code next: either the 6 digits from your authenticator app, or a code Bambu emails you, depending on how your account is set up. A wrong code can simply be retyped.
 
 Tick **Remember the password** only if you want the device to renew the token by itself every ~3 months. That works only on accounts **without** two-factor authentication - with 2FA the device deletes the password as soon as it sees the prompt, because it could never complete the sign-in unattended anyway.
