@@ -257,6 +257,43 @@ const BOARDS = {
       { t: 'product page', u: 'https://www.waveshare.com/esp32-s3-touch-amoled-1.75.htm' },
     ],
   },
+  m5_stopwatch: {
+    chipFamily: 'ESP32-S3',
+    label: 'M5Stack StopWatch (466x466 round) - community (not owned by maintainer)',
+    name: 'M5Stack StopWatch',
+    badge: 'community',
+    display: '1.75" CO5300 AMOLED, 466x466 round, QSPI',
+    touch: 'CST820B or CST9217 capacitive',
+    printers: 'up to 2 (opt-in 4)',
+    desc: 'Round AMOLED watch-style board with ESP32-S3R8 (16MB flash, 8MB ' +
+          'PSRAM). Runs the round dashboard with its three print skins ' +
+          '(Rim / Speedo / Rings) at 466x466. The yellow key is the main ' +
+          'button, the blue key shows the clock or, held, turns the screen ' +
+          'off. Sound and battery level are not supported yet.',
+    links: [
+      { t: 'product page', u: 'https://shop.m5stack.com/products/m5stack-stopwatch-dev-kit-esp32-s3' },
+      { t: 'hardware notes (#220)', u: 'https://github.com/Keralots/BambuHelper/pull/220' },
+    ],
+    credit: { name: '@konstantint', u: 'https://github.com/konstantint' },
+  },
+  fysetc_c3_128: {
+    chipFamily: 'ESP32-C3',
+    label: 'FYSETC ESP32-C3-Touch-LCD-1.28-16 (240x240 round) - community (not owned by maintainer)',
+    name: 'FYSETC ESP32-C3-Touch-LCD-1.28-16',
+    badge: 'community',
+    display: '1.28" GC9A01, 240x240 round, SPI',
+    touch: 'CST816D capacitive',
+    printers: '1 (RAM limit)',
+    desc: 'Ready-made round touch board with an ESP32-C3 and 16MB flash - ' +
+          'nothing to solder. Runs the round dashboard with its three print ' +
+          'skins (Rim / Speedo / Rings). Not the same as the DIY C3 round ' +
+          'build: the pins are different. The humidity sensor is not used.',
+    links: [
+      { t: 'product repository', u: 'https://github.com/FYSETC/ESP32-C3-Touch-LCD-1.28-16' },
+      { t: 'hardware notes (#221)', u: 'https://github.com/Keralots/BambuHelper/pull/221' },
+    ],
+    credit: { name: '@eliwong', u: 'https://github.com/eliwong' },
+  },
   wt32_sc01_plus: {
     chipFamily: 'ESP32-S3',
     label: 'Panlee WT32-SC01 Plus 3.5" (320x480) - community (not owned by maintainer)',
