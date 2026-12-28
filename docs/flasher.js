@@ -303,7 +303,7 @@ const BOARDS = {
     touch: 'FT6336 capacitive',
     printers: 'up to 2 (opt-in 4)',
     desc: 'Sold as the WT32-SC01 Plus - a 3.5" all-in-one with 16MB flash ' +
-          'and 8MB PSRAM, and the project\'s first parallel-bus display. ' +
+          'and 2MB PSRAM, and the project\'s first parallel-bus display. ' +
           'The buzzer is disabled by default because its default pin is the ' +
           'touch I2C clock line.',
     links: [

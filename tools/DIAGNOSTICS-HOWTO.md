@@ -83,7 +83,8 @@ LAN mode, which needs no account.
   Edge WebView2 runtime. Install it, or run the exe with `--browser` to use your
   normal browser instead.
 - **LAN mode "TCP fail":** printer and computer must be on the same WiFi/network, and
-  LAN Only Mode must be enabled on the printer (Settings > LAN Only Mode).
+  the printer IP must be correct. LAN Only Mode is not required on current firmware; on
+  older firmware, update the printer first.
 - **Cloud login fails:** check the email address and the region, and look for the code in
   your spam folder.
 
