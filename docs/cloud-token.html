@@ -91,9 +91,9 @@
           </div>
         </div>
         <ul class="checklist">
-          <li><strong>Use Cloud mode</strong> if you would rather not turn on LAN/Developer mode, if the device is on a different network than the printer, or if your printer is cloud-only (P2S).</li>
+          <li><strong>Use Cloud mode</strong> if the device is on a different network than the printer, if your printer is not on the LAN list below, or if you prefer signing in over entering the printer's IP and access code.</li>
           <li><strong>Use LAN mode</strong> if the printer and device share a network - it needs the printer's IP and 8-character access code instead, and no token at all.</li>
-          <li><strong>H2 series in LAN mode</strong> (H2S, H2C, H2D) works on current firmware without changing anything on the printer. Only if you run the printer in <strong>LAN-only mode</strong> does it need Developer mode as well.</li>
+          <li><strong>LAN mode needs no printer-side toggles</strong> on current firmware (P1P, P1S, X1, X1C, X1E, A1, A1 Mini, H2C, H2D, H2S): the printer stays connected to the cloud and Bambu Handy keeps working. Only an H2 series printer that you deliberately run in <strong>LAN Only Mode</strong> needs Developer Mode as well.</li>
         </ul>
       </section>
 
@@ -127,7 +127,7 @@
           <p class="help-text" style="margin-top:16px">Once signed in, press <strong>My printers</strong> and pick yours from the account's own list - no serial number to transcribe.</p>
           <ul class="checklist">
             <li><strong>Remember the password</strong> is optional and only worth ticking if you want the device to renew the token by itself every ~3 months. It works only on accounts <em>without</em> two-factor authentication; with 2FA the device deletes the password the moment it sees the prompt, since it could never finish an unattended sign-in anyway.</li>
-            <li><strong>The device's config page runs over plain HTTP.</strong> A PIN can keep others out, but it does not encrypt anything: whatever you type into it crosses your network unencrypted. On a network you do not fully trust, use the email code or one of the other two methods - a token expires on its own, a password does not.</li>
+            <li><strong>The device's config page runs over plain HTTP.</strong> A PIN can keep others out, but it does not encrypt anything: whatever you type into it crosses your network unencrypted. On a network you do not fully trust, use the email code: it works only once, and the token goes straight from Bambu to the device over an encrypted connection. A pasted token crosses your network unencrypted too, but it expires on its own; a password does not.</li>
           </ul>
         </article>
       </section>
@@ -265,7 +265,7 @@
           <li><strong>The token</strong> lands in the ESP32's flash alongside the printer serial, whichever method put it there. It is what talks to Bambu.</li>
           <li><strong>Your email address</strong> is kept after a sign-in, so the page can show which account is connected and so a remembered password has something to pair with.</li>
           <li><strong>Your password only if you ticked "Remember the password"</strong>, and then it is stored so the device can renew the token unattended. It is kept in plain text in the ESP32's flash - anyone holding the board can read it. Accounts with two-factor authentication never keep it: the device deletes it as soon as a second factor is demanded.</li>
-          <li><strong>Signing out wipes all three</strong> - token, email and password - and drops the live session as well.</li>
+          <li><strong>Signing out removes all three from the device</strong> - token, email and password - and drops the live session as well. It does not cancel the token at Bambu: for that, sign out everywhere in your Bambu account or change your password.</li>
           <li><strong>Read-only.</strong> The firmware subscribes to printer status. The only commands it can send are the chamber-light and smart-plug actions you trigger yourself.</li>
           <li><strong>The Companion Tool keeps nothing</strong> - it sends your login to Bambu's own servers and forwards only the resulting token.</li>
         </ul>
