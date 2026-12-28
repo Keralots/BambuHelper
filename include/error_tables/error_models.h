@@ -1,7 +1,7 @@
 // Serial prefix -> model index - GENERATED, DO NOT EDIT.
 // Regenerate with: python tools/gen_error_tables.py
 //
-// Feed ver: 202611242216
+// Feed ver: 202612261603
 // The index is a bit position in the model masks of the other tables.
 // Models whose feeds are identical share one.
 #ifndef ERROR_MODELS_H
@@ -9,7 +9,7 @@
 
 #include <Arduino.h>
 
-#define ERROR_MODELS_VER  "202611242216"
+#define ERROR_MODELS_VER  "202612261603"
 #define ERROR_MODEL_COUNT 16
 
 static const char ERROR_MODEL_SN[ERROR_MODEL_COUNT][4] PROGMEM = {
