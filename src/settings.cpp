@@ -1567,3 +1567,10 @@ void clearCloudPassword() {
   prefs.remove("cl_pass");
   prefs.end();
 }
+
+void clearCloudSignIn() {
+  prefs.begin(NVS_NAMESPACE, false);
+  prefs.remove("cl_email");
+  prefs.remove("cl_pass");
+  prefs.end();
+}

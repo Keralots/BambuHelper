@@ -342,7 +342,7 @@ R"rawliteral(
           <span class="dot" style="background:var(--info)"></span>
           <div>
             <strong>Token-based access.</strong>
-            <div class="small text-dim" style="margin-top:4px">A token expires after ~90 days, and sooner if you "log out everywhere" or change your password. Paste a fresh one when that happens.</div>
+            <div class="small text-dim" style="margin-top:4px">A token expires after ~90 days, and sooner if you "log out everywhere" or change your password. Paste a fresh one when that happens. A pasted token replaces an earlier sign-in, including a remembered password.</div>
           </div>
         </div>
 
@@ -473,7 +473,7 @@ R"rawliteral(
         <option value="1" %RMODE_AUTO%>Auto-rotate (cycle all connected)</option>
         <option value="2" %RMODE_SMART%>Smart (prioritize printing / drying)</option>
       </select>
-      <div class="hint">Smart mode shows the printing or drying printer. Rotates only when both are active.</div>
+      <div class="hint">Smart mode shows the printer that is printing or drying. It takes turns when several are, or between all connected printers when none is.</div>
     </div>
     <div class="field">
       <label for="rotinterval">Rotation interval</label>
@@ -1383,7 +1383,7 @@ R"rawliteral(
   </div>
 
   <div class="card">
-    <div class="card-head"><div><h3>Tariff &amp; currency</h3><p>Shared across both plugs. Drives the "cost so far" stat.</p></div></div>
+    <div class="card-head"><div><h3>Tariff &amp; currency</h3><p>Shared by all plugs. Drives the "cost so far" stat.</p></div></div>
     <div class="row">
       <div class="field"><label for="tsm_cur">Currency symbol</label><input type="text" id="tsm_cur" placeholder="&euro;" maxlength="6" style="max-width:120px"></div>
       <div class="field"><label for="tsm_tar">Tariff per kWh</label>

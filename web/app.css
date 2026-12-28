@@ -208,6 +208,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   outline: none;
   transition: border-color var(--motion), box-shadow var(--motion);
 }
+.section a:not(.btn) { color: var(--accent); }
 .section input:focus, .section select:focus, .section textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .section input::placeholder, .section textarea::placeholder { color: var(--text-dim); }
 .section input.mono, .section textarea.mono { font-family: var(--mono); font-size: 12.5px; }

@@ -324,7 +324,13 @@ static void handleSavePrinter() {
     // Save token if provided
     if (server.hasArg("token") && server.arg("token").length() > 0) {
       tokenStoreFailed = !saveCloudToken(server.arg("token").c_str());
-      if (!tokenStoreFailed) mqttTokenChanged();
+      if (!tokenStoreFailed) {
+        // It may belong to another account: a saved password would later renew
+        // the old one behind the user's back.
+        clearCloudSignIn();
+        cloudLoginReset();
+        mqttTokenChanged();
+      }
     }
     // The old token stays when the new one could not be stored, and so does its region.
     moved = adoptAccount(tokenStoreFailed ? regionBefore : regionArg(regionBefore));

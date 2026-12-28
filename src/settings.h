@@ -477,6 +477,7 @@ bool loadCloudEmail(char* buf, size_t bufLen);
 void saveCloudPassword(const char* password);
 bool loadCloudPassword(char* buf, size_t bufLen);
 void clearCloudPassword();
+void clearCloudSignIn();         // email + password, keeps the token
 
 // RGB565 <-> HTML hex conversion
 uint16_t htmlToRgb565(const char* hex);
