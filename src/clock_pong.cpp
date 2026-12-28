@@ -1,6 +1,6 @@
 /*
  * Pong/Breakout animated clock for BambuHelper
- * Ported from TFTClock project, adapted for TFT_eSPI.
+ * Ported from SmallOLED-PCMonitor, another project by the same author.
  *
  * Ball bounces off paddle and breaks colored brick rows.
  * On minute change, digits bounce to their next values.
