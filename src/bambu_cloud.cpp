@@ -166,7 +166,7 @@ bool cloudFetchUserId(const char* token, char* userId, size_t len, CloudRegion r
   }
 
   snprintf(userId, len, "u_%s", uidStr.c_str());
-  Serial.printf("CLOUD: Got userId from profile: %s\n", userId);
+  Serial.println("CLOUD: got the userId from the profile");
   return true;
 }
 

@@ -78,6 +78,8 @@ copy /y "dist\BambuHelper-CompanionTool.exe" "..\BambuHelper-CompanionTool.exe" 
 if errorlevel 1 (
   echo WARNING: could not copy into tools\ - do it by hand.
 )
+REM The checksum the diagnostics guide tells people to compare with.
+powershell -NoProfile -Command "$h=(Get-FileHash '..\BambuHelper-CompanionTool.exe').Hash.ToLower(); [IO.File]::WriteAllText((Join-Path (Resolve-Path ..) 'BambuHelper-CompanionTool.exe.sha256'), $h + '  BambuHelper-CompanionTool.exe' + [char]10)"
 
 echo.
 echo ---------------------------------------------------------------

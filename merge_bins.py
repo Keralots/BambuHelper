@@ -20,6 +20,7 @@ Usage:
     python merge_bins.py --board ws_amoled_175 # build Waveshare AMOLED 1.75 firmware (experimental)
     python merge_bins.py --board ws_p4_7b  # build Waveshare 7" ESP32-P4 firmware
     python merge_bins.py --board m5_stopwatch  # build M5Stack StopWatch firmware (community)
+    python merge_bins.py --board fysetc_c3_128 # build FYSETC C3 1.28 round firmware (community)
     python merge_bins.py --board jc3248w535 # build Guition JC3248W535 firmware
     python merge_bins.py --board sc05_x    # build Panlee SC05_X / ZX2D80CE02S firmware
     python merge_bins.py --all              # build all board variants

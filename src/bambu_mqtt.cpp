@@ -56,6 +56,18 @@ struct MqttConn {
 
 static MqttConn conns[MAX_ACTIVE_PRINTERS];
 
+// Serials and account ids in logs people post publicly: "31B..0514 (15)" is
+// enough to spot a wrong or cut one. Loop task only.
+static const char* logId(const char* id) {
+  static char buf[2][24];
+  static uint8_t turn = 0;
+  char* out = buf[turn ^= 1];
+  const size_t n = strlen(id);
+  if (n > 8) snprintf(out, sizeof(buf[0]), "%.3s..%s (%u)", id, id + n - 4, (unsigned)n);
+  else       snprintf(out, sizeof(buf[0]), "(%u)", (unsigned)n);
+  return out;
+}
+
 bool mqttDebugLog = false;
 
 static void mqttCallback(char* topic, byte* payload, unsigned int length);
@@ -478,7 +490,7 @@ static bool requestPushall(MqttConn& c, PushallReason reason) {
            "\"version\":1,\"push_target\":1}}",
            c.pushallSeqId++);
 
-  MQTT_LOG("[%d] pushall (%s) -> %s", c.slotIndex, pushallReasonToString(reason), topic);
+  MQTT_LOG("[%d] pushall (%s) -> %s", c.slotIndex, pushallReasonToString(reason), logId(cfg.serial));
   if (!c.mqtt->publish(topic, payload)) {
     MQTT_LOG("[%d] pushall publish FAILED", c.slotIndex);
     return false;
@@ -525,7 +537,7 @@ static bool sendLightCtrl(MqttConn& c, bool on) {
   char topic[64];
   snprintf(topic, sizeof(topic), "device/%s/request", cfg.serial);
 
-  MQTT_LOG("[%d] light %s -> %s", c.slotIndex, on ? "on" : "off", topic);
+  MQTT_LOG("[%d] light %s -> %s", c.slotIndex, on ? "on" : "off", logId(cfg.serial));
   bool ok = sendLightCtrlNode(c, topic, "chamber_light", on);
   // H2C/H2D have a second bar (chamber_light2) the app keeps in sync; control both.
   if (printers[c.slotIndex].state.hasSecondLight)
@@ -1845,12 +1857,12 @@ static void mqttCallback(char* topic, byte* payload, unsigned int length) {
 
   MqttConn* c = findConnBySerial(start, serialLen);
   if (!c) {
-    MQTT_LOG("callback: unknown serial in topic %s", topic);
+    MQTT_LOG("callback: unknown serial in the topic");
     return;
   }
 
   c->diag.messagesRx++;
-  MQTT_LOG("[%d] callback #%u topic=%s len=%u", c->slotIndex, c->diag.messagesRx, topic, length);
+  MQTT_LOG("[%d] callback #%u len=%u", c->slotIndex, c->diag.messagesRx, length);
 
   c->gotDataSinceConnect = true;
   BambuState& s = printers[c->slotIndex].state;
@@ -1958,7 +1970,7 @@ static void reconnectConn(MqttConn& c) {
   MQTT_LOG("[%d] === reconnect (attempts=%u probes=%u fails=%u, interval=%lus) [%s] ===",
            c.slotIndex, c.diag.attempts, c.diag.probes, c.consecutiveFails, interval / 1000,
            isCloudMode(cfg.mode) ? "CLOUD" : "LOCAL");
-  MQTT_LOG("[%d] serial=%s heap=%u WiFi=%d", c.slotIndex, cfg.serial, ESP.getFreeHeap(), WiFi.status());
+  MQTT_LOG("[%d] serial=%s heap=%u WiFi=%d", c.slotIndex, logId(cfg.serial), ESP.getFreeHeap(), WiFi.status());
 
   // For cloud: force-release old TLS/MQTT objects before reconnecting.
   // This ensures a clean TLS handshake with no stale session state.
@@ -2022,7 +2034,7 @@ static void reconnectConn(MqttConn& c) {
       c.diag.lastRc = -2;
       return;
     }
-    MQTT_LOG("[%d] connect(id=%s, user=%s) [CLOUD]...", c.slotIndex, clientId, cfg.cloudUserId);
+    MQTT_LOG("[%d] connect(id=%s, user=%s) [CLOUD]...", c.slotIndex, clientId, logId(cfg.cloudUserId));
     if (c.io) c.io->reset();
     connected = c.mqtt->connect(clientId, cfg.cloudUserId, tokenBuf);
     memset(tokenBuf, 0, sizeof(tokenBuf));
@@ -2038,7 +2050,7 @@ static void reconnectConn(MqttConn& c) {
     char topic[64];
     snprintf(topic, sizeof(topic), "device/%s/report", cfg.serial);
     if (!c.mqtt->subscribe(topic)) {
-      MQTT_LOG("[%d] subscribe FAILED for %s — disconnecting", c.slotIndex, topic);
+      MQTT_LOG("[%d] subscribe FAILED for %s — disconnecting", c.slotIndex, logId(cfg.serial));
       c.mqtt->disconnect();
       c.wasConnected = false;   // counted right here
       c.consecutiveFails++;
@@ -2070,7 +2082,7 @@ static void reconnectConn(MqttConn& c) {
 #endif
     c.diag.lastRc = 0;
     c.diag.connectDurMs = millis() - t0;
-    MQTT_LOG("[%d] CONNECTED in %lums, subscribed to %s", c.slotIndex, c.diag.connectDurMs, topic);
+    MQTT_LOG("[%d] CONNECTED in %lums, subscribed to %s", c.slotIndex, c.diag.connectDurMs, logId(cfg.serial));
   } else {
     printers[c.slotIndex].state.connected = false;
     c.consecutiveFails++;
@@ -2084,7 +2096,7 @@ static void reconnectConn(MqttConn& c) {
              c.slotIndex, c.diag.lastRc, mqttRcToString(c.diag.lastRc), c.diag.connectDurMs);
     if (isCloudMode(cfg.mode)) {
       MQTT_LOG("[%d] config: serial=%s userId=%s region=%d",
-               c.slotIndex, cfg.serial, cfg.cloudUserId, cfg.region);
+               c.slotIndex, logId(cfg.serial), logId(cfg.cloudUserId), cfg.region);
       if (refused) {
         if (tryStoredPasswordRelogin(c.slotIndex)) {
           mqttTokenChanged();
@@ -2094,7 +2106,7 @@ static void reconnectConn(MqttConn& c) {
       }
     } else {
       MQTT_LOG("[%d] config: ip=%s serial=%s code_len=%d",
-               c.slotIndex, cfg.ip, cfg.serial, (int)strlen(cfg.accessCode));
+               c.slotIndex, cfg.ip, logId(cfg.serial), (int)strlen(cfg.accessCode));
     }
   }
 }
@@ -2468,7 +2480,7 @@ static void extractCloudUserIdIfNeeded(uint8_t i) {
       cloudFetchUserId(tokenBuf, cfg.cloudUserId, sizeof(cfg.cloudUserId), cfg.region);
     }
     if (strlen(cfg.cloudUserId) > 0) {
-      Serial.printf("MQTT: [%d] userId=%s\n", i, cfg.cloudUserId);
+      Serial.printf("MQTT: [%d] userId=%s\n", i, logId(cfg.cloudUserId));
       savePrinterConfig(i);
     }
   }
@@ -2508,7 +2520,7 @@ static void initConnSlot(uint8_t i) {
     c.active = true;
     PrinterConfig& cfg = printers[i].config;
     Serial.printf("MQTT: [%d] '%s' serial=%s mode=%s — ready\n",
-                  i, cfg.name, cfg.serial,
+                  i, cfg.name, logId(cfg.serial),
                   isCloudMode(cfg.mode) ? "CLOUD" : "LOCAL");
   } else {
     c.active = false;

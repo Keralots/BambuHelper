@@ -48,6 +48,7 @@ WEB_FLASHER_BOARDS = [
     "esp32s3_zero_320",
     "esp32c3",
     "esp32c3_round",
+    "fysetc_c3_128",
     "ws_lcd_200",
     "ws_lcd_154",
     "ws_lcd_280",
@@ -58,6 +59,7 @@ WEB_FLASHER_BOARDS = [
     "ws_lcd_128_nt",
     "ws_lcd_28c",
     "ws_amoled_175",
+    "m5_stopwatch",
     "wt32_sc01_plus",
     "jc3248w535",
     "ws_p4_7b",
@@ -69,8 +71,6 @@ WEB_FLASHER_BOARDS = [
 # Files in the GitHub release, but no web flasher card: contributed boards whose
 # last changes nobody has confirmed on hardware yet.
 RELEASE_ONLY_BOARDS = [
-    "m5_stopwatch",
-    "fysetc_c3_128",
 ]
 RELEASE_BOARDS = WEB_FLASHER_BOARDS + RELEASE_ONLY_BOARDS
 

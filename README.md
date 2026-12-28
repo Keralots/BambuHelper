@@ -69,8 +69,8 @@ When using Bambu Cloud, BambuHelper connects through Bambu Lab's cloud MQTT serv
 | ![Waveshare 1.28 round](img/ws_lcd_128_nt.jpg) | **Waveshare ESP32-S3-LCD-1.28** (no touch) | `240x240` **round** **GC9A01** IPS panel, ESP32-S3R2 (`16MB` flash / `2MB` PSRAM). Use the `ws_lcd_128_nt` firmware build. Runs the round dashboard with its three print skins and supports **up to 2 printers** (up to 4 with the experimental opt-in). Backlight dimming works, battery voltage is read on GPIO1, the IMU is not used. Check the name printed on the back of the board: the **Touch**-LCD-1.28 has a different pin map and stays black with this build. Hardware-confirmed by the requester in issue [#196](https://github.com/Keralots/BambuHelper/issues/196). Product page: [waveshare.com/esp32-s3-lcd-1.28.htm](https://www.waveshare.com/esp32-s3-lcd-1.28.htm) | _community_ |
 | ![Waveshare 2.8C round](img/ws_lcd_28c.jpg) | **Waveshare ESP32-S3-Touch-LCD-2.8C** | `480x480` **round** **ST7701** IPS panel on the ESP32-S3's LCD_CAM RGB bus (16-bit parallel, with a 3-wire SPI command interface), ESP32-S3R8 (`16MB` flash / `8MB` PSRAM), and **GT911** capacitive touch. Use the `ws_lcd_28c` firmware build. Gets its own `480x480` round layout - the 240x240 round dashboard at exactly 2x, with a larger font tier - and supports **up to 2 printers** (up to 4 with the experimental opt-in). LCD reset, LCD CS, touch reset and the buzzer all hang off an on-board **TCA9554** I2C IO expander; the buzzer is therefore on/off only, so melodies play as rhythm without pitch. Battery voltage is read on GPIO4. IMU, RTC and microSD are not wired up in firmware. Hardware-confirmed by the requester in issue [#171](https://github.com/Keralots/BambuHelper/issues/171). The RGB pixel clock runs at a conservative 12 MHz and is an `.ini` knob. Product page: [waveshare.com/esp32-s3-touch-lcd-2.8c.htm](https://www.waveshare.com/esp32-s3-touch-lcd-2.8c.htm) | _community_ |
 | ![Waveshare AMOLED 1.75 round](img/ws_amoled_175.jpg) | **Waveshare ESP32-S3-Touch-AMOLED-1.75** | `466x466` **round** **CO5300** AMOLED over QSPI, ESP32-S3R8 (`16MB` flash / `8MB` PSRAM), and **CST9217** capacitive touch. Use the `ws_amoled_175` firmware build. Runs the round dashboard (Rim / Speedo / Rings skins) scaled to `466x466` with the larger font tier, and supports **up to 2 printers** (up to 4 with the experimental opt-in). Brightness is set through the panel itself (no backlight pin). Battery level comes from the on-board **AXP2101** PMU and sounds play through the **ES8311** codec. IMU, RTC, microphones and microSD are not wired up in firmware. Hardware-confirmed by the requester. Product page: [waveshare.com/esp32-s3-touch-amoled-1.75.htm](https://www.waveshare.com/esp32-s3-touch-amoled-1.75.htm) | _community_ |
-| ![M5Stack StopWatch](img/m5_stopwatch.jpg) | **M5Stack StopWatch** | `466x466` **round** **CO5300** AMOLED over QSPI, ESP32-S3R8 (`16MB` flash / `8MB` octal PSRAM), and auto-detected **CST820B** (`0x15`) / **CST9217** (`0x5A`) capacitive touch with touch zones and swipe gestures. Use the `m5_stopwatch` firmware build. It is not in the web flasher yet: the files are attached to the releases, starting with v4.0.0-beta.1. Runs the round dashboard (Rim / Speedo / Rings skins) scaled to `466x466` with the larger font tier, and supports **up to 2 printers** (up to 4 with the experimental opt-in). Display power (`3V3_L3B`) and resets are brought up via the on-board **M5PM1** PMIC (`0x6E`) and **M5IOE1** IO expander (`0x4F`); brightness is set through the panel itself (DCS `0x51`). Physical buttons: **Key A** (yellow, GPIO2) is the main button; **Key B** (blue, GPIO1) toggles the clock on short press and blanks the screen on hold. Battery telemetry, ES8311 audio, vibration motor, IMU and RTC are not wired up yet. Hardware-confirmed on a CST820B unit against an X2D. Product page: [shop.m5stack.com/products/m5stack-stopwatch-dev-kit-esp32-s3](https://shop.m5stack.com/products/m5stack-stopwatch-dev-kit-esp32-s3) | [@konstantint](https://github.com/konstantint) |
-| ![FYSETC ESP32-C3-Touch-LCD-1.28-16](img/fysetc_esp32_c3_touch_lcd_128.jpg) | **FYSETC ESP32-C3-Touch-LCD-1.28-16** | `240x240` **round** **GC9A01** with ESP32-C3 and external `16MB` flash, plus **CST816D** capacitive touch. Use the `fysetc_c3_128` firmware build. It is not in the web flasher yet: the files are attached to the releases, starting with v4.0.0-beta.1. Due to RAM limits, this board supports **1 printer only**. Do not flash `esp32c3_round`: that env is for an ESP32-C3 Super Mini + bare GC9A01 module and uses different pins. LCD: SCLK=4 MOSI=6 CS=7 DC=2 RST=3 BL=5. Touch: SDA=8 SCL=9 RST=1 INT=10. Product repository: [github.com/FYSETC/ESP32-C3-Touch-LCD-1.28-16](https://github.com/FYSETC/ESP32-C3-Touch-LCD-1.28-16) | [@eliwong](https://github.com/eliwong) |
+| ![M5Stack StopWatch](img/m5_stopwatch.jpg) | **M5Stack StopWatch** | `466x466` **round** **CO5300** AMOLED over QSPI, ESP32-S3R8 (`16MB` flash / `8MB` octal PSRAM), and auto-detected **CST820B** (`0x15`) / **CST9217** (`0x5A`) capacitive touch with touch zones and swipe gestures. Use the `m5_stopwatch` firmware build. Runs the round dashboard (Rim / Speedo / Rings skins) scaled to `466x466` with the larger font tier, and supports **up to 2 printers** (up to 4 with the experimental opt-in). Display power (`3V3_L3B`) and resets are brought up via the on-board **M5PM1** PMIC (`0x6E`) and **M5IOE1** IO expander (`0x4F`); brightness is set through the panel itself (DCS `0x51`). Physical buttons: **Key A** (yellow, GPIO2) is the main button; **Key B** (blue, GPIO1) toggles the clock on short press and blanks the screen on hold. Battery telemetry, ES8311 audio, vibration motor, IMU and RTC are not wired up yet. Hardware-confirmed on a CST820B unit against an X2D. Product page: [shop.m5stack.com/products/m5stack-stopwatch-dev-kit-esp32-s3](https://shop.m5stack.com/products/m5stack-stopwatch-dev-kit-esp32-s3) | [@konstantint](https://github.com/konstantint) |
+| ![FYSETC ESP32-C3-Touch-LCD-1.28-16](img/fysetc_esp32_c3_touch_lcd_128.jpg) | **FYSETC ESP32-C3-Touch-LCD-1.28-16** | `240x240` **round** **GC9A01** with ESP32-C3 and external `16MB` flash, plus **CST816D** capacitive touch. Use the `fysetc_c3_128` firmware build. Due to RAM limits, this board supports **1 printer only**. Do not flash `esp32c3_round`: that env is for an ESP32-C3 Super Mini + bare GC9A01 module and uses different pins. LCD: SCLK=4 MOSI=6 CS=7 DC=2 RST=3 BL=5. Touch: SDA=8 SCL=9 RST=1 INT=10. Product repository: [github.com/FYSETC/ESP32-C3-Touch-LCD-1.28-16](https://github.com/FYSETC/ESP32-C3-Touch-LCD-1.28-16) | [@eliwong](https://github.com/eliwong) |
 | ![CYD TZT variant](img/CYD_tzt.png) | **CYD / TZT L1435-2.4** (ST7789) | Looks almost identical to the standard CYD, but uses a `240x320` **ST7789V** panel (instead of ILI9341) and the backlight is on GPIO27. Use the `tzt_2432` firmware build - the regular `cyd` build will give you a black screen on this hardware. Due to RAM limits, this board supports **1 printer only**. Often sold on Aliexpress as *"TZT ESP32 LVGL 2.4 inch LCD TFT 240*320 With Touch"*. | _community_ |
 | ![CYD 2.4 ESP32-2432S024](img/cyd_2432s024.jpg) | **CYD 2.4" / ESP32-2432S024** (ILI9341) | The 2.4" sibling of the classic CYD - `240x320` **ILI9341** panel with **XPT2046** resistive touch, printed `ESP32-2432S024` on the back. Use the `cyd_2432s024` firmware build: the backlight is on GPIO27 and the touch chip shares the display SPI bus, so the regular `cyd` build gives a black screen with dead touch, and `tzt_2432` gives a white screen. Due to RAM limits, this board supports **1 printer only**. Hardware-confirmed by the requester in issue [#186](https://github.com/Keralots/BambuHelper/issues/186). | _community_ |
 
@@ -480,7 +480,7 @@ Supports the 22 most common boards (ESP32-S3 SuperMini with 1.54" square or 1.28
 
 ### Manual: Generic ESP Web Flasher
 
-1. Download the latest firmware from [Releases](../../releases). **If you are flashing a new device for the first time**, use the file ending with **-Full** (for example `BambuHelper-esp32s3-v3.9.5-Full.bin`). The regular `-ota.bin` file is for OTA updates on devices that already have BambuHelper installed.
+1. Download the latest firmware from [Releases](../../releases). **If you are flashing a new device for the first time**, use the file ending with **-Full** (for example `BambuHelper-esp32s3-v3.9.6-Full.bin`). The regular `-ota.bin` file is for OTA updates on devices that already have BambuHelper installed.
 2. Open [ESP Web Flasher](https://espressif.github.io/esptool-js/) in Chrome or Edge
 3. If you are flashing a **CYD** or **TZT L1435-2.4**, set **Baudrate** to **115200** before clicking **Connect**. Two or more attempts may be needed - the first one will fail. This applies to both CYD-shaped boards (they use a CH340 USB-Serial chip that does not tolerate high baud rates on first contact).
 4. Connect your ESP32 via USB
@@ -504,28 +504,30 @@ The device reboots automatically once the update is written; the web page reload
 
 | Board | Use this `Full` file for first flash / recovery |
 |---|---|
-| ESP32-S3 Super Mini | `BambuHelper-esp32s3-v3.9.5-Full.bin` |
-| ESP32-S3 Super Mini + 1.28" GC9A01 round | `BambuHelper-esp32s3_round-v3.9.5-Full.bin` |
-| Guition JC3248W535 | `BambuHelper-jc3248w535-v3.9.5-Full.bin` |
-| Waveshare ESP32-P4-WIFI6-Touch-LCD-7B 7" | `BambuHelper-ws_p4_7b-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Zero | `BambuHelper-esp32s3_zero-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Zero + 2.0" 240x320 panel | `BambuHelper-esp32s3_zero_320-v3.9.5-Full.bin` |
-| CYD / ESP32-2432S028 | `BambuHelper-cyd-v3.9.5-Full.bin` |
-| TZT L1435-2.4 | `BambuHelper-tzt_2432-v3.9.5-Full.bin` |
-| CYD 2.4" / ESP32-2432S024 | `BambuHelper-cyd_2432s024-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Touch-LCD-2 | `BambuHelper-ws_lcd_200-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Touch-LCD-1.54 | `BambuHelper-ws_lcd_154-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Touch-LCD-2.8 | `BambuHelper-ws_lcd_280-v3.9.5-Full.bin` |
-| QD ES3N28P 2.8" | `BambuHelper-es3n28p-v3.9.5-Full.bin` |
-| Panlee SC05_X / ZX2D80CE02S 2.8" | `BambuHelper-sc05_x-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Touch-LCD-3.5 | `BambuHelper-ws_lcd_350-v3.9.5-Full.bin` |
-| Freenove FNK0104S 4.0" | `BambuHelper-freenove_fnk0104s-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-LCD-1.28 (round, no touch) | `BambuHelper-ws_lcd_128_nt-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Touch-LCD-2.8C (round) | `BambuHelper-ws_lcd_28c-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Touch-AMOLED-1.75 (round) | `BambuHelper-ws_amoled_175-v3.9.5-Full.bin` |
-| Panlee WT32-SC01 Plus 3.5" | `BambuHelper-wt32_sc01_plus-v3.9.5-Full.bin` |
-| ESP32-C3 Super Mini | `BambuHelper-esp32c3-v3.9.5-Full.bin` |
-| ESP32-C3 Super Mini + 1.28" GC9A01 round | `BambuHelper-esp32c3_round-v3.9.5-Full.bin` |
+| ESP32-S3 Super Mini | `BambuHelper-esp32s3-v3.9.6-Full.bin` |
+| ESP32-S3 Super Mini + 1.28" GC9A01 round | `BambuHelper-esp32s3_round-v3.9.6-Full.bin` |
+| Guition JC3248W535 | `BambuHelper-jc3248w535-v3.9.6-Full.bin` |
+| Waveshare ESP32-P4-WIFI6-Touch-LCD-7B 7" | `BambuHelper-ws_p4_7b-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Zero | `BambuHelper-esp32s3_zero-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Zero + 2.0" 240x320 panel | `BambuHelper-esp32s3_zero_320-v3.9.6-Full.bin` |
+| CYD / ESP32-2432S028 | `BambuHelper-cyd-v3.9.6-Full.bin` |
+| TZT L1435-2.4 | `BambuHelper-tzt_2432-v3.9.6-Full.bin` |
+| CYD 2.4" / ESP32-2432S024 | `BambuHelper-cyd_2432s024-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Touch-LCD-2 | `BambuHelper-ws_lcd_200-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Touch-LCD-1.54 | `BambuHelper-ws_lcd_154-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Touch-LCD-2.8 | `BambuHelper-ws_lcd_280-v3.9.6-Full.bin` |
+| QD ES3N28P 2.8" | `BambuHelper-es3n28p-v3.9.6-Full.bin` |
+| Panlee SC05_X / ZX2D80CE02S 2.8" | `BambuHelper-sc05_x-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Touch-LCD-3.5 | `BambuHelper-ws_lcd_350-v3.9.6-Full.bin` |
+| Freenove FNK0104S 4.0" | `BambuHelper-freenove_fnk0104s-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-LCD-1.28 (round, no touch) | `BambuHelper-ws_lcd_128_nt-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Touch-LCD-2.8C (round) | `BambuHelper-ws_lcd_28c-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Touch-AMOLED-1.75 (round) | `BambuHelper-ws_amoled_175-v3.9.6-Full.bin` |
+| M5Stack StopWatch (round) | `BambuHelper-m5_stopwatch-v3.9.6-Full.bin` |
+| Panlee WT32-SC01 Plus 3.5" | `BambuHelper-wt32_sc01_plus-v3.9.6-Full.bin` |
+| ESP32-C3 Super Mini | `BambuHelper-esp32c3-v3.9.6-Full.bin` |
+| ESP32-C3 Super Mini + 1.28" GC9A01 round | `BambuHelper-esp32c3_round-v3.9.6-Full.bin` |
+| FYSETC ESP32-C3-Touch-LCD-1.28-16 (round) | `BambuHelper-fysetc_c3_128-v3.9.6-Full.bin` |
 
 > The SenseCAP Indicator is not part of the automated release pipeline - build it locally with `pio run -e sensecap_indicator` (see [Building From Source](#building-from-source)) and flash the resulting `.pio/build/sensecap_indicator/firmware.bin`.
 
