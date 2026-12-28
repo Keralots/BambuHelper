@@ -2618,6 +2618,21 @@ static void resetSlotBackoff(uint8_t slot) {
   c.retryDelayMs = 0;
 }
 
+void mqttMakeRoom() {
+  if (heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= BAMBU_TLS_FREE_BLOCK) return;
+  for (uint8_t i = 0; i < MAX_ACTIVE_PRINTERS; i++) {
+    MqttConn& c = conns[i];
+    if (!c.active || !c.tls) continue;
+    MQTT_LOG("[%d] released to make room for a cloud request", i);
+    if (c.mqtt && c.mqtt->connected()) c.mqtt->disconnect();
+    releaseClients(c);
+    // Our own doing, not a failure: back within seconds, the printer's state stays.
+    c.wasConnected = false;
+    c.lastReconnectAttempt = millis();
+    c.retryDelayMs = 1000;
+  }
+}
+
 void mqttTokenChanged() {
   // Every cloud slot shares the token.
   for (uint8_t i = 0; i < MAX_ACTIVE_PRINTERS; i++) {

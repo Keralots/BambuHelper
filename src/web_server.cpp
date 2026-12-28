@@ -1095,6 +1095,7 @@ static void handleCloudPrinters() {
     region = (r == "cn") ? REGION_CN : (r == "eu" ? REGION_EU : REGION_US);
   }
 
+  mqttMakeRoom();
   String response;
   if (!cloudFetchDeviceList(token, region, response)) {
     const int code = cloudLastHttpCode();
@@ -1213,6 +1214,7 @@ static void sendCloudLoginError(const char* message) {
 }
 
 static void handleCloudLoginStart() {
+  mqttMakeRoom();
   String email = server.arg("email");
   email.trim();
   if (email.length() == 0) {
@@ -1268,6 +1270,7 @@ static void handleCloudLoginCode() {
     return;
   }
 
+  mqttMakeRoom();
   cloudLoginSubmitCode(code.c_str());
   if (cloudLoginState() == CLOUD_LOGIN_OK) refreshCloudUserIds();
   sendCloudLoginState();

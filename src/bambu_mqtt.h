@@ -62,6 +62,7 @@ bool isDualNozzleSerial(const char* serial);  // known dual-nozzle models, befor
 bool hasChamberSensor(const char* serial);    // false: chamber_temper is a placeholder
 
 void mqttTokenChanged();                 // a new cloud token is stored: stop waiting out the old one
+void mqttMakeRoom();                     // boards without PSRAM: drop MQTT so that a cloud request fits in memory
 void resetMqttBackoff();                 // reset backoff + force immediate reconnect
 void deferMqttReconnect();               // skip reconnect attempts for one iteration
 void requestCloudRefresh(uint8_t slot);  // manual pushall for cloud non-printing states (debounced)
