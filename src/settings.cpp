@@ -181,6 +181,9 @@ void defaultDisplaySettings(DisplaySettings& ds) {
   ds.trackColor = CLR_TRACK;
   ds.progressBarColor = CLR_GREEN;
   ds.animatedBar = true;
+#if HAS_UI_LVGL
+  ds.gaugeShine = true;
+#endif
   ds.pongClock = false;
   ds.smallLabels = false;
   ds.timeDisplayMode = 0;      // ETA (wall-clock finish time)
@@ -202,7 +205,7 @@ void defaultDisplaySettings(DisplaySettings& ds) {
   ds.clockTimeSize = 0;        // Auto
   ds.clockDateSize = 0;        // Auto (match time size)
   ds.hideClockDate = false;
-  ds.showClockInfo = false;
+  ds.showClockInfo = HAS_UI_LVGL;   // there it is a status card per printer, not a footer
   ds.amsTrayTypes = true;       // default ON: preserves existing per-tray labels
   ds.amsGrams = false;          // default %: grams only on spools with a weight
   ds.buttonPowerControl = false;  // #136: default OFF (opt-in per device)
@@ -626,6 +629,10 @@ void loadSettings() {
   }
   dispSettings.hideClockDate = prefs.getBool("dsp_clkhd", def.hideClockDate);
   dispSettings.showClockInfo = prefs.getBool("dsp_clkif", def.showClockInfo);
+#if HAS_UI_LVGL
+  dispSettings.gaugeShine = prefs.getBool("dsp_gshine", def.gaugeShine);
+  dispSettings.uiPanel = prefs.getUChar("dsp_uipnl", 0) == 1;
+#endif
   dispSettings.amsTrayTypes = prefs.getBool("dsp_amst", def.amsTrayTypes);
   dispSettings.amsGrams = prefs.getBool("dsp_amsg", def.amsGrams);
   dispSettings.buttonPowerControl = prefs.getBool("dsp_btpw", def.buttonPowerControl);
@@ -740,6 +747,7 @@ void loadSettings() {
   strlcpy(netSettings.subnet, prefs.getString("net_sn", "255.255.255.0").c_str(), sizeof(netSettings.subnet));
   strlcpy(netSettings.dns, prefs.getString("net_dns", "").c_str(), sizeof(netSettings.dns));
   netSettings.showIPAtStartup = prefs.getBool("net_showip", true);
+  netSettings.betaUpdates = prefs.getBool("net_beta", false);
   netSettings.mdnsEnabled = prefs.getBool("net_mdns", false);
   // Sanitize on load too: a bad value from an older build or corrupted NVS must
   // never reach %MDNS_HOST% raw.
@@ -805,7 +813,7 @@ void loadSettings() {
   rotState.lastRotateMs = 0;
 
   // Button settings
-#if defined(USE_CST816) || defined(USE_CST328) || defined(USE_XPT2046) || defined(USE_FT5X06) || defined(USE_FT6336) || defined(USE_AXS_TOUCH) || defined(USE_ST77922_TOUCH) || defined(USE_GT911) || defined(USE_CST92XX) || defined(USE_CHSC6540) || defined(TOUCH_CS)
+#if defined(USE_CST816) || defined(USE_CST328) || defined(USE_XPT2046) || defined(USE_FT5X06) || defined(USE_FT6336) || defined(USE_AXS_TOUCH) || defined(USE_ST77922_TOUCH) || defined(USE_GT911) || defined(USE_CST92XX) || defined(USE_STOPWATCH_TOUCH) || defined(USE_CHSC6540) || defined(TOUCH_CS)
   buttonType = (ButtonType)prefs.getUChar("btn_type", BTN_TOUCHSCREEN);
 #else
   buttonType = (ButtonType)prefs.getUChar("btn_type", BTN_DISABLED);
@@ -829,6 +837,8 @@ void loadSettings() {
     Serial.printf("Buzzer: migrated stale pin 26 -> %d\n", buzzerSettings.pin);
   }
 #endif
+  buzzerSettings.volume = prefs.getUChar("buz_vol", AUDIO_VOLUME_DEFAULT);
+  if (buzzerSettings.volume > 100) buzzerSettings.volume = 100;
   buzzerSettings.quietStartHour = prefs.getUChar("buz_qstart", 0);
   buzzerSettings.quietEndHour = prefs.getUChar("buz_qend", 0);
   buzzerSettings.buttonClick = prefs.getBool("buz_click", false);
@@ -1007,6 +1017,10 @@ void saveSettings() {
   prefs.putUChar("dsp_clkds", dispSettings.clockDateSize);
   prefs.putBool("dsp_clkhd", dispSettings.hideClockDate);
   prefs.putBool("dsp_clkif", dispSettings.showClockInfo);
+#if HAS_UI_LVGL
+  prefs.putBool("dsp_gshine", dispSettings.gaugeShine);
+  prefs.putUChar("dsp_uipnl", dispSettings.uiPanel);
+#endif
   prefs.putBool("dsp_amst", dispSettings.amsTrayTypes);
   prefs.putBool("dsp_amsg", dispSettings.amsGrams);
   prefs.putBool("dsp_btpw", dispSettings.buttonPowerControl);
@@ -1081,6 +1095,7 @@ void saveSettings() {
   prefs.putString("net_sn", netSettings.subnet);
   prefs.putString("net_dns", netSettings.dns);
   prefs.putBool("net_showip", netSettings.showIPAtStartup);
+  prefs.putBool("net_beta", netSettings.betaUpdates);
   prefs.putBool("net_mdns", netSettings.mdnsEnabled);
   prefs.putString("net_host", netSettings.hostname);
   prefs.putString("net_tzstr", netSettings.timezoneStr);
@@ -1283,6 +1298,9 @@ void saveBuzzerSettings() {
   prefs.begin(NVS_NAMESPACE, false);
   prefs.putBool("buz_on", buzzerSettings.enabled);
   prefs.putUChar("buz_pin", buzzerSettings.pin);
+#if AUDIO_HAS_VOLUME
+  prefs.putUChar("buz_vol", buzzerSettings.volume);
+#endif
   prefs.putUChar("buz_qstart", buzzerSettings.quietStartHour);
   prefs.putUChar("buz_qend", buzzerSettings.quietEndHour);
   prefs.putBool("buz_click", buzzerSettings.buttonClick);
@@ -1347,7 +1365,7 @@ void resetSettings() {
   prefs.begin(NVS_NAMESPACE, false);
   prefs.clear();
   prefs.end();
-  ESP.restart();
+  compatRestart();
 }
 
 // ---------------------------------------------------------------------------
@@ -1478,6 +1496,42 @@ bool loadSlotVersionNote(const char* label, char* buf, size_t bufLen) {
 //  exists to re-run sign-in when the token expires; accounts with 2FA cannot
 //  use it, and the sign-in code deletes it when it discovers that.
 // ---------------------------------------------------------------------------
+static CloudRegion storedAccountRegion() {
+  prefs.begin(NVS_NAMESPACE, true);
+  const uint8_t r = prefs.getUChar("cl_region", REGION_US);
+  prefs.end();
+  return r <= REGION_CN ? (CloudRegion)r : REGION_US;
+}
+
+CloudRegion accountRegion() {
+  for (uint8_t i = 0; i < MAX_PRINTERS; i++)
+    if (isCloudMode(printers[i].config.mode) && printers[i].config.serial[0]) return printers[i].config.region;
+  return storedAccountRegion();
+}
+
+CloudRegion slotRegion(uint8_t slot) {
+  const PrinterConfig& cfg = printers[slot].config;
+  return isCloudMode(cfg.mode) && cfg.serial[0] ? cfg.region : accountRegion();
+}
+
+uint8_t setAccountRegion(CloudRegion region) {
+  if (storedAccountRegion() != region) {
+    prefs.begin(NVS_NAMESPACE, false);
+    prefs.putUChar("cl_region", region);
+    prefs.end();
+  }
+  uint8_t moved = 0;
+  for (uint8_t i = 0; i < MAX_PRINTERS; i++) {
+    PrinterConfig& cfg = printers[i].config;
+    if (!isCloudMode(cfg.mode) || cfg.region == region) continue;
+    // US and EU share their servers, only China is apart.
+    if ((cfg.region == REGION_CN) != (region == REGION_CN)) moved |= 1 << i;
+    cfg.region = region;
+    savePrinterConfig(i);
+  }
+  return moved;
+}
+
 void saveCloudEmail(const char* email) {
   prefs.begin(NVS_NAMESPACE, false);
   prefs.putString("cl_email", email);

@@ -146,9 +146,29 @@ void glowStartTest(uint8_t slot) {
 bool glowTestRunning() { return testMode; }
 
 // ---------------------------------------------------------------------------
+//  Renderer: none here, src/ui_lvgl/glow_band.cpp draws over the LVGL screens
+// ---------------------------------------------------------------------------
+#if HAS_UI_LVGL
+
+static uint8_t currentFade = 0;
+static void drawBand(lgfx::LovyanGFX&, unsigned long, uint8_t fade) { currentFade = fade; }
+static void clearBand(lgfx::LovyanGFX&) {}
+
+bool glowState(uint8_t* style, bool* rainbow, uint16_t* color, uint8_t* fade) {
+  if (!glowIsActive()) return false;
+  *style   = dispSettings.glowStyle;
+  *rainbow = (activeEvent == GLOW_EV_FINISH) && (dispSettings.glowMode == 2);
+  *color   = (activeEvent == GLOW_EV_FAILED) ? CLR_RED
+           : (activeEvent == GLOW_EV_ERROR)  ? activeColor
+                                             : dispSettings.glowColor;
+  *fade    = phase == PHASE_ACTIVE ? 255 : currentFade;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 //  Renderer: round ring (DISPLAY_IS_ROUND)
 // ---------------------------------------------------------------------------
-#if DISPLAY_IS_ROUND
+#elif DISPLAY_IS_ROUND
 
 // Integer sqrt / atan2 - the C3 (RISC-V) has no FPU, so the per-pixel band
 // rasterizer below must avoid sqrtf/atan2f. isqrt32 gives the row half-widths;

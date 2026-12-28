@@ -113,6 +113,10 @@ struct DisplaySettings {
   uint8_t  clockTimeSize;  // 0=Auto, 1=Normal(1.0x), 2=Medium(1.5x), 3=Large(2.0x). Auto = Large on >=480, Medium on >=320, else Normal.
   uint8_t  clockDateSize;  // 0=Auto (match effective time size), 1=Normal(1.0x), 2=Medium(1.5x), 3=Large(2.0x). Clamped down if the date wouldn't fit.
   bool     hideClockDate;  // minimalist mode: time only, no date line
+#if HAS_UI_LVGL
+  bool     gaugeShine;     // a light runs along the gauges while printing (7" boards)
+  uint8_t  uiPanel;        // panel over the AMS: 0 = plate preview, chart without one; 1 = chart
+#endif
   bool     showClockInfo;  // footer on the idle/clock screen: each configured printer's name + LAN IP
   bool     amsTrayTypes;   // show per-tray filament-type label under AMS bars (portrait strip); off = taller bars, no text
   bool     amsGrams;       // filament left as grams (remain% x tray_weight) where the spool reports a weight
@@ -270,6 +274,7 @@ struct NetworkSettings {
   char subnet[16];
   char dns[16];
   bool showIPAtStartup;   // show IP screen for 3s after WiFi connects
+  bool betaUpdates;       // the portal's update check offers beta releases too
   uint8_t timezoneIndex;  // index into timezoneDatabase[]
   char timezoneStr[64];   // POSIX TZ string (e.g. "CET-1CEST,M3.5.0/02:00,M10.5.0/03:00")
   bool use24h;            // true = 24h format (default), false = 12h AM/PM
@@ -308,6 +313,7 @@ struct BuzzerSettings {
   bool buttonClick;          // play click sound on button press
   bool bedCooldownAlert;          // play second alert when bed cools after print
   uint8_t bedCooldownThresholdC;  // bed temperature threshold (20-80 C)
+  uint8_t volume;                 // percent, AUDIO_HAS_VOLUME boards only
 };
 
 // Status LED settings (optional, PWM dimmable)
@@ -458,6 +464,13 @@ void recordBootSlotVersion();
 // Read that note ("<version>|<sha8>") for an app slot by partition label.
 // Returns false when no firmware ever recorded one there.
 bool loadSlotVersionNote(const char* label, char* buf, size_t bufLen);
+
+// Server region of the signed-in account. There is one token, so there is one
+// region: every cloud printer carries the same value.
+CloudRegion accountRegion();
+CloudRegion slotRegion(uint8_t slot);   // the slot's own, or the account's if it is no cloud printer yet
+// Stores it, also without any printer. Returns a bit per slot whose broker changed.
+uint8_t setAccountRegion(CloudRegion region);
 
 void saveCloudEmail(const char* email);
 bool loadCloudEmail(char* buf, size_t bufLen);

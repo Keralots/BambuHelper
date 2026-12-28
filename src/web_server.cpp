@@ -25,6 +25,7 @@
 #include "hms_lookup.h"
 #include "portal_auth.h"
 #include "touch_zones.h"
+#include "ui_lvgl/ui_lvgl.h"
 #include <WebServer.h>
 #include <ArduinoJson.h>
 #include <Update.h>
@@ -33,7 +34,7 @@
 #include <WiFi.h>
 #include "core_compat.h"
 #ifdef ENABLE_OTA_AUTO
-#include <HTTPUpdate.h>
+#include "fw_install.h"
 #include <WiFiClientSecure.h>
 #endif
 
@@ -44,10 +45,11 @@ WebServer server(80);
 // ---------------------------------------------------------------------------
 //  Deferred restart — avoids blocking delay() before ESP.restart()
 // ---------------------------------------------------------------------------
-static unsigned long pendingRestartAt = 0;
+static volatile unsigned long pendingRestartAt = 0;   // 0 = none; also set by the update task
 
 static void scheduleRestart(unsigned long delayMs = 1000) {
-  pendingRestartAt = millis() + delayMs;
+  const unsigned long at = millis() + delayMs;
+  pendingRestartAt = at ? at : 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -251,6 +253,38 @@ static void handleRoot() {
 }
 
 // Save printer settings only (no restart — reinit MQTT)
+static void reconnectSlots(uint8_t mask) {
+  for (uint8_t i = 0; i < MAX_ACTIVE_PRINTERS; i++)
+    if (mask & (1 << i)) initBambuMqttSlot(i);
+}
+
+static CloudRegion regionArg(CloudRegion fallback) {
+  const String r = server.arg("region");
+  return r == "us" ? REGION_US : r == "eu" ? REGION_EU : r == "cn" ? REGION_CN : fallback;
+}
+
+// The stored token belongs to one account: its region and user id go to every
+// cloud printer. Returns a bit per slot that has to reconnect.
+static uint8_t adoptAccount(CloudRegion region) {
+  uint8_t moved = setAccountRegion(region);
+  char token[1200];
+  if (!loadCloudToken(token, sizeof(token))) return moved;
+  char uid[sizeof(PrinterConfig::cloudUserId)] = "";
+  if (!cloudExtractUserId(token, uid, sizeof(uid))) {
+    uid[0] = 0;
+    mqttMakeRoom();
+    if (!cloudFetchUserId(token, uid, sizeof(uid), region)) return moved;
+  }
+  for (uint8_t i = 0; i < MAX_PRINTERS; i++) {
+    PrinterConfig& cfg = printers[i].config;
+    if (!isCloudMode(cfg.mode) || strcmp(cfg.cloudUserId, uid) == 0) continue;
+    strlcpy(cfg.cloudUserId, uid, sizeof(cfg.cloudUserId));
+    savePrinterConfig(i);
+    moved |= 1 << i;
+  }
+  return moved;
+}
+
 static void handleSavePrinter() {
   // Free any active SSDP scan sockets before we reinit networking below.
   ssdpStopScan();
@@ -275,35 +309,25 @@ static void handleSavePrinter() {
 #endif
 
   PrinterConfig& cfg = printers[slot].config;
+  const CloudRegion regionBefore = slotRegion(slot);
   if (server.hasArg("connmode")) {
     String cm = server.arg("connmode");
     if (cm == "cloud_all") cfg.mode = CONN_CLOUD_ALL;
     else cfg.mode = CONN_LOCAL;
   }
 
-  // Cloud region
-  if (server.hasArg("region")) {
-    String rg = server.arg("region");
-    if (rg == "eu") cfg.region = REGION_EU;
-    else if (rg == "cn") cfg.region = REGION_CN;
-    else cfg.region = REGION_US;
-  }
-
   bool tokenStoreFailed = false;
+  uint8_t moved = 0;
   if (isCloudMode(cfg.mode)) {
     if (server.hasArg("serial")) strlcpy(cfg.serial, server.arg("serial").c_str(), sizeof(cfg.serial));
     if (server.hasArg("pname")) { strlcpy(cfg.name, server.arg("pname").c_str(), sizeof(cfg.name)); utf8TrimPartial(cfg.name); }
     // Save token if provided
     if (server.hasArg("token") && server.arg("token").length() > 0) {
       tokenStoreFailed = !saveCloudToken(server.arg("token").c_str());
+      if (!tokenStoreFailed) mqttTokenChanged();
     }
-    // Extract userId from stored token
-    char tokenBuf[1200];
-    if (loadCloudToken(tokenBuf, sizeof(tokenBuf))) {
-      if (!cloudExtractUserId(tokenBuf, cfg.cloudUserId, sizeof(cfg.cloudUserId))) {
-        cloudFetchUserId(tokenBuf, cfg.cloudUserId, sizeof(cfg.cloudUserId), cfg.region);
-      }
-    }
+    // The old token stays when the new one could not be stored, and so does its region.
+    moved = adoptAccount(tokenStoreFailed ? regionBefore : regionArg(regionBefore));
   } else {
     if (server.hasArg("pname")) { strlcpy(cfg.name, server.arg("pname").c_str(), sizeof(cfg.name)); utf8TrimPartial(cfg.name); }
     if (server.hasArg("ip"))     strlcpy(cfg.ip, server.arg("ip").c_str(), sizeof(cfg.ip));
@@ -345,7 +369,8 @@ static void handleSavePrinter() {
   savePrinterConfig(slot);
 
   // Reinit only the edited slot - the other printer's connection and live
-  // display state stay untouched.
+  // display state stay untouched. Unless the account or its region changed.
+  reconnectSlots(moved & ~(1 << slot));
   initBambuMqttSlot(slot);
 
   if (warnings.length() > 0) {
@@ -367,7 +392,9 @@ static void handleClearPrinter() {
   if (server.hasArg("slot")) slot = server.arg("slot").toInt();
   if (slot >= MAX_ACTIVE_PRINTERS) slot = 0;
 
+  const CloudRegion region = accountRegion();
   clearPrinterConfig(slot);
+  setAccountRegion(region);   // outlives the last cloud printer
   initBambuMqttSlot(slot);  // slot now unconfigured -> disconnects + clears state
 
   if (rotState.displayIndex == slot) {
@@ -576,6 +603,17 @@ static void handleStatus() {
   doc["ip"] = WiFi.localIP().toString();
   doc["mac"] = WiFi.macAddress();
   doc["board"] = BOARD_VARIANT;   // which build this is, for remote diagnosis
+#if HAS_UI_LVGL
+  {
+    const UiHealth h = uiLvglHealth();
+    JsonObject ui = doc["ui"].to<JsonObject>();
+    ui["fps"] = h.fps;
+    ui["render_max_ms"] = h.renderMaxMs;
+    ui["loop_max_ms"] = h.loopMaxMs;
+    ui["loop_worst_ms"] = h.loopWorstMs;
+    ui["missed_sync"] = h.missedSync;
+  }
+#endif
   doc["flash_kb"] = ESP.getFlashChipSize() / 1024;
 #if defined(BOARD_HAS_PSRAM) || defined(CONFIG_SPIRAM_SUPPORT)
   doc["psram_kb"] = ESP.getPsramSize() / 1024;
@@ -623,16 +661,13 @@ static void handleTimezones() {
 }
 
 static void handleReset() {
-  server.send(200, "text/html",
-    "<html><body style='background:#0D1117;color:#E6EDF3;text-align:center;padding-top:80px;font-family:sans-serif'>"
-    "<h2 style='color:#F85149'>Factory Reset</h2>"
-    "<p>Restarting...</p></body></html>");
+  server.send(200, "application/json", "{\"status\":\"ok\"}");
   portalAuthFactoryReset();
   resetSettings();  // clears NVS and calls ESP.restart()
 }
 
 // Why the chip last booted - tells a brownout from a panic from an OTA reboot.
-static const char* resetReasonText(esp_reset_reason_t r) {
+const char* resetReasonText(esp_reset_reason_t r) {
   switch (r) {
     case ESP_RST_POWERON:   return "poweron";
     case ESP_RST_EXT:       return "external";
@@ -662,6 +697,8 @@ static void handleDebug() {
     p["name"] = printers[i].config.name;
     p["connected"] = st.connected;
     p["attempts"] = d.attempts;
+    p["fails"] = d.fails;
+    if (d.retryDelayMs) p["retry_s"] = d.retryDelayMs / 1000;
     p["probes"] = d.probes;
     p["messages"] = d.messagesRx;
     p["last_rc"] = d.lastRc;
@@ -838,6 +875,37 @@ static void handleScreenBmp() {
   screenCaptureEnd();
 }
 
+#if HAS_UI_LVGL
+// The frame on the large screen, as LVGL drew it.
+static void handleUiBmp() {
+  int16_t w, h;
+  const uint16_t* px = uiLvglFrame(&w, &h);
+  if (!px) { server.send(503, "text/plain", "No frame yet"); return; }
+  const uint32_t rowBytes = ((uint32_t)w * 3 + 3) & ~3u, total = 54 + rowBytes * h;
+  uint8_t* bmp = (uint8_t*)heap_caps_calloc(1, total, MALLOC_CAP_SPIRAM);
+  if (!bmp) { server.send(503, "text/plain", "Not enough PSRAM"); return; }
+  auto put32 = [&](int off, uint32_t v) { for (int i = 0; i < 4; i++) bmp[off + i] = (uint8_t)(v >> (8 * i)); };
+  bmp[0] = 'B'; bmp[1] = 'M'; bmp[26] = 1; bmp[28] = 24;
+  put32(2, total); put32(10, 54); put32(14, 40); put32(18, w); put32(22, h); put32(34, total - 54);
+  for (int y = 0; y < h; y++) {
+    uint8_t* o = bmp + 54 + (uint32_t)(h - 1 - y) * rowBytes;      // BMP rows run bottom-up
+    for (int x = 0; x < w; x++, o += 3) {
+      const uint16_t v = px[(uint32_t)y * w + x];
+      const uint8_t r = v >> 11 & 31, g = v >> 5 & 63, b = v & 31;
+      o[0] = b << 3 | b >> 2; o[1] = g << 2 | g >> 4; o[2] = r << 3 | r >> 2;
+    }
+  }
+  server.setContentLength(total);
+  server.send(200, "image/bmp", "");
+  const unsigned long t0 = millis();
+  for (uint32_t off = 0; off < total; off += 16384) {
+    if (!server.client().connected() || millis() - t0 > 8000) { server.client().stop(); break; }
+    server.sendContent((const char*)bmp + off, total - off < 16384 ? total - off : 16384);
+  }
+  heap_caps_free(bmp);
+}
+#endif
+
 static void handleDebugToggle() {
   if (server.hasArg("on")) {
     mqttDebugLog = (server.arg("on") == "1");
@@ -899,6 +967,10 @@ static void handleToggleSetting() {
   else if (key == "l8s")     dispSettings.landscape8Slots = on;
   else if (key == "p9s")     dispSettings.portrait9Slots = on;
   else if (key == "clkinfo") dispSettings.showClockInfo = on;
+#if HAS_UI_LVGL
+  else if (key == "uipanel") dispSettings.uiPanel = on;
+  else if (key == "gshine")  dispSettings.gaugeShine = on;
+#endif
   else if (key == "amst")    dispSettings.amsTrayTypes = on;
   else if (key == "amsg")    dispSettings.amsGrams = on;
   else if (key == "btnpwr") {
@@ -933,6 +1005,7 @@ static void handleToggleSetting() {
   else if (key == "rotsplitf") rotState.splitForce = on;
   else if (key == "clkhd")     dispSettings.hideClockDate = on;
   else if (key == "showip")    netSettings.showIPAtStartup = on;
+  else if (key == "fwbeta")    netSettings.betaUpdates = on;
 #ifdef BOARD_LOW_RAM
   else if (key == "dualp")   dualPrinterUnsafe = on;
 #endif
@@ -1040,12 +1113,9 @@ static void handleCloudPrinters() {
     return;
   }
 
-  CloudRegion region = printers[0].config.region;
-  if (server.hasArg("region")) {
-    String r = server.arg("region");
-    region = (r == "cn") ? REGION_CN : (r == "eu" ? REGION_EU : REGION_US);
-  }
+  const CloudRegion region = regionArg(accountRegion());
 
+  mqttMakeRoom();
   String response;
   if (!cloudFetchDeviceList(token, region, response)) {
     const int code = cloudLastHttpCode();
@@ -1054,6 +1124,10 @@ static void handleCloudPrinters() {
       snprintf(msg, sizeof(msg), "Bambu refused the request (HTTP %d) - the token may have expired.", code);
     else if (code > 0)
       snprintf(msg, sizeof(msg), "Bambu answered HTTP %d. Try again in a minute.", code);
+    else if (code == CLOUD_REPLY_NO_MEMORY)
+      strlcpy(msg, "Not enough free memory for the printer list. Type the serial number instead.", sizeof(msg));
+    else if (code == CLOUD_REPLY_TOO_BIG)
+      strlcpy(msg, "The printer list is too long for this device. Type the serial number instead.", sizeof(msg));
     else
       snprintf(msg, sizeof(msg), "Could not reach Bambu (TLS error -0x%04X, free block %u B). Try again in a minute.",
                (unsigned)-cloudLastTlsError(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
@@ -1107,17 +1181,8 @@ static void handleCloudPrinters() {
 // Signing in mints a fresh token, so every cloud slot needs its userId derived
 // again - it is part of the MQTT topic.
 static void refreshCloudUserIds() {
-  char tokenBuf[1200];
-  if (!loadCloudToken(tokenBuf, sizeof(tokenBuf))) return;
-
-  for (uint8_t i = 0; i < MAX_PRINTERS; i++) {
-    PrinterConfig& cfg = printers[i].config;
-    if (!isCloudMode(cfg.mode)) continue;
-    if (!cloudExtractUserId(tokenBuf, cfg.cloudUserId, sizeof(cfg.cloudUserId))) {
-      cloudFetchUserId(tokenBuf, cfg.cloudUserId, sizeof(cfg.cloudUserId), cfg.region);
-    }
-  }
-  saveSettings();
+  reconnectSlots(adoptAccount(cloudLoginRegion()));   // where the token comes from
+  mqttTokenChanged();
 }
 
 static const char* cloudLoginStateName() {
@@ -1177,7 +1242,11 @@ static void handleCloudLoginStart() {
     return;
   }
 
+  // Only a request that really starts a sign-in may touch the region: another
+  // one may be waiting for its code.
   if (server.arg("mode") == "code") {
+    cloudLoginSetRegion(regionArg(accountRegion()));
+    mqttMakeRoom();
     cloudLoginRequestEmailCode(email.c_str());
     sendCloudLoginState();
     return;
@@ -1196,6 +1265,8 @@ static void handleCloudLoginStart() {
     return;
   }
 
+  cloudLoginSetRegion(regionArg(accountRegion()));
+  mqttMakeRoom();
   cloudLoginWithPassword(email.c_str(), password.c_str());
 
   if (cloudLoginState() == CLOUD_LOGIN_OK) {
@@ -1218,6 +1289,7 @@ static void handleCloudLoginCode() {
     return;
   }
 
+  mqttMakeRoom();
   cloudLoginSubmitCode(code.c_str());
   if (cloudLoginState() == CLOUD_LOGIN_OK) refreshCloudUserIds();
   sendCloudLoginState();
@@ -1296,7 +1368,8 @@ static void handlePrinterConfig() {
   doc["name"] = cfg.name;
   doc["ip"] = cfg.ip;
   doc["serial"] = cfg.serial;
-  doc["region"] = cfg.region == REGION_EU ? "eu" : (cfg.region == REGION_CN ? "cn" : "us");
+  const CloudRegion region = slotRegion(slot);
+  doc["region"] = region == REGION_EU ? "eu" : (region == REGION_CN ? "cn" : "us");
   doc["connected"] = st.connected;
   doc["configured"] = isPrinterConfigured(slot);
   // Per-fan capability flags derived from device.airduct.parts[] (only the
@@ -1388,8 +1461,13 @@ static void handleLightSet() {
 static void handleBuzzerTest() {
   uint8_t snd = 0;
   if (server.hasArg("sound")) snd = server.arg("sound").toInt();
-  if (snd <= 2) buzzerPlay((BuzzerEvent)snd);
-  else if (snd == 4) buzzerPlay(BUZZ_BED_COOLDOWN);
+  // The slider is heard before it is saved, for this one melody only.
+  int16_t vol = -1;
+#if AUDIO_HAS_VOLUME
+  if (server.hasArg("vol")) vol = (int16_t)constrain(server.arg("vol").toInt(), 0, 100);
+#endif
+  if (snd <= 2) buzzerPlayTest((BuzzerEvent)snd, vol);
+  else if (snd == 4) buzzerPlayTest(BUZZ_BED_COOLDOWN, vol);
   server.send(200, "application/json", "{\"status\":\"ok\"}");
 }
 
@@ -1532,6 +1610,9 @@ static void handleSaveRotation() {
     uint8_t bp = server.arg("buzpin").toInt();
     if (bp > 0 && bp <= 48) buzzerSettings.pin = bp;
   }
+#if AUDIO_HAS_VOLUME
+  if (server.hasArg("buzvol")) buzzerSettings.volume = (uint8_t)constrain(server.arg("buzvol").toInt(), 0, 100);
+#endif
   if (server.hasArg("buzqs")) {
     int qs = server.arg("buzqs").toInt();
     if (qs >= 0 && qs <= 23) buzzerSettings.quietStartHour = qs;
@@ -1813,6 +1894,10 @@ static void handleSettingsExport() {
   disp["clockDateSize"] = dispSettings.clockDateSize;
   disp["hideClockDate"] = dispSettings.hideClockDate;
   disp["showClockInfo"] = dispSettings.showClockInfo;
+#if HAS_UI_LVGL
+  disp["uiPanel"] = dispSettings.uiPanel;
+  disp["gaugeShine"] = dispSettings.gaugeShine;
+#endif
   disp["amsTrayTypes"] = dispSettings.amsTrayTypes;
   disp["amsGrams"] = dispSettings.amsGrams;
   disp["landscape8Slots"] = dispSettings.landscape8Slots;
@@ -1922,6 +2007,7 @@ static void handleSettingsExport() {
   net["timezoneIndex"] = netSettings.timezoneIndex;
   net["timezoneStr"] = netSettings.timezoneStr;
   net["use24h"] = netSettings.use24h;
+  net["betaUpdates"] = netSettings.betaUpdates;
   net["dateFormat"] = netSettings.dateFormat;
   net["mdnsEnabled"] = netSettings.mdnsEnabled;
   net["hostname"] = netSettings.hostname;
@@ -1942,6 +2028,9 @@ static void handleSettingsExport() {
   JsonObject buz = doc["buzzer"].to<JsonObject>();
   buz["enabled"] = buzzerSettings.enabled;
   buz["pin"] = buzzerSettings.pin;
+#if AUDIO_HAS_VOLUME
+  buz["volume"] = buzzerSettings.volume;
+#endif
   buz["quietStart"] = buzzerSettings.quietStartHour;
   buz["quietEnd"] = buzzerSettings.quietEndHour;
   buz["buttonClick"] = buzzerSettings.buttonClick;
@@ -2030,29 +2119,31 @@ static const char REPARTITION_HINT[] =
 // cannot host the TLS userId extraction initBambuMqtt() may perform.
 static volatile bool otaMqttReinitPending = false;
 
-// Auto-update (device-initiated, HTTPUpdate from GitHub releases)
+// Online update (the device downloads a GitHub release itself, fw_install.cpp)
 #ifdef ENABLE_OTA_AUTO
 static volatile bool otaAutoInProgress = false;
 static volatile int  otaAutoProgress   = 0;
-static String        otaAutoStatus     = "";
 
-static bool isExpectedOtaAssetUrl(const String& url) {
-  if (url.length() == 0) return false;
-  if (!url.startsWith("https://github.com/") &&
-      !url.startsWith("https://objects.githubusercontent.com/") &&
-      !url.startsWith("https://release-assets.githubusercontent.com/")) {
-    return false;
-  }
-
-  int q = url.indexOf('?');
-  String clean = q >= 0 ? url.substring(0, q) : url;
-  int slash = clean.lastIndexOf('/');
-  String file = slash >= 0 ? clean.substring(slash + 1) : clean;
-
-  String prefix = "BambuHelper-" BOARD_VARIANT "-";
-  return file.startsWith(prefix) && file.endsWith("-ota.bin");
+// Written by the update task, read by the loop: copied under a lock, a String
+// could be reallocated under the reader.
+static char          otaAutoStatus[320] = "";
+static portMUX_TYPE  otaAutoStatusMux   = portMUX_INITIALIZER_UNLOCKED;
+static void setOtaAutoStatus(const char* text) {
+  portENTER_CRITICAL(&otaAutoStatusMux);
+  strlcpy(otaAutoStatus, text, sizeof(otaAutoStatus));
+  portEXIT_CRITICAL(&otaAutoStatusMux);
 }
 #endif
+
+static bool otaUploadDone = false;   // this upload arrived whole and is activated
+
+// An update is being written, or a finished one waits for its restart.
+static bool otaBusy() {
+#ifdef ENABLE_OTA_AUTO
+  if (otaAutoInProgress) return true;
+#endif
+  return otaInProgress || pendingRestartAt;
+}
 
 static void gaugeColorsFromJson(JsonObject obj, GaugeColors& gc) {
   if (obj["arc"].is<const char*>())   gc.arc   = htmlToRgb565(obj["arc"]);
@@ -2195,6 +2286,10 @@ static void handleSettingsImportFinish() {
     }
     if (disp["hideClockDate"].is<bool>()) dispSettings.hideClockDate = disp["hideClockDate"].as<bool>();
     if (disp["showClockInfo"].is<bool>()) dispSettings.showClockInfo = disp["showClockInfo"].as<bool>();
+#if HAS_UI_LVGL
+    if (disp["gaugeShine"].is<bool>()) dispSettings.gaugeShine = disp["gaugeShine"].as<bool>();
+    if (disp["uiPanel"].is<uint8_t>()) dispSettings.uiPanel = disp["uiPanel"].as<uint8_t>() == 1;
+#endif
     if (disp["amsTrayTypes"].is<bool>())  dispSettings.amsTrayTypes = disp["amsTrayTypes"].as<bool>();
     if (disp["amsGrams"].is<bool>())      dispSettings.amsGrams = disp["amsGrams"].as<bool>();
     if (disp["landscape8Slots"].is<bool>()) dispSettings.landscape8Slots = disp["landscape8Slots"].as<bool>();
@@ -2339,6 +2434,7 @@ static void handleSettingsImportFinish() {
       }
     }
     if (net["use24h"].is<bool>())             netSettings.use24h = net["use24h"].as<bool>();
+    if (net["betaUpdates"].is<bool>())        netSettings.betaUpdates = net["betaUpdates"].as<bool>();
     if (net["dateFormat"].is<uint8_t>())     netSettings.dateFormat = net["dateFormat"].as<uint8_t>();
     if (net["mdnsEnabled"].is<bool>())        netSettings.mdnsEnabled = net["mdnsEnabled"].as<bool>();
     if (net["hostname"].is<const char*>())    sanitizeHostname(net["hostname"], netSettings.hostname, sizeof(netSettings.hostname));
@@ -2373,6 +2469,9 @@ static void handleSettingsImportFinish() {
       uint8_t qe = buz["quietEnd"].as<uint8_t>();
       if (qe <= 23) buzzerSettings.quietEndHour = qe;
     }
+#if AUDIO_HAS_VOLUME
+    if (buz["volume"].is<uint8_t>())  buzzerSettings.volume = min<uint8_t>(buz["volume"].as<uint8_t>(), 100);
+#endif
     if (buz["buttonClick"].is<bool>()) buzzerSettings.buttonClick = buz["buttonClick"].as<bool>();
     if (buz["bedCooldownAlert"].is<bool>()) buzzerSettings.bedCooldownAlert = buz["bedCooldownAlert"].as<bool>();
     if (buz["bedCooldownThresholdC"].is<uint8_t>()) {
@@ -2513,15 +2612,14 @@ static void handleSettingsImportFinish() {
 //  OTA firmware update
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
-//  Auto-update: FreeRTOS task that runs HTTPUpdate from a GitHub release URL
+//  Online update: FreeRTOS task around fwInstallRelease()
 // ---------------------------------------------------------------------------
 #ifdef ENABLE_OTA_AUTO
-static void otaAutoTaskFn(void* param) {
-  String* urlPtr = (String*)param;
-  String url = *urlPtr;
-  delete urlPtr;
+struct OtaJob { String tag, sha256; };
 
-  otaAutoStatus = "downloading";
+// Returns normally: vTaskDelete() never unwinds, so everything must be gone before it.
+static void otaAutoRun(OtaJob* job) {
+  setOtaAutoStatus("downloading");
 
   // Pause IDLE0 watchdog: a sustained TLS download keeps the WiFi task on
   // core 0 hot enough that IDLE0 can be starved past the 5 s TWDT window,
@@ -2529,68 +2627,51 @@ static void otaAutoTaskFn(void* param) {
   // The OTA task itself runs pinned to core 1 (see handleOtaAuto).
   compatCore0Wdt(false);
 
-  WiFiClientSecure client;
-  compatSetCaBundle(client);
+  String err;
+  const bool ok = fwInstallRelease(job->tag, job->sha256, [](uint32_t done, uint32_t total) {
+    otaAutoProgress = (int)((uint64_t)done * 100 / total);
+  }, err);
+  delete job;
 
-  httpUpdate.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
-  httpUpdate.onProgress([](int cur, int total) {
-    if (total > 0) otaAutoProgress = (int)((cur / (float)total) * 100);
-  });
-
-  t_httpUpdate_return ret = httpUpdate.update(client, url);
-
-  switch (ret) {
-    case HTTP_UPDATE_OK:
-      otaAutoProgress = 100;
-      otaAutoStatus = "done";
-      Serial.println("OTA auto: success, scheduling restart");
-      scheduleRestart(4000);  // let JS poller detect "done" before reboot
-      break;
-    case HTTP_UPDATE_NO_UPDATES:
-      otaAutoStatus = "already_current";
-      otaMqttReinitPending = true;  // no reboot coming - restore MQTT
-      break;
-    case HTTP_UPDATE_FAILED:
-    default: {
-      int lastErr = httpUpdate.getLastError();
-      String err = httpUpdate.getLastErrorString();
-      Serial.printf("OTA auto: failed (%d) %s\n", lastErr, err.c_str());
-      // Retry once with setInsecure() in case CA bundle fails. Deterministic
-      // failures are excluded: HTTP_UE_TOO_LESS_SPACE (firmware exceeds the
-      // OTA slot) and HTTP_UE_BIN_FOR_WRONG_FLASH (image header mismatch)
-      // fail identically on any transport.
-      if (lastErr != HTTP_UE_TOO_LESS_SPACE && lastErr != HTTP_UE_BIN_FOR_WRONG_FLASH) {
-        client.setInsecure();
-        ret = httpUpdate.update(client, url);
-        if (ret == HTTP_UPDATE_OK) {
-          otaAutoProgress = 100;
-          otaAutoStatus = "done";
-          scheduleRestart(4000);
-          break;
-        }
-      }
-      otaAutoStatus = "failed: " + err;
-      if (lastErr == HTTP_UE_TOO_LESS_SPACE && isUnderPartitioned())
-        otaAutoStatus += REPARTITION_HINT;
-      otaMqttReinitPending = true;  // no reboot coming - restore MQTT
-      break;
-    }
+  if (ok) {
+    otaAutoProgress = 100;
+    setOtaAutoStatus("done");
+    Serial.println("OTA auto: success, scheduling restart");
+    scheduleRestart(4000);  // let JS poller detect "done" before reboot
+  } else {
+    Serial.printf("OTA auto: failed: %s\n", err.c_str());
+    const uint8_t code = Update.getError();
+    if ((code == UPDATE_ERROR_SIZE || code == UPDATE_ERROR_SPACE) && isUnderPartitioned())
+      err += REPARTITION_HINT;
+    else
+      err += ". Try again, or use Manual download and Manual update.";
+    setOtaAutoStatus(("failed: " + err).c_str());
+    otaMqttReinitPending = true;  // no reboot coming - restore MQTT
   }
 
   compatCore0Wdt(true);
+}
+
+static void otaAutoTaskFn(void* param) {
+  otaAutoRun((OtaJob*)param);
   otaAutoInProgress = false;
   vTaskDelete(nullptr);
 }
 
 static void handleOtaAuto() {
-  if (otaAutoInProgress) {
+  if (otaBusy()) {
     server.send(409, "application/json", "{\"error\":\"Update already in progress\"}");
     return;
   }
 
-  String url = server.arg("url");
-  if (!isExpectedOtaAssetUrl(url)) {
-    server.send(400, "application/json", "{\"error\":\"Missing or invalid url\"}");
+  // The page looked both up on GitHub; the address is built here, so nothing but
+  // a release of this project can be asked for.
+  const String tag = server.arg("version"), sha = server.arg("sha256");
+  bool valid = tag.length() >= 4 && tag.length() <= 24 && tag[0] == 'v' && sha.length() == 64;
+  for (char c : tag) valid = valid && (isalnum((unsigned char)c) || c == '.' || c == '-');
+  for (char c : sha) valid = valid && isxdigit((unsigned char)c);
+  if (!valid) {
+    server.send(400, "application/json", "{\"error\":\"Unknown version\"}");
     return;
   }
 
@@ -2598,16 +2679,16 @@ static void handleOtaAuto() {
 
   otaAutoInProgress = true;
   otaAutoProgress   = 0;
-  otaAutoStatus     = "starting";
+  setOtaAutoStatus("starting");
 
-  String* urlHeap = new (std::nothrow) String(url);
+  OtaJob* job = new (std::nothrow) OtaJob{tag, sha};
   // Pin to core 1: the WiFi task lives on core 0 and a concurrent TLS
   // download here would compete for the same core, starving IDLE0 and
   // tripping the task watchdog mid-flash on slower boards (CYD).
-  if (!urlHeap || xTaskCreatePinnedToCore(otaAutoTaskFn, "otaAuto", 8192, (void*)urlHeap,
+  if (!job || xTaskCreatePinnedToCore(otaAutoTaskFn, "otaAuto", 10240, (void*)job,
                                           5, nullptr, 1) != pdPASS) {
-    delete urlHeap;
-    otaAutoStatus = "failed: out of memory";
+    delete job;
+    setOtaAutoStatus("failed: out of memory");
     otaAutoInProgress = false;
     otaMqttReinitPending = true;  // no reboot coming - restore MQTT
     server.send(500, "application/json", "{\"error\":\"Out of memory\"}");
@@ -2619,23 +2700,47 @@ static void handleOtaAuto() {
 
 bool        isOtaAutoInProgress() { return otaAutoInProgress; }
 int         getOtaAutoProgress()  { return otaAutoProgress; }
-const char* getOtaAutoStatus()    { return otaAutoStatus.c_str(); }
+const char* getOtaAutoStatus() {       // loop task only: the copy is shared
+  static char copy[sizeof(otaAutoStatus)];
+  portENTER_CRITICAL(&otaAutoStatusMux);
+  memcpy(copy, otaAutoStatus, sizeof(copy));
+  portEXIT_CRITICAL(&otaAutoStatusMux);
+  return copy;
+}
 
 static void handleOtaStatus() {
   JsonDocument doc;
   doc["inProgress"] = (bool)otaAutoInProgress;
   doc["progress"]   = (int)otaAutoProgress;
-  doc["status"]     = otaAutoStatus;
+  doc["status"]     = getOtaAutoStatus();
   String json;
   serializeJson(doc, json);
   server.send(200, "application/json", json);
 }
 #endif // ENABLE_OTA_AUTO
 
-static void handleOtaUpload() {
+static int8_t otaUploadPct = -1;
+int otaUploadProgress() { return otaUploadPct; }
+
+// loop() is stuck in the upload, so the UI task gets its numbers from here.
+static void showOtaUpload(int pct) {
+  if (pct == otaUploadPct) return;
+  otaUploadPct = pct;
+#if HAS_UI_LVGL
+  uiLvglShowUpload();
+#endif
+}
+
+static void receiveOtaUpload() {
   HTTPUpload& upload = server.upload();
 
   if (upload.status == UPLOAD_FILE_START) {
+    otaUploadDone = false;
+    // Both ways share the Update object and the app slot: only one at a time.
+    if (otaBusy()) {
+      otaError = "Another update is running";
+      return;
+    }
     otaError = "";
     otaInProgress = true;
     otaFirstChunk = true;
@@ -2693,6 +2798,7 @@ static void handleOtaUpload() {
     if (!otaInProgress) return;
 
     if (Update.end(true)) {
+      otaUploadDone = true;
       Serial.printf("OTA: success, %u bytes\n", upload.totalSize);
     } else {
       otaError = Update.errorString();
@@ -2703,6 +2809,7 @@ static void handleOtaUpload() {
     otaInProgress = false;
 
   } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    if (otaBusy() && !otaInProgress) return;   // not ours to stop
     Update.abort();
     otaInProgress = false;
     // Client dropped the connection: handleOtaFinish() never runs for this
@@ -2712,7 +2819,24 @@ static void handleOtaUpload() {
   }
 }
 
+static void handleOtaUpload() {
+  receiveOtaUpload();
+  const HTTPUpload& upload = server.upload();
+  if (upload.status == UPLOAD_FILE_END) {
+    showOtaUpload(otaError.length() ? -1 : 100);
+  } else if (!otaInProgress) {
+    showOtaUpload(-1);
+  } else {
+    const int total = server.clientContentLength();
+    const int pct = total > 0 ? (int)((uint64_t)upload.totalSize * 100 / total) : 0;
+    showOtaUpload(pct > 99 ? 99 : pct);
+  }
+}
+
 static void handleOtaFinish() {
+  const bool done = otaUploadDone;
+  otaUploadDone = false;
+  if (!done && otaError.length() == 0) otaError = "No firmware file received";
   if (otaError.length() > 0) {
     String msg = "{\"status\":\"error\",\"message\":\"" + otaError + "\"}";
     server.send(400, "application/json", msg);
@@ -2786,6 +2910,10 @@ static void handleOtaSlots() {
 }
 
 static void handleOtaRollback() {
+  if (otaBusy()) {
+    server.send(200, "application/json", "{\"status\":\"error\",\"message\":\"An update is running.\"}");
+    return;
+  }
   String fw;
   const char* reason;
   const esp_partition_t* other = rollbackCandidate(fw, &reason);
@@ -2862,7 +2990,11 @@ static void __attribute__((noinline)) onG(const char* uri, HTTPMethod m, RouteFn
   server.on(uri, m, [fn]() { if (portalAuthGuard()) fn(); });
 }
 static void __attribute__((noinline)) onGU(const char* uri, HTTPMethod m, RouteFn fn, RouteFn up) {
-  server.on(uri, m, [fn]() { if (portalAuthGuard()) fn(); }, [up]() { if (portalAuthOk()) up(); });
+  // Core 2.x also calls the upload handler for a body that is no file upload, and
+  // server.upload() is a null reference then.
+  server.on(uri, m, [fn]() { if (portalAuthGuard()) fn(); }, [up]() {
+    if (server.header("Content-Type").startsWith("multipart/") && portalAuthOk()) up();
+  });
 }
 
 void initWebServer() {
@@ -2896,11 +3028,14 @@ void initWebServer() {
   onG("/brightness", HTTP_GET, handleBrightnessPreview);
   server.on("/status", HTTP_GET, handleStatus);
   onG("/api/timezones", HTTP_GET, handleTimezones);
-  onG("/reset", HTTP_GET, handleReset);
+  onG("/reset", HTTP_POST, handleReset);
   onG("/reboot", HTTP_POST, handleReboot);
   onG("/debug", HTTP_GET, handleDebug);
   onG("/card.bmp", HTTP_GET, handleCardBmp);
   onG("/screen.bmp", HTTP_GET, handleScreenBmp);
+#if HAS_UI_LVGL
+  onG("/ui.bmp", HTTP_GET, handleUiBmp);
+#endif
   onG("/debug/toggle", HTTP_POST, handleDebugToggle);
   onG("/save/toggle", HTTP_POST, handleToggleSetting);
   onG("/glow/test", HTTP_POST, handleGlowTest);
@@ -2916,7 +3051,7 @@ void initWebServer() {
   onG("/cloud/login", HTTP_POST, handleCloudLoginStart);
   onG("/cloud/login/code", HTTP_POST, handleCloudLoginCode);
   onG("/cloud/login/status", HTTP_GET, handleCloudLoginStatus);
-  onG("/cloud/login/selftest", HTTP_GET, handleCloudSelfTest);
+  onG("/cloud/login/selftest", HTTP_POST, handleCloudSelfTest);
 #endif
   onG("/lan/scan", HTTP_POST, handleLanScan);
   onG("/lan/scan", HTTP_GET, handleLanScan);
@@ -2932,8 +3067,9 @@ void initWebServer() {
   onG("/ota/status", HTTP_GET, handleOtaStatus);
 #endif
   server.onNotFound(handleNotFound);
-  const char* collected[] = {"X-MD5", "Cookie"};   // Authorization is always collected
-  server.collectHeaders(collected, 2);
+  // Authorization is always collected
+  const char* collected[] = {"X-MD5", "Cookie", "Origin", "X-Forwarded-Host", "Content-Type"};
+  server.collectHeaders(collected, 5);
   server.begin();
   Serial.println("Web server started on port 80");
 }
@@ -2942,19 +3078,15 @@ void handleWebServer() {
   server.handleClient();
 
   if (otaMqttReinitPending) {
-    bool otaBusy = otaInProgress;
-#ifdef ENABLE_OTA_AUTO
-    otaBusy = otaBusy || otaAutoInProgress;
-#endif
-    if (!otaBusy) {
+    if (!otaBusy()) {
       otaMqttReinitPending = false;
       Serial.println("OTA: update failed/aborted, re-initializing MQTT");
       initBambuMqtt();
     }
   }
 
-  if (pendingRestartAt && millis() >= pendingRestartAt) {
+  if (pendingRestartAt && (long)(millis() - pendingRestartAt) >= 0) {
     Serial.println("Deferred restart triggered");
-    ESP.restart();
+    compatRestart();
   }
 }

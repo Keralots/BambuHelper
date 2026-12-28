@@ -1,3 +1,4 @@
+#include "core_compat.h"
 #include "wifi_manager.h"
 #include <new>
 #include "settings.h"
@@ -437,7 +438,7 @@ void handleWiFi() {
       Serial.println("Improv: credentials received, restarting");
       Serial.flush();
       delay(200);  // let any pending serial response reach the browser
-      ESP.restart();
+      compatRestart();
     }
     if (improvSetupExpired()) {
       improvSetupEnd();

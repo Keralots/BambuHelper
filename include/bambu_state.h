@@ -29,7 +29,11 @@ inline bool isCloudMode(ConnMode m) { return m == CONN_CLOUD || m == CONN_CLOUD_
 // Units past AMS_TRAY_UNITS still report temp/humidity/drying; their trays are
 // not stored, and the feeding one is captured out-of-band in ovTray below.
 #define AMS_MAX_UNITS      6
+#if HAS_UI_LVGL
+#define AMS_TRAY_UNITS     AMS_MAX_UNITS   // the large screen shows every unit's trays
+#else
 #define AMS_TRAY_UNITS     4
+#endif
 #define AMS_TRAYS_PER_UNIT 4
 #define AMS_MAX_TRAYS      (AMS_TRAY_UNITS * AMS_TRAYS_PER_UNIT)
 
@@ -62,6 +66,9 @@ struct AmsUnit {
   uint8_t  trayCount;             // actual trays parsed (4 for AMS2, 1 for AMS HT)
   uint8_t  trayBase;              // first tray id of this group: 0, or 4 / 8 on a split unit
   uint8_t  zone;                  // zone_info id the readings come from, AMS_ZONE_NONE = unit fields
+#if HAS_UI_LVGL
+  uint16_t dryMask;               // first group only: slots in the heated zone (bit = tray id)
+#endif
 };
 #define AMS_ZONE_NONE  255
 
@@ -87,6 +94,15 @@ inline bool amsUnitIsSplit(const AmsState& a, uint8_t i) {
   if (a.units[i].trayBase > 0) return true;
   return i + 1 < AMS_MAX_UNITS && a.units[i + 1].present &&
          a.units[i + 1].trayBase > 0 && a.units[i + 1].id == a.units[i].id;
+}
+
+// Drying, for the whole physical unit: a split unit keeps its timer on one group.
+inline bool amsUnitDrying(const AmsState& a, uint8_t i) {
+  if (i >= AMS_MAX_UNITS || !a.units[i].present) return false;
+  for (uint8_t k = 0; k < AMS_MAX_UNITS; k++) {
+    if (a.units[k].present && a.units[k].id == a.units[i].id && a.units[k].dryRemainMin > 0) return true;
+  }
+  return false;
 }
 
 // ── Printer errors: print.hms + print.print_error ───────────────────────────

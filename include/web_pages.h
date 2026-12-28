@@ -192,6 +192,7 @@ static const char PAGE_HTML_1[] PROGMEM = R"rawliteral(
   <div class="sidebar-footer">
     <div>BambuHelper</div>
     <div style="margin-top:2px">%BOARD% &middot; %FW_VER%</div>
+    <div style="margin-top:6px">Independent project, not affiliated with Bambu Lab</div>
   </div>
 </aside>
 
@@ -296,11 +297,11 @@ R"rawliteral(
       </div>
 
       <div id="cl_signinWrap" style="margin-top:var(--sp-3)">
-        <p class="small text-dim" style="margin:0 0 var(--sp-3);line-height:1.6">The device signs in and fetches the token itself. This page has no password and runs over plain HTTP, so what you type here crosses your network unencrypted - use it on a network you trust.</p>
+        <p class="small text-dim" style="margin:0 0 var(--sp-3);line-height:1.6">The device signs in and fetches the token itself. This page runs over plain HTTP, so what you type here crosses your network unencrypted. The email code is the safer choice: it works once, a password keeps working. BambuHelper is an independent project, not made or endorsed by Bambu Lab.</p>
 
         <div class="seg" style="margin-bottom:var(--sp-3)">
-          <button type="button" id="cl-mode-pass-btn" aria-pressed="true" onclick="clSetLoginMode('password')">Password</button>
-          <button type="button" id="cl-mode-code-btn" aria-pressed="false" onclick="clSetLoginMode('code')">Email code</button>
+          <button type="button" id="cl-mode-code-btn" aria-pressed="true" onclick="clSetLoginMode('code')">Email code</button>
+          <button type="button" id="cl-mode-pass-btn" aria-pressed="false" onclick="clSetLoginMode('password')">Password</button>
         </div>
 
         <div class="field">
@@ -308,7 +309,8 @@ R"rawliteral(
           <input type="email" id="cl_email" data-nodirty placeholder="you@example.com" autocomplete="username">
         </div>
 
-        <div id="cl_passWrap">
+        <div id="cl_passWrap" style="display:none">
+          <p class="small text-dim" style="margin:var(--sp-3) 0 0"><strong>We suggest the email code instead.</strong> It also works on accounts with an authenticator app, and no password crosses your network.</p>
           <div class="field" style="margin-top:var(--sp-3)">
             <label for="cl_pass">Password</label>
             <input type="password" id="cl_pass" data-nodirty autocomplete="current-password">
@@ -320,7 +322,7 @@ R"rawliteral(
         </div>
 
         <div class="hstack" style="gap:var(--sp-3);margin-top:var(--sp-3);flex-wrap:wrap">
-          <button type="button" class="btn btn-primary btn-sm" id="cl_signinBtn" onclick="cloudSignIn()">Sign in</button>
+          <button type="button" class="btn btn-primary btn-sm" id="cl_signinBtn" onclick="cloudSignIn()">Email me a code</button>
           <span id="cl_loginMsg" class="small text-dim" role="status" aria-live="polite"></span>
         </div>
 
@@ -567,6 +569,7 @@ R"rawliteral(
     <div class="card-head"><div><h3>Style</h3><p>Which gauges show is set per printer under <a href="#" onclick="loadSection('printer');return false">Printer &rarr; Gauge Layout</a>.</p></div></div>
 %ROUND_SKIN_ROW%
 %CARD_SKIN_ROW%
+%UI_PANEL_ROW%
     <label class="check-row">
       <input type="checkbox" id="abar" value="1" %ABAR% onchange="toggleSetting('abar',this.checked)">
       <label for="abar">Animated progress bar (shimmer effect)</label>
@@ -789,10 +792,10 @@ R"rawliteral(
   </div>
 
   <div class="card">
-    <div class="card-head"><div><h3>Clock screen info</h3><p>Show each configured printer's name and LAN IP in a small footer on the idle/clock screen. Handy when you run several units side by side.</p></div></div>
+    <div class="card-head"><div><h3>Printers on the clock screen</h3><p>Adds a small footer with each configured printer's name and LAN IP. On the 7" boards it is a card per printer with its status and progress.</p></div></div>
     <label class="check-row">
       <input type="checkbox" id="clkinfo" value="1" %CLK_INFO% onchange="toggleSetting('clkinfo',this.checked)">
-      <label for="clkinfo">Show printer name &amp; IP on clock screen</label>
+      <label for="clkinfo">Show printers on the clock screen</label>
     </label>
   </div>
 
@@ -1012,6 +1015,10 @@ static const char PAGE_HTML_2[] PROGMEM = R"rawliteral(
         <input type="number" id="buzpin" class="mono" min="1" max="48" value="%BUZ_PIN%" style="max-width:120px">
       </div>
       <div id="buzFixedAudioInfo" class="help-text" style="display:none">Built-in sound hardware. No GPIO configuration needed.</div>
+      <div class="field" id="buzVolRow" style="display:none">
+        <label for="buzvol">Volume: <span id="buzVolVal">%BUZ_VOL%</span>%</label>
+        <input type="range" id="buzvol" min="0" max="100" step="5" value="%BUZ_VOL%" oninput="document.getElementById('buzVolVal').textContent=this.value">
+      </div>
       <div class="field">
         <label>Quiet hours (optional)</label>
         <div class="hstack" style="gap:var(--sp-2)">
@@ -1260,22 +1267,28 @@ R"rawliteral(
       <button type="button" id="tab-manual-btn" aria-pressed="false" onclick="switchFwTab('manual')">Manual update</button>
     </div>
     <div id="fw-tab-auto">
-      <p class="small text-dim" style="margin-bottom:var(--sp-3)">Check for and install BambuHelper display device firmware updates directly from GitHub.</p>
+      <p class="small text-dim" style="margin-bottom:var(--sp-3)">Install a newer or an earlier version directly from GitHub. The device checks the download before it uses it.</p>
       <div class="hstack" style="margin-bottom:var(--sp-3);gap:var(--sp-3);flex-wrap:wrap">
         <button type="button" class="btn btn-ghost" onclick="checkForUpdates()">Check for Updates</button>
         <span id="updateResult" class="small text-dim" role="status" aria-live="polite"></span>
       </div>
+      <div class="check-row">
+        <input type="checkbox" id="fwbeta" value="1" %FWBETA% onchange="betaToggled(this.checked)">
+        <label for="fwbeta">Include beta versions</label>
+      </div>
+      <div class="hint" style="margin-bottom:var(--sp-3)">Betas are for testing and can have bugs. Off: only finished releases are offered.</div>
       <div id="updateInfo" style="display:none;padding:var(--sp-3);background:var(--bg-sub);border:1px solid var(--line-soft);border-radius:var(--radius-s)">
         <div class="hstack" style="justify-content:space-between;flex-wrap:wrap;gap:var(--sp-2)">
           <div>
-            <strong id="updateVer" style="color:var(--success);font-size:14px"></strong>
+            <select id="fwVer" aria-label="Version to install" onchange="fwShowChoice()" style="width:auto;display:inline-block"></select>
             <span id="updateDate" class="text-dim small" style="margin-left:8px"></span>
           </div>
           <div class="hstack" style="gap:var(--sp-2);flex-wrap:wrap">
-            <button id="installBtn" type="button" class="btn btn-primary btn-sm" onclick="installUpdate()">Install update</button>
+            <button id="installBtn" type="button" class="btn btn-primary btn-sm" onclick="installUpdate()">Install</button>
             <a id="updateLink" href="#" target="_blank" class="btn btn-ghost btn-sm">Manual download</a>
           </div>
         </div>
+        <div id="fwNote" class="hint" style="margin-top:var(--sp-2)"></div>
         <div id="autoOtaWrap" style="display:none;margin-top:var(--sp-3)">
           <div style="background:var(--line);border-radius:4px;height:16px;overflow:hidden">
             <div id="autoOtaBar" style="background:var(--accent);height:100%;width:0%;transition:width 0.4s"></div>
@@ -1510,7 +1523,7 @@ R"rawliteral(
 <div class="scrim" id="scrim"></div>
 <div class="toast" id="toast" role="status" aria-live="polite">Saved!</div>
 
-<script>var DEV={board:'%BOARD%',fw:'%FW_VER%',flashMb:'%FLASHMB%',otaSlot:'%OTASLOT%',round:'%ISROUND%',fixedAudio:'%FIXED_AUDIO%',hmsFull:'%HMSFULL%',boardBtn:'%BOARDBTN%'};</script>
+<script>var DEV={board:'%BOARD%',fw:'%FW_VER%',flashMb:'%FLASHMB%',otaSlot:'%OTASLOT%',round:'%ISROUND%',lvgl:'%ISLVGL%',fixedAudio:'%FIXED_AUDIO%',audioVol:'%AUDIO_VOL%',hmsFull:'%HMSFULL%',boardBtn:'%BOARDBTN%'};</script>
 <script src="/app.js?v=%JSVER%"></script>
 </body>
 </html>

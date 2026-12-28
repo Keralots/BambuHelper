@@ -54,7 +54,10 @@ bool tasmotaKwhChangedForSlot(uint8_t slot);
 
 // State-change API - called from main.cpp's per-slot transition handler.
 // Use tasmotaPlugForPrinterSlot(slot) to derive the plug index.
-void tasmotaMarkPrintStart(uint8_t plug);
+// mayResume: first report after a (re)connect, the print may be an old one.
+void tasmotaMarkPrintStart(uint8_t plug, bool mayResume);
+// Call while printing: keeps the print's start reading across a restart.
+void tasmotaTrackPrint(uint8_t plug, const char* taskId, const char* name);
 void tasmotaMarkPrintEnd(uint8_t plug);
 
 // Manual relay control from the web UI. Returns true when the plug acknowledges it.

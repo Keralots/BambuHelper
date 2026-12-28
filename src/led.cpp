@@ -1,6 +1,7 @@
 #include "led.h"
 #include "settings.h"
 #include "config.h"
+#include "panel_dsi_boards.h"
 #include "core_compat.h"
 #include <Arduino.h>
 #if HAS_LED_PIXEL
@@ -236,6 +237,9 @@ bool isBoardPinFree(uint8_t pin) {
   if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM
   if (pin > 48) return false;
 
+#elif PANEL_IS_MIPI_DSI
+  if (dsiBoardPinReserved(pin)) return false;
+
 #elif defined(BOARD_IS_WS350)
   // Waveshare ESP32-S3-Touch-LCD-3.5 (ST7796 SPI + FT6336/TCA9554 I2C)
   if (pin == 1 || pin == 2 || pin == 3 || pin == 5) return false;                  // display SPI (MOSI/MISO/DC/SCLK)
@@ -281,6 +285,16 @@ bool isBoardPinFree(uint8_t pin) {
   if (pin == 2 || pin == 41 || pin == 42) return false;                            // NS4168 I2S audio
   if (pin == 19 || pin == 20) return false;                                        // USB CDC D-/D+
   if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM (qio_opi)
+  if (pin > 48) return false;
+
+#elif defined(BOARD_IS_M5_STOPWATCH)
+  // M5Stack StopWatch (CO5300 QSPI 466x466 + M5PM1/M5IOE1)
+  if (pin == 1 || pin == 2) return false;                                          // onboard buttons Key B / Key A
+  if (pin == 12 || pin == 13) return false;                                        // PMIC IRQ / touch INT
+  if (pin == 19 || pin == 20) return false;                                        // USB CDC D-/D+
+  if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM (qio_opi)
+  if ((pin >= 38 && pin <= 42) || pin == 45 || pin == 46) return false;            // display QSPI + TE
+  if (pin == 47 || pin == 48) return false;                                        // internal I2C
   if (pin > 48) return false;
 
 #elif defined(BOARD_IS_AMOLED175)

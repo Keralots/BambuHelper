@@ -1,8 +1,15 @@
 #ifndef WEB_SERVER_H
 #define WEB_SERVER_H
 
+#include <esp_system.h>
+
 void initWebServer();
 void handleWebServer();
+const char* resetReasonText(esp_reset_reason_t r);
+
+// Firmware upload from the portal: percent, 100 = done and about to restart,
+// -1 = none.
+int otaUploadProgress();
 
 #ifdef ENABLE_OTA_AUTO
 bool        isOtaAutoInProgress();

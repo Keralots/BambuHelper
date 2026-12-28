@@ -1421,8 +1421,19 @@ uint16_t amsHumidityColor(uint8_t humidityRaw, uint8_t humidityLevel, bool prese
 // ---------------------------------------------------------------------------
 //  AMS humidity gauge (percentage from humidityRaw, color from raw RH/level)
 // ---------------------------------------------------------------------------
+// Heat waves above the value of a humidity gauge: the unit is drying.
+static void drawDryingMark(lgfx::LovyanGFX& gfx, int16_t cx, int16_t cy, int16_t innerR) {
+  static const uint8_t waves[8] = {0x49, 0x92, 0x92, 0x49, 0x49, 0x92, 0x92, 0x49};
+  const int16_t px = (innerR >= 34) ? 2 : 1;
+  const int16_t x0 = cx - 4 * px;
+  const int16_t y0 = cy - innerR * 16 / 25 - 4 * px;
+  for (uint8_t r = 0; r < 8; r++)
+    for (uint8_t c = 0; c < 8; c++)
+      if (waves[r] & (0x80 >> c)) gfx.fillRect(x0 + c * px, y0 + r * px, px, px, CLR_ORANGE);
+}
+
 void drawHumidityGauge(lgfx::LovyanGFX& gfx, int16_t cx, int16_t cy, int16_t radius,
-                       uint8_t humidityRaw, uint8_t humidityLevel, bool present,
+                       uint8_t humidityRaw, uint8_t humidityLevel, bool present, bool drying,
                        const char* label, bool forceRedraw) {
   ScopedWrite sw(gfx);
   const uint16_t startAngle = 60;
@@ -1451,8 +1462,9 @@ void drawHumidityGauge(lgfx::LovyanGFX& gfx, int16_t cx, int16_t cy, int16_t rad
     valueBuf[0] = '\0';
   }
 
-  if (gaugeTextChanged(cx, cy, buf, "", forceRedraw)) {
+  if (gaugeTextChanged(cx, cy, buf, drying ? "dry" : "", forceRedraw)) {
     clearGaugeCenter(gfx, cx, cy, radius, thickness);
+    if (present && drying) drawDryingMark(gfx, cx, cy, radius - thickness - 1);
 
     if (present) {
       const int16_t suffixGap = 1;

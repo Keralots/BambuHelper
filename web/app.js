@@ -484,7 +484,7 @@ function cloudLogout(){
 
 
 
-var clLoginMode = 'password';
+var clLoginMode = 'code';
 
 /* This file is shared by every board, but the sign-in markup is not: boards
    without the flow render the token block alone and no method picker. Bail out
@@ -562,6 +562,7 @@ function cloudSignIn(){
   var p = new URLSearchParams();
   p.append('email', document.getElementById('cl_email').value.trim());
   p.append('mode', clLoginMode);
+  p.append('region', document.getElementById('region').value);
   if (clLoginMode === 'password'){
     p.append('password', document.getElementById('cl_pass').value);
     p.append('save', document.getElementById('cl_savePass').checked ? '1' : '0');
@@ -795,6 +796,7 @@ function toggleBuzPin(){
   var fixedAudio = DEV.fixedAudio === '1';
   document.getElementById('buzPinRow').style.display = (buzOn && !fixedAudio) ? 'block' : 'none';
   document.getElementById('buzFixedAudioInfo').style.display = (buzOn && fixedAudio) ? 'block' : 'none';
+  document.getElementById('buzVolRow').style.display = (buzOn && DEV.audioVol === '1') ? 'block' : 'none';
   var btnOn = document.getElementById('btntype').value !== '0';
   document.getElementById('buzClickRow').style.display = (buzOn && btnOn) ? 'flex' : 'none';
 }
@@ -864,7 +866,7 @@ var buzTestSounds = [{id:0,name:'Print Finished'},{id:1,name:'Error'},{id:2,name
 var buzTestIdx = 0;
 function testBuzzer(){
   var snd = buzTestSounds[buzTestIdx];
-  fetch('/buzzer/test',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'sound='+snd.id})
+  fetch('/buzzer/test',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'sound='+snd.id+(DEV.audioVol==='1'?'&vol='+document.getElementById('buzvol').value:'')})
     .then(function(r){return r.json();})
     .then(function(d){if(d.status==='ok')showToast('Playing: '+snd.name);})
     .catch(function(e){showToast('Buzzer test failed');console.warn('testBuzzer:',e);});
@@ -890,6 +892,7 @@ function saveHardware(){
   p.append('btnpin', document.getElementById('btnpin').value);
   p.append('buzzen', document.getElementById('buzzen').value);
   p.append('buzpin', document.getElementById('buzpin').value);
+  if (DEV.audioVol === '1') p.append('buzvol', document.getElementById('buzvol').value);
   p.append('buzqs', document.getElementById('buzqs').value);
   p.append('buzqe', document.getElementById('buzqe').value);
   p.append('buzclick', document.getElementById('buzclick').checked ? '1' : '0');
@@ -936,6 +939,7 @@ function applyLabelMaxlen(){
 
 /* ============ Power monitoring ============ */
 var currentPowerPlug = 0;
+var powerPlugReady = false;   // its settings are in the form
 var powerPlugCount = document.querySelectorAll('#powerTabBar .power-tab-btn').length || 1;
 /* Grey out the display-mode radios when the status-bar readout is hidden
    (Display tab) - the whole readout is gone, so the choice does nothing. */
@@ -972,8 +976,12 @@ function selectPowerTab(plug){
     if (!btn) continue;
     btn.classList.toggle('active', i === plug);
   }
+  powerPlugReady = false;
+  document.getElementById('tsm_en').disabled = true;
   fetch('/power/config?plug=' + plug).then(function(r){return r.json();}).then(function(d){
     if (plug !== currentPowerPlug) return;
+    powerPlugReady = true;
+    document.getElementById('tsm_en').disabled = false;
     document.getElementById('tsm_en').checked = !!d.enabled;
     document.getElementById('tsm_pt').value = (d.plugType >= 0 && d.plugType <= 3) ? String(d.plugType) : '0';
     document.getElementById('tsm_po').value = (d.plugOutlet >= 0 && d.plugOutlet <= 3) ? String(d.plugOutlet) : '0';
@@ -993,7 +1001,10 @@ function selectPowerTab(plug){
     if (typeof d.tariff === 'number') document.getElementById('tsm_tar').value = d.tariff;
     if (typeof d.currency === 'string') document.getElementById('tsm_cur').value = d.currency;
     refreshPowerStats();
-  }).catch(function(e){console.warn('selectPowerTab:',e);});
+  }).catch(function(e){
+    console.warn('selectPowerTab:',e);
+    setTimeout(function(){ if (plug === currentPowerPlug && !powerPlugReady) selectPowerTab(plug); }, 3000);
+  });
 }
 function onPlugTypeChange(){
   var type = document.getElementById('tsm_pt').value;
@@ -1068,6 +1079,7 @@ function powerControl(on){
     .catch(function(e){showToast(label + ' failed');console.warn('powerControl:',e);});
 }
 function savePower(){
+  if (!powerPlugReady) { showToast('Plug settings not loaded yet'); return; }
   var p = new URLSearchParams();
   p.append('plug', String(currentPowerPlug));
   p.append('tsm_en', document.getElementById('tsm_en').checked ? '1' : '0');
@@ -1414,6 +1426,20 @@ function applyCardsHints(){
       el.querySelector('.card-head').appendChild(t);
     }
     el.classList.toggle('go-off', on);
+  });
+}
+
+/* The 7" boards draw their own screens; settings of the classic ones that have
+   no effect there stay out of sight (and keep their saved values). */
+function applyLargeScreen(){
+  if (DEV.lvgl !== '1') return;
+  [['rotation','.card'],['timem','.field'],['hidelp','.check-row'],
+   ['clk_size','.field'],['clk_dsize','.field']].forEach(function(p){
+    var el = document.getElementById(p[0]), box = el && el.closest(p[1]);
+    if (!box) return;
+    box.style.display = 'none';
+    var next = box.nextElementSibling;
+    if (next && next.classList.contains('help-text')) next.style.display = 'none';
   });
 }
 
@@ -1906,69 +1932,119 @@ function otaRollback(){
 /* Online-update helpers. The markup that calls them is still built only where
    ENABLE_OTA_AUTO is set; this file ships to every board, so on the others the
    functions simply have no buttons to be reached from. */
-var _autoOtaUrl='',_autoOtaProgress=0;
+var _fwList = [], _autoOtaProgress = 0;
 function switchFwTab(t){
   document.getElementById('fw-tab-auto').style.display = t === 'auto' ? 'block' : 'none';
   document.getElementById('fw-tab-manual').style.display = t === 'manual' ? 'block' : 'none';
   document.getElementById('tab-auto-btn').setAttribute('aria-pressed', t === 'auto' ? 'true' : 'false');
   document.getElementById('tab-manual-btn').setAttribute('aria-pressed', t === 'manual' ? 'true' : 'false');
 }
+/* v4.0.0 > v4.0.0-beta.2 > v4.0.0-beta.1 > v4.0.0-beta.1-dev */
+function fwParse(v){
+  var m = String(v).match(/^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-beta\.(\d+))?(-.+)?$/);
+  if (!m) return null;
+  return [+m[1], +m[2], +(m[3] || 0), m[4] || m[5] ? +(m[4] || 0) : Infinity, m[5] ? 0 : 1];
+}
+function fwNewer(a, b){
+  var x = fwParse(a), y = fwParse(b);
+  if (!x || !y) return false;
+  for (var i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+/* This board's update file. Without GitHub's checksum the device would refuse it. */
+function fwAsset(rel){
+  var name = 'BambuHelper-' + DEV.board + '-' + rel.tag_name + '-ota.bin';
+  return (rel.assets || []).filter(function(a){ return a.name === name && /^sha256:[0-9a-f]{64}$/i.test(a.digest || ''); })[0] || null;
+}
+/* Versions to offer, newest first. Nothing before v3.9.2: those cannot sign in to
+   Bambu Cloud any more. A beta is dropped once a finished release overtakes it. */
+var FW_OLDEST = 'v3.9.2', FW_MAX = 5;
+function fwChoices(rels, beta){
+  var l = rels.filter(function(r){ return !r.draft && fwParse(r.tag_name) && !fwNewer(FW_OLDEST, r.tag_name) && fwAsset(r); })
+    .sort(function(a, b){ return fwNewer(a.tag_name, b.tag_name) ? -1 : 1; });
+  var stable = l.filter(function(r){ return !r.prerelease; })[0];
+  return l.filter(function(r){ return !r.prerelease || (beta && (!stable || fwNewer(r.tag_name, stable.tag_name))); }).slice(0, FW_MAX);
+}
+function betaToggled(on){
+  toggleSetting('fwbeta', on);
+  document.getElementById('updateInfo').style.display = 'none';
+  document.getElementById('updateResult').textContent = '';
+}
 function checkForUpdates(){
-  var res = document.getElementById('updateResult'), info = document.getElementById('updateInfo');
-  res.style.color = 'var(--info)'; res.textContent = 'Checking...'; info.style.display = 'none'; _autoOtaUrl = '';
-  fetch('https://api.github.com/repos/Keralots/BambuHelper/releases/latest')
+  var res = document.getElementById('updateResult'), info = document.getElementById('updateInfo'), sel = document.getElementById('fwVer');
+  res.style.color = 'var(--info)'; res.textContent = 'Checking...'; info.style.display = 'none';
+  fetch('https://api.github.com/repos/Keralots/BambuHelper/releases?per_page=12')
     .then(function(r){ if (!r.ok) throw new Error('GitHub API returned ' + r.status); return r.json(); })
-    .then(function(d){
-      var latest = d.tag_name, current = DEV.fw;
-      function parseVer(v){ var m = v.replace(/^v/,'').match(/^(\d+)\.(\d+)(?:\.(\d+))?(.*)$/); return m ? {major:parseInt(m[1]),minor:parseInt(m[2]),patch:m[3]?parseInt(m[3]):0,pre:m[4]!==''} : null; }
-      function isNewer(a, b){ var av = parseVer(a), bv = parseVer(b); if (!av || !bv) return a !== b; if (av.major !== bv.major) return av.major > bv.major; if (av.minor !== bv.minor) return av.minor > bv.minor; if (av.patch !== bv.patch) return av.patch > bv.patch; return !av.pre && bv.pre; }
-      if (!isNewer(latest, current)){ res.style.color = 'var(--success)'; res.textContent = latest === current ? 'You are up to date (' + current + ')' : 'Running newer version (' + current + ')'; return; }
-      var board = DEV.board, expectedPrefix = 'BambuHelper-' + board + '-', otaBin = null;
-      for (var i = 0; i < d.assets.length; i++){ var n = d.assets[i].name; if (n.startsWith(expectedPrefix) && n.endsWith('-ota.bin')){ otaBin = d.assets[i]; break; } }
-      var slotB = parseInt(DEV.otaSlot, 10) || 0, flashMb = parseInt(DEV.flashMb, 10) || 0;
-      if (otaBin && slotB > 0 && otaBin.size > slotB){
-        res.style.color = 'var(--danger)';
-        res.textContent = 'Update ' + latest + ' (' + Math.round(otaBin.size/1024) + ' KB) does not fit the ' + Math.round(slotB/1024) + ' KB update slot on this device.' +
-          (flashMb >= 16 ? ' Back up settings (Export), then reflash once via the web flasher to repartition the ' + flashMb + ' MB chip - OTA works normally afterwards.'
-                         : ' This board cannot hold this update - stay on the current version.');
-        return;
-      }
-      res.style.color = 'var(--warn)'; res.textContent = 'Update available!';
-      document.getElementById('updateVer').textContent = latest;
-      document.getElementById('updateDate').textContent = new Date(d.published_at).toLocaleDateString();
-      var installBtn = document.getElementById('installBtn'), link = document.getElementById('updateLink');
-      if (otaBin){ _autoOtaUrl = otaBin.browser_download_url; link.href = otaBin.browser_download_url; link.style.display = 'inline-block'; installBtn.style.display = 'inline-block'; }
-      else { installBtn.style.display = 'none'; link.style.display = 'none'; }
+    .then(function(rels){
+      _fwList = fwChoices(rels, document.getElementById('fwbeta').checked);
+      if (!_fwList.length) throw new Error('no ' + (document.getElementById('fwbeta').checked ? '' : 'finished ') + 'release for this board');
+      var top = _fwList[0], up = fwNewer(top.tag_name, DEV.fw);
+      res.style.color = up ? 'var(--warn)' : 'var(--success)';
+      res.textContent = up ? (top.prerelease ? 'Beta version available - for testing' : 'Update available!')
+                           : (top.tag_name === DEV.fw ? 'You are up to date (' : 'Running newer version (') + DEV.fw + ')';
+      sel.innerHTML = '';
+      _fwList.forEach(function(r, i){
+        var o = document.createElement('option');
+        o.value = i;
+        o.textContent = r.tag_name + (r.prerelease ? ' (beta)' : '') + (r.tag_name === DEV.fw ? ' (installed)' : '');
+        sel.appendChild(o);
+      });
       info.style.display = 'block';
+      fwShowChoice();
     })
     .catch(function(e){ res.style.color = 'var(--danger)'; res.textContent = 'Check failed: ' + e.message; console.warn('updateCheck:',e); });
 }
+function fwShowChoice(){
+  var r = _fwList[document.getElementById('fwVer').value], a = fwAsset(r), note = '', fits = true;
+  var slotB = parseInt(DEV.otaSlot, 10) || 0, flashMb = parseInt(DEV.flashMb, 10) || 0;
+  document.getElementById('updateDate').textContent = new Date(r.published_at).toLocaleDateString();
+  document.getElementById('updateLink').href = a.browser_download_url;
+  if (slotB > 0 && a.size > slotB){
+    fits = false;
+    note = r.tag_name + ' (' + Math.round(a.size/1024) + ' KB) does not fit the ' + Math.round(slotB/1024) + ' KB update slot on this device.' +
+      (flashMb >= 16 ? ' Back up settings (Export), then reflash once via the web flasher to repartition the ' + flashMb + ' MB chip - OTA works normally afterwards.'
+                     : ' This board cannot hold this version.');
+  } else if (r.tag_name === DEV.fw) note = 'This version is installed.';
+  else if (fwNewer(DEV.fw, r.tag_name)) note = 'An earlier version. Your settings stay, options it does not know are ignored. Export them first to be safe.';
+  else if (r.prerelease) note = 'A beta for testing, it can have bugs. You can come back to a finished release here.';
+  var n = document.getElementById('fwNote'), btn = document.getElementById('installBtn');
+  n.textContent = note; n.style.color = fits ? '' : 'var(--danger)';
+  btn.disabled = !fits || r.tag_name === DEV.fw; btn.textContent = 'Install';
+}
 function installUpdate(){
-  if (!_autoOtaUrl) return;
-  var btn = document.getElementById('installBtn');
-  btn.disabled = true; btn.textContent = 'Installing...';
+  var r = _fwList[document.getElementById('fwVer').value];
+  if (!r || !confirm('Install ' + r.tag_name + ' and restart the device?')) return;
+  var btn = document.getElementById('installBtn'), sel = document.getElementById('fwVer');
+  btn.disabled = sel.disabled = true; btn.textContent = 'Installing...';
   document.getElementById('autoOtaWrap').style.display = 'block';
   document.getElementById('autoOtaBar').style.width = '0%';
   document.getElementById('autoOtaStatus').textContent = 'Starting...';
   _autoOtaProgress = 0;
-  var p = new URLSearchParams(); p.append('url', _autoOtaUrl);
+  var p = new URLSearchParams(); p.append('version', r.tag_name); p.append('sha256', fwAsset(r).digest.slice(7));
   fetch('/ota/auto',{method:'POST',body:p})
     .then(function(r){return r.json();})
     .then(function(d){ if (d.error) throw new Error(d.error); pollOtaStatus(); })
-    .catch(function(e){ document.getElementById('autoOtaStatus').style.color = 'var(--danger)'; document.getElementById('autoOtaStatus').textContent = 'Error: ' + e.message; btn.disabled = false; btn.textContent = 'Install Update'; });
+    .catch(function(e){ document.getElementById('autoOtaStatus').style.color = 'var(--danger)'; document.getElementById('autoOtaStatus').textContent = 'Error: ' + e.message; btn.disabled = sel.disabled = false; btn.textContent = 'Install'; });
 }
 var _otaPoller = null;
 function pollOtaStatus(){
+  var misses = 0;
   _otaPoller = setInterval(function(){
     fetch('/ota/status').then(function(r){return r.json();}).then(function(d){
       var bar = document.getElementById('autoOtaBar'), st = document.getElementById('autoOtaStatus');
       _autoOtaProgress = d.progress || 0;
       bar.style.width = d.progress + '%';
       if (d.status === 'done'){ clearInterval(_otaPoller); _otaPoller = null; bar.style.width = '100%'; st.style.color = 'var(--success)'; st.textContent = 'Done! Restarting device...'; waitForReboot(st); }
-      else if (d.status && d.status.indexOf('failed') === 0){ clearInterval(_otaPoller); _otaPoller = null; st.style.color = 'var(--danger)'; st.textContent = d.status; var btn = document.getElementById('installBtn'); btn.disabled = false; btn.textContent = 'Retry'; }
+      else if (d.status && d.status.indexOf('failed') === 0){ clearInterval(_otaPoller); _otaPoller = null; st.style.color = 'var(--danger)'; st.textContent = d.status; var btn = document.getElementById('installBtn'); btn.disabled = document.getElementById('fwVer').disabled = false; btn.textContent = 'Retry'; }
       else { st.textContent = d.status + ' (' + d.progress + '%)'; }
+      misses = 0;
     }).catch(function(){
-      if (_autoOtaProgress >= 90){ clearInterval(_otaPoller); _otaPoller = null; var bar = document.getElementById('autoOtaBar'), st = document.getElementById('autoOtaStatus'); bar.style.width = '100%'; st.style.color = 'var(--success)'; st.textContent = 'Done! Restarting device...'; waitForReboot(st); }
+      // One lost answer proves nothing. Several in a row near the end mean it is restarting.
+      if (++misses < (_autoOtaProgress >= 90 ? 4 : 60)) return;
+      clearInterval(_otaPoller); _otaPoller = null;
+      var st = document.getElementById('autoOtaStatus');
+      if (_autoOtaProgress >= 90){ waitForReboot(st); return; }
+      st.style.color = 'var(--danger)'; st.textContent = 'Lost contact with the device. Reload this page to see how it went.';
     });
   }, 1000);
 }
@@ -1985,7 +2061,10 @@ function rebootDevice(){
 function factoryReset(){
   if (!confirm('Factory reset wipes ALL settings (WiFi, printers, gauge layout). Continue?')) return;
   if (!confirm('Are you absolutely sure? This cannot be undone.')) return;
-  location = '/reset';
+  fetch('/reset',{method:'POST'}).then(function(r){
+    if (!r.ok) throw new Error(r.status);
+    document.body.innerHTML = '<div style="text-align:center;padding-top:80px;font-family:sans-serif"><h2 style="color:#F85149">Factory reset</h2><p style="color:#8B949E;margin-top:10px">Restarting. Join the BambuHelper WiFi network to set the device up again.</p></div>';
+  }).catch(function(e){ showToast('Factory reset failed'); console.warn('reset:',e); });
 }
 
 /* ============ Security (portal PIN) ============ */
@@ -2104,6 +2183,7 @@ applyThemeMode(document.documentElement.getAttribute('data-theme') || 'dark');
   initHelpTips();
   initDirtyTracking();
   applyCardsHints();
+  applyLargeScreen();
   // Initial section: URL hash, else last visited (localStorage), else printer.
   // Printer Errors only exists on boards that compiled its markup in, so it
   // joins the list only when the page actually carries it.
@@ -2119,6 +2199,7 @@ applyThemeMode(document.documentElement.getAttribute('data-theme') || 'dark');
   loadSection(initId);
   applyLabelMaxlen();
   setTimeout(function(){ selectPrinterTab(0); }, 80);
+  applyPowerEnableState();
   setTimeout(function(){ selectPowerTab(0); }, 140);
   refreshHwInfo();
   initRollback();

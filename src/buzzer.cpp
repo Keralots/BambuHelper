@@ -3,6 +3,7 @@
 #include "settings.h"
 #include "config.h"
 #include "led.h"   // isBoardPinFree()
+#include "panel_dsi_boards.h"
 #include <time.h>
 
 void sanitizeBuzzerPin() {
@@ -17,6 +18,13 @@ void sanitizeBuzzerPin() {
     buzzerSettings.pin = 0;
     return;
   }
+#if PANEL_IS_MIPI_DSI
+  if (dsiBoardPinReserved(buzzerSettings.pin)) {
+    Serial.printf("Buzzer: pin %d is used by the board, disabling\n", buzzerSettings.pin);
+    buzzerSettings.pin = 0;
+    return;
+  }
+#endif
 #if defined(BOARD_IS_WS350)
   // ws_lcd_350 has no buzzer hardware and the GPIO backend drives the pin LOW
   // on init/stop even when the buzzer is disabled. The display SPI (SCLK=5,
@@ -73,6 +81,23 @@ void sanitizeBuzzerPin() {
       (p >= 26 && p <= 37);                                      // flash/PSRAM
     if (reserved) {
       Serial.printf("Buzzer: pin %d reserved on WS200, disabling\n", p);
+      buzzerSettings.pin = 0;
+      return;
+    }
+  }
+#endif
+#if defined(BOARD_IS_M5_STOPWATCH)
+  {
+    uint8_t p = buzzerSettings.pin;
+    bool reserved =
+      (p == 1 || p == 2) ||
+      (p == 12 || p == 13) ||
+      (p == 19 || p == 20) ||
+      (p >= 26 && p <= 37) ||
+      (p >= 38 && p <= 42) || p == 45 || p == 46 ||
+      (p == 47 || p == 48);
+    if (reserved) {
+      Serial.printf("Buzzer: pin %d reserved on M5StopWatch, disabling\n", p);
       buzzerSettings.pin = 0;
       return;
     }
@@ -233,9 +258,11 @@ static uint8_t melodyLen = 0;
 static uint8_t melodyIdx = 0;
 static unsigned long stepStartMs = 0;
 static bool playing = false;
+int16_t buzzerTestVolume = -1;
 
 void initBuzzer() {
   playing = false;
+  buzzerTestVolume = -1;
   currentMelody = nullptr;
   melodyIdx = 0;
   melodyLen = 0;
@@ -299,6 +326,13 @@ void buzzerPlay(BuzzerEvent event) {
   stepStartMs = millis();
 }
 
+void buzzerPlayTest(BuzzerEvent event, int16_t volume) {
+  if (playing) return;
+  buzzerTestVolume = volume;
+  buzzerPlay(event);
+  if (!playing) buzzerTestVolume = -1;   // disabled or quiet hours
+}
+
 void buzzerPlayClick() {
   if (!buzzerSettings.enabled) return;
   if (!buzzerSettings.buttonClick) return;
@@ -326,6 +360,7 @@ void buzzerTick() {
   melodyIdx++;
   if (melodyIdx >= melodyLen) {
     playing = false;
+    buzzerTestVolume = -1;
     currentMelody = nullptr;
     buzzerBackendStop();
     return;

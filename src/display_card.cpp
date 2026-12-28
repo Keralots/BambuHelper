@@ -379,15 +379,6 @@ static uint16_t tempClr(float v, uint16_t scaleMax, uint16_t base) {
   return tempOverWarn(v, (float)scaleMax) ? dispSettings.warnColor : base;
 }
 
-// P1P/P1S/A1/A1 mini/A2L have no chamber sensor; they still send a placeholder
-// chamber_temper (5 on a live P1S), so the cell is gated by model, not value.
-static bool hasChamberSensor(const char* serial) {
-  if (!serial || strlen(serial) < 3) return true;
-  return !(strncmp(serial, "01P", 3) == 0 || strncmp(serial, "01S", 3) == 0 ||
-           strncmp(serial, "039", 3) == 0 || strncmp(serial, "030", 3) == 0 ||
-           strncmp(serial, "26A", 3) == 0);
-}
-
 static void snapBottom(CardFrame& f, const BambuState& s, const char* serial, uint8_t slot) {
   // Filaments of this print, when asked for and the printer sent a map.
   if (dispSettings.cardBottom == 1 && s.printMapCount > 0) {

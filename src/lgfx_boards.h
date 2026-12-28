@@ -692,12 +692,10 @@ public:
   lgfx::Panel_AXS15231B_AGFX* framePanel() { return &_panel; }
 };
 static LGFX_JC3248W535 _tft_instance;
-#elif defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_VIEWE_AMOLED175)
-// --- Waveshare ESP32-S3-Touch-AMOLED-1.75 (CO5300 466x466 round, QSPI) -------
-// Native LovyanGFX Panel_CO5300 over quad Bus_SPI. The stock class is shaped for
-// a LilyGO 502x410 panel, so geometry and the init list are overridden with the
-// values from Waveshare's BSP (esp32_s3_touch_amoled_1_75.c): 466x466 visible,
-// column gap 6 (CASET 6..471), row gap 0.
+#elif defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH) || defined(BOARD_IS_VIEWE_AMOLED175)
+// --- CO5300 466x466 round AMOLED over QSPI -----------------------------------
+// Used by Waveshare ESP32-S3-Touch-AMOLED-1.75 (BOARD_IS_AMOLED175) and
+// M5Stack StopWatch SKU C152 (BOARD_IS_M5_STOPWATCH).
 //
 // Drawing never reaches this panel directly. Panel_AMOLED drops any draw with an
 // odd x or odd width, and LovyanGFX's own AMOLED framebuffer rounds its row
@@ -717,6 +715,22 @@ public:
   }
 
   const uint8_t* getInitCommands(uint8_t listno) const override {
+#if defined(BOARD_IS_M5_STOPWATCH)
+    // Init sequence from M5Stack M5GFX Panel_StopWatch (explicit RGB565 0x3A=0x55)
+    static constexpr uint8_t list0[] = {
+      0x11, 0 + CMD_INIT_DELAY, 150,         // sleep out
+      0xC4, 1, 0x80,                         // QSPI mode
+      0x3A, 1, 0x55,                         // RGB565
+      0x35, 1, 0x80,                         // TE on
+      0x44, 2, 0x01, 0xD2,                   // Tear Effect Line = 466
+      0x53, 1, 0x20,
+      0x20, 0,                               // INVOFF
+      0x36, 1, 0x00,                         // MADCTL
+      0x51, 1, 0xC8,                         // brightness (setBacklight takes over)
+      0x29, 0 + CMD_INIT_DELAY, 20,          // display on
+      0xFF, 0xFF
+    };
+#else
     static constexpr uint8_t list0[] = {
 #if defined(BOARD_IS_AMOLED175)
       0xFE, 1, 0x20,                         // page 0x20: Waveshare panel tuning
@@ -743,6 +757,7 @@ public:
       0x29, CMD_INIT_DELAY, 20,              // display on
       0xFF, 0xFF
     };
+#endif
     return (listno == 0) ? list0 : nullptr;
   }
 
@@ -774,7 +789,7 @@ public:
   }
 };
 
-#if defined(BOARD_IS_AMOLED175)
+#if !defined(BOARD_IS_VIEWE_AMOLED175)
 class LGFX_AMOLED175 : public lgfx::LGFX_Device {
   Panel_CO5300_466 _panel;
   lgfx::Bus_SPI    _bus;
@@ -785,20 +800,34 @@ public:
       cfg.spi_host    = SPI2_HOST;
       cfg.spi_mode    = 0;
       cfg.freq_write  = 40000000;
+#if defined(BOARD_IS_M5_STOPWATCH)
+      cfg.freq_read   = 1000000;
+      cfg.pin_sclk    = 40;
+      cfg.pin_io0     = 41;
+      cfg.pin_io1     = 42;
+      cfg.pin_io2     = 46;
+      cfg.pin_io3     = 45;
+#else
       cfg.freq_read   = 16000000;
       cfg.pin_sclk    = 38;
       cfg.pin_io0     = 4;
       cfg.pin_io1     = 5;
       cfg.pin_io2     = 6;
       cfg.pin_io3     = 7;
+#endif
       cfg.dma_channel = SPI_DMA_CH_AUTO;
       _bus.config(cfg);
       _panel.setBus(&_bus);
     }
     {
       auto cfg = _panel.config();
+#if defined(BOARD_IS_M5_STOPWATCH)
+      cfg.pin_cs       = 39;
+      cfg.pin_rst      = -1;   // reset via M5IOE1 IO5 in initDisplay()
+#else
       cfg.pin_cs       = 12;
       cfg.pin_rst      = 39;
+#endif
       cfg.panel_width  = 466;
       cfg.panel_height = 466;
       cfg.memory_width  = 466;
@@ -1455,6 +1484,61 @@ public:
   }
 };
 static LGFX_VIEWE350 _tft_instance;
+
+#elif HAS_UI_LVGL
+// No panel behind this one: the classic screens draw into a PSRAM canvas that
+// the LVGL frontend shows (src/ui_lvgl/). Native RGB565, as LVGL reads it.
+#include <lgfx/v1/panel/Panel_FrameBufferBase.hpp>
+class Panel_Canvas : public lgfx::Panel_FrameBufferBase {
+public:
+  lgfx::color_depth_t setColorDepth(lgfx::color_depth_t) override {
+    _write_depth = _read_depth = lgfx::rgb565_nonswapped;
+    return _write_depth;
+  }
+
+  bool init(bool) override {
+    if (!_fb) _fb = (uint16_t*)heap_caps_aligned_calloc(64, 1, LY_W * LY_H * 2, MALLOC_CAP_SPIRAM);
+    if (!_lines_buffer) _lines_buffer = (uint8_t**)heap_caps_malloc(LY_H * sizeof(uint8_t*), MALLOC_CAP_INTERNAL);
+    if (!_fb || !_lines_buffer) return false;
+    for (int y = 0; y < LY_H; y++) _lines_buffer[y] = (uint8_t*)(_fb + y * LY_W);
+    setColorDepth(lgfx::rgb565_nonswapped);
+    clearDirty();
+    return Panel_FrameBufferBase::init(false);
+  }
+
+  // Nothing to push. Keeps the written range for dirtyRows().
+  void display(uint_fast16_t, uint_fast16_t, uint_fast16_t, uint_fast16_t) override {}
+
+  const uint16_t* pixels() const { return _fb; }
+  // Rows written since clearDirty(); false = none.
+  bool dirtyRows(int16_t* y0, int16_t* y1) const {
+    if (_range_mod.empty()) return false;
+    *y0 = _range_mod.top < 0 ? 0 : _range_mod.top;
+    *y1 = _range_mod.bottom >= LY_H ? LY_H - 1 : _range_mod.bottom;
+    return *y0 <= *y1;
+  }
+  void clearDirty() {
+    _range_mod.left = _range_mod.top = INT16_MAX;
+    _range_mod.right = _range_mod.bottom = -1;
+  }
+
+private:
+  uint16_t* _fb = nullptr;
+};
+
+class LGFX_Canvas : public lgfx::LGFX_Device {
+  Panel_Canvas _panel;
+public:
+  LGFX_Canvas() {
+    auto cfg = _panel.config();
+    cfg.memory_width = cfg.panel_width = LY_W;
+    cfg.memory_height = cfg.panel_height = LY_H;
+    _panel.config(cfg);
+    setPanel(&_panel);
+  }
+  Panel_Canvas& canvas() { return _panel; }
+};
+static LGFX_Canvas _tft_instance;
 
 #else
   #error "No board variant defined. Set BOARD_IS_<NAME> in your env's build_flags - see platformio.ini / boards/*.ini for the list of supported boards."

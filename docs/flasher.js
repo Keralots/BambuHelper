@@ -223,6 +223,24 @@ const BOARDS = {
     ],
     credit: { name: '@catpamallorca-prog', u: 'https://github.com/catpamallorca-prog' },
   },
+  ws_lcd_128_nt: {
+    chipFamily: 'ESP32-S3',
+    label: 'Waveshare ESP32-S3-LCD-1.28 (240x240 round, no touch) - community (not owned by maintainer)',
+    name: 'Waveshare ESP32-S3-LCD-1.28',
+    badge: 'community',
+    display: '1.28" GC9A01 IPS, 240x240 round, SPI',
+    touch: 'none (optional button / TTP223)',
+    printers: 'up to 2 (opt-in 4)',
+    desc: 'Small round all-in-one with ESP32-S3R2 (16MB flash, 2MB ' +
+          'PSRAM). Runs the round dashboard with its three print skins ' +
+          '(Rim / Speedo / Rings). Only for the version without touch: ' +
+          'the back of the board says ESP32-S3-LCD-1.28. The Touch-LCD-1.28 ' +
+          'uses other pins and stays black with this firmware.',
+    links: [
+      { t: 'product page', u: 'https://www.waveshare.com/esp32-s3-lcd-1.28.htm' },
+      { t: 'hardware notes (#196)', u: 'https://github.com/Keralots/BambuHelper/issues/196' },
+    ],
+  },
   ws_lcd_28c: {
     chipFamily: 'ESP32-S3',
     label: 'Waveshare ESP32-S3-Touch-LCD-2.8C (480x480 round) - community (not owned by maintainer)',
@@ -257,6 +275,43 @@ const BOARDS = {
       { t: 'product page', u: 'https://www.waveshare.com/esp32-s3-touch-amoled-1.75.htm' },
     ],
   },
+  m5_stopwatch: {
+    chipFamily: 'ESP32-S3',
+    label: 'M5Stack StopWatch (466x466 round) - community (not owned by maintainer)',
+    name: 'M5Stack StopWatch',
+    badge: 'community',
+    display: '1.75" CO5300 AMOLED, 466x466 round, QSPI',
+    touch: 'CST820B or CST9217 capacitive',
+    printers: 'up to 2 (opt-in 4)',
+    desc: 'Round AMOLED watch-style board with ESP32-S3R8 (16MB flash, 8MB ' +
+          'PSRAM). Runs the round dashboard with its three print skins ' +
+          '(Rim / Speedo / Rings) at 466x466. The yellow key is the main ' +
+          'button, the blue key shows the clock or, held, turns the screen ' +
+          'off. Sound and battery level are not supported yet.',
+    links: [
+      { t: 'product page', u: 'https://shop.m5stack.com/products/m5stack-stopwatch-dev-kit-esp32-s3' },
+      { t: 'hardware notes (#220)', u: 'https://github.com/Keralots/BambuHelper/pull/220' },
+    ],
+    credit: { name: '@konstantint', u: 'https://github.com/konstantint' },
+  },
+  fysetc_c3_128: {
+    chipFamily: 'ESP32-C3',
+    label: 'FYSETC ESP32-C3-Touch-LCD-1.28-16 (240x240 round) - community (not owned by maintainer)',
+    name: 'FYSETC ESP32-C3-Touch-LCD-1.28-16',
+    badge: 'community',
+    display: '1.28" GC9A01, 240x240 round, SPI',
+    touch: 'CST816D capacitive',
+    printers: '1 (RAM limit)',
+    desc: 'Ready-made round touch board with an ESP32-C3 and 16MB flash - ' +
+          'nothing to solder. Runs the round dashboard with its three print ' +
+          'skins (Rim / Speedo / Rings). Not the same as the DIY C3 round ' +
+          'build: the pins are different. The humidity sensor is not used.',
+    links: [
+      { t: 'product repository', u: 'https://github.com/FYSETC/ESP32-C3-Touch-LCD-1.28-16' },
+      { t: 'hardware notes (#221)', u: 'https://github.com/Keralots/BambuHelper/pull/221' },
+    ],
+    credit: { name: '@eliwong', u: 'https://github.com/eliwong' },
+  },
   wt32_sc01_plus: {
     chipFamily: 'ESP32-S3',
     label: 'Panlee WT32-SC01 Plus 3.5" (320x480) - community (not owned by maintainer)',
@@ -289,6 +344,23 @@ const BOARDS = {
       { t: 'AliExpress', u: 'https://pl.aliexpress.com/item/1005007566315926.html' },
     ],
     credit: { name: '@theNailz', u: 'https://github.com/theNailz' },
+  },
+  ws_p4_7b: {
+    chipFamily: 'ESP32-P4',
+    label: 'Waveshare ESP32-P4-WIFI6-Touch-LCD-7B (7", 1024x600)',
+    name: 'Waveshare ESP32-P4-WIFI6-Touch-LCD-7B',
+    display: '7" EK79007 IPS, 1024x600, MIPI-DSI',
+    touch: 'GT911 capacitive',
+    printers: 'up to 2 (opt-in 4)',
+    desc: 'The large one: six gauges, every AMS unit with its spools, a ' +
+          'preview of the plate being printed or a temperature chart, and ' +
+          'sound through the onboard speaker output. WiFi runs on a second ' +
+          'chip, an ESP32-C6. Needs ESP32-P4 chip revision 3.x. The case in ' +
+          'the photo is available on MakerWorld.',
+    links: [
+      { t: 'product page', u: 'https://www.waveshare.com/esp32-p4-wifi6-touch-lcd-7b.htm' },
+      { t: '3D-printable case', u: 'https://makerworld.com/en/models/3622177' },
+    ],
   },
   cyd: {
     chipFamily: 'ESP32',

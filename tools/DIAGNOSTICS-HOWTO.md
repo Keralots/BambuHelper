@@ -10,14 +10,16 @@ it for analysis.
    from this folder to your Desktop or any folder you can find.
 
    First time only: Windows may show "Windows protected your PC". Click **More info**,
-   then **Run anyway**. This is normal for unsigned tools.
+   then **Run anyway**. This is normal for unsigned tools. To be sure you have the
+   real file, compare its checksum first - see [Troubleshooting](#troubleshooting).
 
 **2.** Double-click the exe. An app window opens - no terminal, no commands.
 
 **3.** On the **Set up a device** page, pick your printer first:
 
-  - **Cloud** - sign in with your Bambu Lab email and password (plus a 2FA code
-    if your account uses one), then choose your printer from the list
+  - **Cloud** - type your Bambu Lab email, enter the code Bambu mails you, then
+    choose your printer from the list. A password works too, on accounts
+    without an authenticator app
   - **LAN** - enter the printer's IP, Access Code, and Serial Number
     (all visible on the printer LCD under Settings)
 
@@ -43,7 +45,7 @@ No exe is published for these platforms. Use Python instead - you get the same
 interface, in your browser.
 
 ```
-pip install -U paho-mqtt curl_cffi pywebview
+pip install -r tools/companion/requirements.txt
 python tools/companion/bambu_companion.py
 ```
 
@@ -55,25 +57,10 @@ version, run `python tools/bambu_diag.py`.
 
 ## Cloud login fails with "HTTP 403"
 
-If it says `CSRF error`, you are on an old build. Bambu added a CSRF check to
-the 2FA step in mid-2026 and it broke every version before that; current
-versions handle it. Update the tool.
-
-Otherwise it is Cloudflare, which fronts Bambu's login servers and turns away
-anything that doesn't look like a real browser. The tool imitates one, but
-Cloudflare retires those signatures over time, so an old `curl_cffi` eventually
-stops working:
-
-```
-pip install -U curl_cffi
-```
-
-On the Windows exe that means grabbing the current
-`BambuHelper-CompanionTool.exe` - the library is baked into the exe, so
-updating it locally does nothing.
-
-Still blocked? Use LAN mode instead, or configure the device by hand with a
-token from the Bambu Handy app.
+Bambu's servers refused the request. Repeated attempts can cause that, so wait a
+few minutes before trying again. Use the **Email code** option - accounts with an
+authenticator app cannot sign in with a password here. If it keeps happening, use
+LAN mode, which needs no account.
 
 ## Privacy note
 
@@ -86,15 +73,19 @@ token from the Bambu Handy app.
 
 - **"Windows protected your PC":** click **More info** then **Run anyway**. The exe is
   unsigned because code signing certificates cost money; this is expected.
-- **Antivirus blocks the exe:** add an exception, or use the Mac/Linux Python path above
-  on a different machine.
+- **Is this the real file?** In PowerShell run
+  `Get-FileHash .\BambuHelper-CompanionTool.exe` and compare the result with
+  [`BambuHelper-CompanionTool.exe.sha256`](BambuHelper-CompanionTool.exe.sha256) in this
+  folder. Do not run a file that does not match.
+- **Antivirus blocks the exe:** leave the protection on and run the tool from source
+  instead - the Python path above works on Windows too.
 - **The window is blank or never appears:** on Windows 10 the app needs Microsoft's
   Edge WebView2 runtime. Install it, or run the exe with `--browser` to use your
   normal browser instead.
 - **LAN mode "TCP fail":** printer and computer must be on the same WiFi/network, and
   LAN Only Mode must be enabled on the printer (Settings > LAN Only Mode).
-- **Cloud login fails:** double-check email/password by logging into bambulab.com in a
-  browser. If you use 2FA, have your authenticator app or email ready.
+- **Cloud login fails:** check the email address and the region, and look for the code in
+  your spam folder.
 
 ## What the Companion Tool also does
 

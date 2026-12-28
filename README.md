@@ -4,6 +4,8 @@ Dedicated Bambu Lab printer monitor built with ESP32-S3 Super Mini and a 1.54" 2
 
 Connects to your printer via MQTT over TLS and displays a real-time dashboard with arc gauges, animations, live stats, and optional buzzer notifications.
 
+> **Independent project:** BambuHelper is an independent, community-made open-source project. It is not affiliated with, endorsed by or supported by Bambu Lab. "Bambu Lab", "Bambu Studio" and "Bambu Handy" are names and trademarks of their respective owner, used here only to describe compatibility.
+
 Additional supported boards include Guition JC3248W535 320x480, CYD 240x320, Waveshare ESP32-S3-Zero (with 240x240 or 240x320 panel), Waveshare 2" 240x320, Waveshare 1.54" 240x240, and ESP32-C3 DIY builds using the same 240x240 display as the ESP32-S3 version.
 
 > **One-click setup:** as of v3.2, you can flash your board and configure WiFi entirely from the browser at **[keralots.github.io/BambuHelper](https://keralots.github.io/BambuHelper/)** - no PlatformIO, no esptool, no captive portal hopping.
@@ -30,9 +32,9 @@ When using Bambu Cloud, BambuHelper connects through Bambu Lab's cloud MQTT serv
 | **Access token** | The token only | The original method: copy the token out of your browser and paste it in. Still fully supported. |
 
 - **Whatever you choose, the token is what talks to Bambu.** It expires after about 3 months. With a remembered password the device signs in again on its own; otherwise you sign in again or paste a fresh token.
-- **Read-only access** - BambuHelper only reads printer status. It never sends commands or modifies printer settings, beyond the chamber-light and smart-plug actions you trigger yourself.
-- **The config portal has no password and runs over plain HTTP.** Anything you type into it, including a Bambu password, crosses your network unencrypted and is readable by anything else on that network. On a network you do not fully trust, prefer the **email code** or paste a token - a token expires on its own, a password does not.
-- **Same approach as other community projects** - the token is the same credential used by the [Home Assistant Bambu Lab integration](https://github.com/greghesp/ha-bambulab), [OctoPrint-Bambu](https://github.com/jneilliii/OctoPrint-BambuPrinter), and other trusted third-party tools.
+- **A status monitor, not a remote control** - BambuHelper reads printer status and asks the printer to resend it. It never starts, pauses or stops prints and never controls motion, temperature, fans or the AMS. The only thing it can switch on the printer is the chamber light: by hand, or by the automatic rules you turn on. Smart plugs are switched locally, not through Bambu Lab.
+- **The config portal runs over plain HTTP and is open by default.** You can set a PIN under **Security**, but a PIN does not encrypt anything: whatever you type into the portal, including a Bambu password, crosses your network unencrypted and is readable by anything else on that network. On a network you do not fully trust, prefer the **email code** or paste a token - a token expires on its own, a password does not.
+- **Not an officially documented interface** - we know of no published Bambu Lab cloud API for monitors like this one, so this access can change or stop working at any time. The token is the same kind of credential other community projects use, such as the [Home Assistant Bambu Lab integration](https://github.com/greghesp/ha-bambulab) and [OctoPrint-Bambu](https://github.com/jneilliii/OctoPrint-BambuPrinter). LAN mode needs no account and no cloud.
 - **Signing out wipes all of it** - token, email and any stored password - from the device.
 
 ## Supported Boards
@@ -41,6 +43,7 @@ When using Bambu Cloud, BambuHelper connects through Bambu Lab's cloud MQTT serv
 |---|---|---|
 | ![ESP32-S3 Super Mini dashboard](img/interface1.jpg) | **ESP32-S3 Super Mini + 1.54" ST7789** | Base implementation this project started from. Uses an ESP32-S3 Super Mini with a `1.54"` TFT SPI ST7789 (`240x240`) display. Use the `esp32s3` firmware build. Supports **up to 2 printers** (no PSRAM). |
 | ![Guition JC3248W535](img/jc3248w535.jpg) | **Guition JC3248W535** | `320x480` IPS all-in-one board with **AXS15231B QSPI** display driver, ESP32-S3-N16R8 (`16MB` flash / `8MB` PSRAM), and capacitive touch (AXS15231B touch controller on I2C). Use the `jc3248w535` firmware build. Supports **up to 2 printers** (up to 4 with the experimental opt-in - see Multi-Printer Monitoring). Includes an onboard **NS4168 I2S speaker** for notifications and a **battery indicator** (GPIO5 BAT divider), and supports portrait and landscape (480x320) layouts. Initial port contributed by Niels ([@theNailz](https://github.com/theNailz)). AliExpress: [pl.aliexpress.com/item/1005007566315926.html](https://pl.aliexpress.com/item/1005007566315926.html) |
+| ![Waveshare 7 inch](img/ws_p4_7b.jpg) | **Waveshare ESP32-P4-WIFI6-Touch-LCD-7B** | 7" `1024x600` MIPI-DSI panel (EK79007) with ESP32-P4 (`32MB` flash / `32MB` PSRAM), WiFi through an onboard ESP32-C6, and **GT911** touch. Has its own large-screen interface: six gauges, every AMS unit with its spools, a preview of the plate being printed or a temperature chart, error details, and a clock with the state of each printer. Sound through the **ES8311** codec with a volume setting. Supports **up to 2 printers** (up to 4 with the experimental opt-in - see Multi-Printer Monitoring). Use the `ws_p4_7b` firmware build. Needs ESP32-P4 chip revision 3.x. 3D-printable case, shown in the photo: [MakerWorld](https://makerworld.com/en/models/3622177). Product page: [waveshare.com/esp32-p4-wifi6-touch-lcd-7b.htm](https://www.waveshare.com/esp32-p4-wifi6-touch-lcd-7b.htm). Documentation: [docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-7B](https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-7B) |
 | ![Waveshare 2 inch](img/waveshare2inch.png) | **Waveshare ESP32-S3-Touch-LCD-2** | `240x320` ST7789 version with ESP32-S3R8 (`16MB` flash / `8MB` PSRAM), sold as a more plug-and-play option. Use the `ws_lcd_200` firmware build. Supports **up to 2 printers** (up to 4 with the experimental opt-in - see Multi-Printer Monitoring). Product page: [waveshare.com/esp32-s3-touch-lcd-2.htm](https://www.waveshare.com/esp32-s3-touch-lcd-2.htm) Case (Horizontal and vertical): [MakerWorld model](https://makerworld.com/en/models/2773835) |
 | ![Waveshare 1.54 inch](img/waveshare1.54inch.png) | **Waveshare ESP32-S3-Touch-LCD-1.54** | `240x240` ST7789 with ESP32-S3R8 (`16MB` flash / `8MB` PSRAM), touchscreen, battery holder, and 3 built-in buttons. Use the `ws_lcd_154` firmware build. Supports **up to 2 printers** (up to 4 with the experimental opt-in - see Multi-Printer Monitoring). The left button (BOOT) works as a screen switcher alongside the touchscreen. **Battery power:** press and hold the center PWR button to power on. To power off, hold the left (BOOT) and right buttons simultaneously for 1.5 seconds. Product page: [waveshare.com/esp32-s3-touch-lcd-1.54.htm](https://www.waveshare.com/esp32-s3-touch-lcd-1.54.htm) |
 | ![ESP32-C3 board](img/ESP32c3Board.png) | **ESP32-C3 Super Mini** | DIY version, just like the main ESP32-S3 build, using the same `240x240` ST7789 display. Use the `esp32c3` firmware build. Due to RAM limits, this board supports **1 printer only**. |
@@ -63,10 +66,13 @@ When using Bambu Cloud, BambuHelper connects through Bambu Lab's cloud MQTT serv
 | ![Panlee SC05_X](img/sc05_x.jpg) | **Panlee SC05_X / ZX2D80CE02S 2.8"** | `240x320` **ST7789** IPS panel driven over an **8-bit 8080 parallel** bus, ESP32-S3 with `8MB` flash / QSPI PSRAM, and **FT5X06** capacitive touch on I2C. Use the `sc05_x` firmware build. This is not the 3.5" WT32-SC01 Plus; selecting the `wt32_sc01_plus` firmware on this board leaves the screen black because the LCD driver, resolution, backlight, reset, touch, and data pins are different. The onboard USB-C connector carries native ESP32-S3 USB data for serial and Improv; the separate 7-pin debug header exposes UART0, EN, and BOOT for the vendor's external ZXACC-ESPDB flashing adapter. Pinout and photo from the official Wireless-Tag / PanelLan datasheet and PanelLan Arduino library. | [@nunnypern](https://github.com/nunnypern) |
 | _(no photo yet)_ | **LCDwiki ES3C35P 3.5"** | `320x480` **ST77922 QSPI** panel with capacitive touch built into the display IC (I2C `0x55`), ESP32-S3 with `16MB` flash / `8MB` octal PSRAM. Use the `es3c35p` firmware build - build it from source, it is not in the web flasher yet. Reuses the same `320x480` layout as the JC3248W535 and supports **up to 2 printers** (up to 4 with the experimental opt-in). Has a battery indicator (GPIO8, 1:2 divider) and a **WS2812 status LED** on GPIO40. The board has no buzzer; the audio amp (ES8311) is not supported yet. The ST77922 needs register writes on one QSPI line and pixels on four, so it uses its own small LovyanGFX panel class. Tested on a single unit. | [@EnygmaINC](https://github.com/EnygmaINC) |
 | ![Panlee WT32-SC01 Plus](img/SC01Plus3.5.png) | **Panlee WT32-SC01 Plus 3.5"** | `320x480` **ST7796** IPS panel driven over an **8-bit 8080 parallel** bus (the project's first `Bus_Parallel8` board, not SPI or QSPI), ESP32-S3-N16R8 (`16MB` flash / `8MB` PSRAM), and **FT6336** capacitive touch on I2C. Use the `wt32_sc01_plus` firmware build. Reuses the same `320x480` layout as the JC3248W535 and supports **up to 2 printers** (up to 4 with the experimental opt-in). The board has an I2S audio amp, but the buzzer is disabled by default because its default pin is the touch I2C clock line. Sold as the *WT32-SC01 Plus*. | [@cliomjh](https://github.com/cliomjh) |
+| ![Waveshare 1.28 round](img/ws_lcd_128_nt.jpg) | **Waveshare ESP32-S3-LCD-1.28** (no touch) | `240x240` **round** **GC9A01** IPS panel, ESP32-S3R2 (`16MB` flash / `2MB` PSRAM). Use the `ws_lcd_128_nt` firmware build. Runs the round dashboard with its three print skins and supports **up to 2 printers** (up to 4 with the experimental opt-in). Backlight dimming works, battery voltage is read on GPIO1, the IMU is not used. Check the name printed on the back of the board: the **Touch**-LCD-1.28 has a different pin map and stays black with this build. Hardware-confirmed by the requester in issue [#196](https://github.com/Keralots/BambuHelper/issues/196). Product page: [waveshare.com/esp32-s3-lcd-1.28.htm](https://www.waveshare.com/esp32-s3-lcd-1.28.htm) | _community_ |
 | ![Waveshare 2.8C round](img/ws_lcd_28c.jpg) | **Waveshare ESP32-S3-Touch-LCD-2.8C** | `480x480` **round** **ST7701** IPS panel on the ESP32-S3's LCD_CAM RGB bus (16-bit parallel, with a 3-wire SPI command interface), ESP32-S3R8 (`16MB` flash / `8MB` PSRAM), and **GT911** capacitive touch. Use the `ws_lcd_28c` firmware build. Gets its own `480x480` round layout - the 240x240 round dashboard at exactly 2x, with a larger font tier - and supports **up to 2 printers** (up to 4 with the experimental opt-in). LCD reset, LCD CS, touch reset and the buzzer all hang off an on-board **TCA9554** I2C IO expander; the buzzer is therefore on/off only, so melodies play as rhythm without pitch. Battery voltage is read on GPIO4. IMU, RTC and microSD are not wired up in firmware. Hardware-confirmed by the requester in issue [#171](https://github.com/Keralots/BambuHelper/issues/171). The RGB pixel clock runs at a conservative 12 MHz and is an `.ini` knob. Product page: [waveshare.com/esp32-s3-touch-lcd-2.8c.htm](https://www.waveshare.com/esp32-s3-touch-lcd-2.8c.htm) | _community_ |
 | ![Waveshare AMOLED 1.75 round](img/ws_amoled_175.jpg) | **Waveshare ESP32-S3-Touch-AMOLED-1.75** | `466x466` **round** **CO5300** AMOLED over QSPI, ESP32-S3R8 (`16MB` flash / `8MB` PSRAM), and **CST9217** capacitive touch. Use the `ws_amoled_175` firmware build. Runs the round dashboard (Rim / Speedo / Rings skins) scaled to `466x466` with the larger font tier, and supports **up to 2 printers** (up to 4 with the experimental opt-in). Brightness is set through the panel itself (no backlight pin). Battery level comes from the on-board **AXP2101** PMU and sounds play through the **ES8311** codec. IMU, RTC, microphones and microSD are not wired up in firmware. Hardware-confirmed by the requester. Product page: [waveshare.com/esp32-s3-touch-amoled-1.75.htm](https://www.waveshare.com/esp32-s3-touch-amoled-1.75.htm) | _community_ |
 | _(no photo yet)_ | **VIEWE UEDX46466018E-WB-A 1.75" AMOLED** | `466x466` **round** **CO5300** AMOLED over QSPI, ESP32-S3-N16R8 (`16MB` flash / `8MB` PSRAM), and capacitive touch (**CST9217**, or CST816/CST820 on some units). **Not tested on hardware yet** - written from the vendor documentation. Use the `viewe_amoled_175` firmware build - build it from source, it is not in the web flasher. It is not pin-compatible with the Waveshare AMOLED 1.75, so the `ws_amoled_175` firmware will not work on it. Runs the same round dashboard, sets the brightness through the panel, plays sounds through the **NS4168** speaker amp, and supports **up to 2 printers** (up to 4 with the experimental opt-in). The board cannot measure its battery, so there is no battery indicator; the WS2812 (shared with the BOOT button), IMU, RTC, microphone and microSD are not used. Vendor files: [VIEWESMART/ESP32-S3-Round-Dev-Board](https://github.com/VIEWESMART/ESP32-S3-Round-Dev-Board). | _community_ |
 | _(no photo yet)_ | **VIEWE UEDX32480035E-WB-A 3.5"** | `320x480` **ST7365P** (ST7796-compatible) IPS panel over 4-wire SPI, ESP32-S3-N16R8 (`16MB` flash / `8MB` PSRAM), and **CHSC6540** capacitive touch on I2C. **Not tested on hardware yet** - written from the vendor documentation. Use the `viewe_lcd_350` firmware build - build it from source, it is not in the web flasher. Reuses the same `320x480` layout as the JC3248W535 and supports **up to 2 printers** (up to 4 with the experimental opt-in). The onboard passive buzzer is on GPIO38. The WS2812 (shared with the BOOT button), RS485 and microSD are not used; GPIO5-12 are free for a button or an external LED. Vendor files: [VIEWESMART/UEDX24320028ESP32-3.5inch-320_480-Display](https://github.com/VIEWESMART/UEDX24320028ESP32-3.5inch-320_480-Display). | _community_ |
+| ![M5Stack StopWatch](img/m5_stopwatch.jpg) | **M5Stack StopWatch** | `466x466` **round** **CO5300** AMOLED over QSPI, ESP32-S3R8 (`16MB` flash / `8MB` octal PSRAM), and auto-detected **CST820B** (`0x15`) / **CST9217** (`0x5A`) capacitive touch with touch zones and swipe gestures. Use the `m5_stopwatch` firmware build. Runs the round dashboard (Rim / Speedo / Rings skins) scaled to `466x466` with the larger font tier, and supports **up to 2 printers** (up to 4 with the experimental opt-in). Display power (`3V3_L3B`) and resets are brought up via the on-board **M5PM1** PMIC (`0x6E`) and **M5IOE1** IO expander (`0x4F`); brightness is set through the panel itself (DCS `0x51`). Physical buttons: **Key A** (yellow, GPIO2) is the main button; **Key B** (blue, GPIO1) toggles the clock on short press and blanks the screen on hold. Battery telemetry, ES8311 audio, vibration motor, IMU and RTC are not wired up yet. Hardware-confirmed on a CST820B unit against an X2D. Product page: [shop.m5stack.com/products/m5stack-stopwatch-dev-kit-esp32-s3](https://shop.m5stack.com/products/m5stack-stopwatch-dev-kit-esp32-s3) | [@konstantint](https://github.com/konstantint) |
+| ![FYSETC ESP32-C3-Touch-LCD-1.28-16](img/fysetc_esp32_c3_touch_lcd_128.jpg) | **FYSETC ESP32-C3-Touch-LCD-1.28-16** | `240x240` **round** **GC9A01** with ESP32-C3 and external `16MB` flash, plus **CST816D** capacitive touch. Use the `fysetc_c3_128` firmware build. Due to RAM limits, this board supports **1 printer only**. Do not flash `esp32c3_round`: that env is for an ESP32-C3 Super Mini + bare GC9A01 module and uses different pins. LCD: SCLK=4 MOSI=6 CS=7 DC=2 RST=3 BL=5. Touch: SDA=8 SCL=9 RST=1 INT=10. Product repository: [github.com/FYSETC/ESP32-C3-Touch-LCD-1.28-16](https://github.com/FYSETC/ESP32-C3-Touch-LCD-1.28-16) | [@eliwong](https://github.com/eliwong) |
 | ![CYD TZT variant](img/CYD_tzt.png) | **CYD / TZT L1435-2.4** (ST7789) | Looks almost identical to the standard CYD, but uses a `240x320` **ST7789V** panel (instead of ILI9341) and the backlight is on GPIO27. Use the `tzt_2432` firmware build - the regular `cyd` build will give you a black screen on this hardware. Due to RAM limits, this board supports **1 printer only**. Often sold on Aliexpress as *"TZT ESP32 LVGL 2.4 inch LCD TFT 240*320 With Touch"*. | _community_ |
 | ![CYD 2.4 ESP32-2432S024](img/cyd_2432s024.jpg) | **CYD 2.4" / ESP32-2432S024** (ILI9341) | The 2.4" sibling of the classic CYD - `240x320` **ILI9341** panel with **XPT2046** resistive touch, printed `ESP32-2432S024` on the back. Use the `cyd_2432s024` firmware build: the backlight is on GPIO27 and the touch chip shares the display SPI bus, so the regular `cyd` build gives a black screen with dead touch, and `tzt_2432` gives a white screen. Due to RAM limits, this board supports **1 printer only**. Hardware-confirmed by the requester in issue [#186](https://github.com/Keralots/BambuHelper/issues/186). | _community_ |
 
@@ -134,7 +140,7 @@ The button, buzzer, and status-LED pins default to *disabled* on a DIY build (th
 - **Smart-plug power monitoring** - per-printer Tasmota, Shelly Gen2/Gen3, Shelly Power Strip Gen4, or TP-Link Kasa legacy plug with live wattage, per-print kWh + cost, and optional auto-off after print finishes (with hot-end gate)
 - **Button plug power control** - double-click the device button (or touchscreen) to switch the shown printer's smart plug on or off, with a hold-to-confirm safety screen - power a switched-off printer back on without opening a browser
 - **Chamber light control** - manual on/off buttons in the web UI plus per-printer automation: light off after a successful or failed print (with delay), on when a print starts; dual-bar printers (H2C/H2D) switch both bars
-- **Printer error reporting (HMS)** - a red `ERR` badge when the printer reports an HMS code or print error, a tap-to-open detail screen with the official Bambu wording, and optional edge-glow / buzzer / LED / wake-the-screen alerts
+- **Printer error reporting (HMS)** - a red `ERR` badge when the printer reports an HMS code or print error, a tap-to-open detail screen with Bambu Lab's own description of the code, and optional edge-glow / buzzer / LED / wake-the-screen alerts
 - **Cards print screen** - an alternative to the gauges: big progress percentage, time left, finish time, one row of temperatures, plus an AMS column, the plate preview or the filaments of this print - see [Cards print screen](#cards-print-screen)
 - **Animations** - loading spinner, progress pulse, completion celebration
 - **Web config portal** - dark-themed settings page for WiFi, network, printer, display, power, buzzer, and LED settings
@@ -158,7 +164,7 @@ The button, buzzer, and status-LED pins default to *disabled* on a DIY build (th
 - **Physical button / touchscreen** - cycle printers and wake display via optional push button or TTP223, board-built-in buttons (Waveshare 1.54"), or the built-in capacitive touchscreens on CYD / TZT / Waveshare 2" / Waveshare 1.54" / Guition JC3248W535
 - **Optional LED** - status LED on user-configurable pins: a single PWM channel, a 3-pin RGB LED or a WS2812, with a colour per printer state; hold the button/touch to dim
 - **Optional buzzer** - passive buzzer notifications for print finished, connected, and error events; Waveshare 1.54" uses its built-in ES8311 audio codec and Guition JC3248W535 its onboard NS4168 I2S speaker instead
-- **OTA updates** - update firmware from the device's web interface (manual upload or one-click from GitHub Releases)
+- **OTA updates** - update firmware from the device's web interface: install the newest or one of the previous releases straight from GitHub (betas only if you opt in), or upload a file. The device checks the download against its SHA-256 before using it
 - **Battery support (Waveshare 2" and 1.54")** - on-screen battery indicator, charging detection, hold-to-power-off
 - **Exponential backoff** - reconnect attempts to offline printers gradually slow down to conserve resources
 
@@ -205,7 +211,7 @@ Cards runs on every 240x320 and 320x480 board and on the square 240x240 boards w
 
 BambuHelper monitors 2 printers simultaneously on full-RAM ESP32-S3 boards, each over an independent MQTT connection. PSRAM-equipped boards can opt in to a third and fourth printer.
 
-> **3-4 printers need PSRAM and an opt-in.** Each MQTT connection takes ~85 KB (TLS session + 40 KB message buffer). PSRAM-equipped S3 boards (esp32s3_zero, esp32s3_zero_320, ws_lcd_154, ws_lcd_200, ws_lcd_280, jc3248w535, ws_lcd_350, ws_lcd_28c, ws_amoled_175, wt32_sc01_plus, es3n28p, viewe_amoled_175, viewe_lcd_350, sensecap_indicator) place the message buffers in PSRAM, leaving internal RAM free for extra TLS handshakes. They still **default to 2 printers**; printers 3 and 4 only appear after you enable **4-printer mode** in **WiFi & System > Danger zone**. This mode is **experimental and not yet validated with 3-4 live printers**, so expect the occasional disconnect, and note the split dual-screen layout still shows only the first two printers. The Waveshare Touch-LCD boards (1.54" / 2" / 2.8") gained PSRAM support in firmware after v3.7.4 - update to the latest release first. No-PSRAM S3 boards (esp32s3, esp32s3_round) run two - a third connection would exhaust internal RAM during the TLS handshake. The low-RAM boards (**CYD**, **TZT L1435-2.4**, **ESP32-C3** square and round) ship with a single printer slot by default, but expose an **experimental opt-in 2-printer mode** in **Printer Settings** - try it if you really need two, but expect tighter memory and the occasional disconnect under load.
+> **3-4 printers need PSRAM and an opt-in.** Each MQTT connection takes ~85 KB (TLS session + 40 KB message buffer). PSRAM-equipped S3 boards (esp32s3_zero, esp32s3_zero_320, ws_lcd_154, ws_lcd_200, ws_lcd_280, jc3248w535, ws_lcd_350, ws_lcd_128_nt, ws_lcd_28c, ws_amoled_175, m5_stopwatch, wt32_sc01_plus, es3n28p, viewe_amoled_175, viewe_lcd_350, sensecap_indicator) place the message buffers in PSRAM, leaving internal RAM free for extra TLS handshakes. They still **default to 2 printers**; printers 3 and 4 only appear after you enable **4-printer mode** in **WiFi & System > Danger zone**. This mode is **experimental and not yet validated with 3-4 live printers**, so expect the occasional disconnect, and note the split dual-screen layout still shows only the first two printers. The Waveshare Touch-LCD boards (1.54" / 2" / 2.8") gained PSRAM support in firmware after v3.7.4 - update to the latest release first. No-PSRAM S3 boards (esp32s3, esp32s3_round) run two - a third connection would exhaust internal RAM during the TLS handshake. The low-RAM boards (**CYD**, **TZT L1435-2.4**, **ESP32-C3** square and round) ship with a single printer slot by default, but expose an **experimental opt-in 2-printer mode** in **Printer Settings** - try it if you really need two, but expect tighter memory and the occasional disconnect under load.
 
 ### Rotation Modes
 
@@ -242,7 +248,7 @@ What each gesture does is set under **Screen -> Button & touch gestures** (the c
 
 A wake tap always wakes, and any double-tap action makes a single tap wait about half a second for a possible second one. The status / AMS choices appear only on boards with the Cards style, while Cards is the print screen style.
 
-The touchscreens of the **Waveshare 2"**, **Waveshare 1.54"** and **Guition JC3248W535** also know where you touch (nothing to set up):
+The touchscreens of the **Waveshare 2"**, **Waveshare 1.54"**, **Guition JC3248W535** and **M5Stack StopWatch** also know where you touch (nothing to set up):
 
 | Touch | What it does |
 |---|---|
@@ -255,15 +261,19 @@ These taps act when the finger lifts, so a swipe is never also a tap. The fifth 
 
 ### MQTT Reconnect Backoff
 
-When a printer is physically powered off, BambuHelper uses exponential backoff to avoid wasting resources on repeated connection attempts:
+When a connection fails, BambuHelper waits longer and longer before it tries again.
+
+**LAN:**
 
 | Phase | Attempts | Interval |
 |---|---|---|
-| Normal | First 5 | Every 10 seconds (LAN) / 30 seconds (Cloud) |
+| Normal | First 5 | Every 10 seconds |
 | Phase 2 | Next 10 | Every 60 seconds |
 | Phase 3 | Beyond 15 | Every 120 seconds |
 
-When the printer comes back online, the backoff resets once the connection has held for 30 seconds. A connection that drops again within 30 seconds keeps the slower pace - this protects against a broker that accepts and immediately rejects the session (e.g. an expired cloud token or a duplicate client), which would otherwise hammer the server at full speed forever.
+**Bambu Cloud:** 30 seconds, doubling up to 5 minutes. Each wait is varied by up to a quarter, and a lost connection is picked up after a random moment of up to 15 seconds, so that devices do not all return at the same second after an outage. When Bambu refuses the access token three times in a row, it is tried every 30 minutes until you sign in again.
+
+The pace returns to normal once a connection has held for 30 seconds. A cloud session that drops sooner counts as another failure, so a broker that accepts and immediately ends the session is not asked again at full speed. Waking the screen with the button tries again right away, except with a token that Bambu keeps refusing.
 
 ## Power Monitoring
 
@@ -282,7 +292,7 @@ When the printer comes back online, the backoff resets once the connection has h
 
 When a printer reports a problem, it publishes an **HMS code** (hardware/maintenance system) or a **print error**. BambuHelper decodes both and turns the raw hex into the same sentence Bambu Studio shows.
 
-**On the display:** the status badge turns into a red **`ERR`**. Press the button or touchscreen to open the error screen, which lists each active code as a coloured severity bar, a `MODULE SEVERITY` line (for example `AMS SERIOUS`), the code on the line below it (`0701-2000-0002-0021`), and the official description underneath. Long descriptions wrap and end in `...` when they run out of room; entries that do not fit are counted as `+N more`. Round 240x240 screens have room for the worst entry only, plus the count. The screen closes on the next tap or after 30 seconds.
+**On the display:** the status badge turns into a red **`ERR`**. Press the button or touchscreen to open the error screen, which lists each active code as a coloured severity bar, a `MODULE SEVERITY` line (for example `AMS SERIOUS`), the code on the line below it (`0701-2000-0002-0021`), and Bambu Lab's description underneath. Long descriptions wrap and end in `...` when they run out of room; entries that do not fit are counted as `+N more`. Round 240x240 screens have room for the worst entry only, plus the count. The screen closes on the next tap or after 30 seconds.
 
 **In the web interface**, the **Printer Errors** section lists everything the printers are reporting right now, per printer, with a `wiki` link on each row. Codes are written the way Bambu writes them - `HMS_0701-2000-0002-0021` - so they can be pasted straight into the wiki or a search engine. Codes that were already active when the device connected are tagged `standing` - they are the printer's normal state, not news, so they never raise an alert.
 
@@ -456,7 +466,7 @@ These pins are otherwise reserved and cannot be picked for a single-colour LED -
 
 ## Requirements
 
-- For flashing: a desktop browser (Chrome or Edge) is enough - use the [web flasher](https://keralots.github.io/BambuHelper/). [PlatformIO](https://platformio.org/) is only needed if you want to modify the firmware yourself.
+- For flashing: a desktop browser (Chrome or Edge) is enough - use the [web flasher](https://keralots.github.io/BambuHelper/). [PlatformIO](https://platformio.org/) is only needed if you want to modify the firmware yourself, see [Building From Source](#building-from-source).
 - **LAN mode:** Bambu Lab printer with LAN mode enabled, printer and ESP32 on the same local network
 - **Cloud mode:** Bambu Lab account, ESP32 with internet access
 
@@ -468,11 +478,11 @@ Open **[keralots.github.io/BambuHelper](https://keralots.github.io/BambuHelper/)
 
 After the flash, the install dialog runs a 3-minute **Configure WiFi** step right in the browser using Improv-Serial - type your home SSID/password and the device joins your network without you ever having to connect to the captive portal. The device still falls back to AP mode (showing the SSID and password on its screen) if you dismiss the dialog or run out of time.
 
-Supports the 20 most common boards (ESP32-S3 SuperMini with 1.54" square or 1.28" round panel, ESP32-S3-Zero with 1.54" or 2.0" panel, ESP32-C3 SuperMini with 1.54" square or 1.28" round panel, Waveshare ESP32-S3-Touch-LCD-2, Waveshare ESP32-S3-Touch-LCD-1.54, Waveshare ESP32-S3-Touch-LCD-2.8, QD ES3N28P 2.8", Panlee SC05_X / ZX2D80CE02S 2.8", Waveshare ESP32-S3-Touch-LCD-3.5, Freenove FNK0104S 4.0", Waveshare ESP32-S3-Touch-LCD-2.8C round, Waveshare ESP32-S3-Touch-AMOLED-1.75 round, Panlee WT32-SC01 Plus, Guition JC3248W535, CYD / ESP32-2432S028, CYD 2.4" / ESP32-2432S024, TZT L1435-2.4). For the community-maintained SenseCAP Indicator use the manual flow below.
+Supports the 22 most common boards (ESP32-S3 SuperMini with 1.54" square or 1.28" round panel, ESP32-S3-Zero with 1.54" or 2.0" panel, ESP32-C3 SuperMini with 1.54" square or 1.28" round panel, Waveshare ESP32-S3-Touch-LCD-2, Waveshare ESP32-S3-Touch-LCD-1.54, Waveshare ESP32-S3-Touch-LCD-2.8, QD ES3N28P 2.8", Panlee SC05_X / ZX2D80CE02S 2.8", Waveshare ESP32-S3-Touch-LCD-3.5, Freenove FNK0104S 4.0", Waveshare ESP32-S3-LCD-1.28 round, Waveshare ESP32-S3-Touch-LCD-2.8C round, Waveshare ESP32-S3-Touch-AMOLED-1.75 round, Panlee WT32-SC01 Plus, Guition JC3248W535, Waveshare ESP32-P4-WIFI6-Touch-LCD-7B 7", CYD / ESP32-2432S028, CYD 2.4" / ESP32-2432S024, TZT L1435-2.4). For the community-maintained SenseCAP Indicator use the manual flow below.
 
 ### Manual: Generic ESP Web Flasher
 
-1. Download the latest firmware from [Releases](../../releases). **If you are flashing a new device for the first time**, use the file ending with **-Full** (for example `BambuHelper-esp32s3-v3.9.5-Full.bin`). The regular `-ota.bin` file is for OTA updates on devices that already have BambuHelper installed.
+1. Download the latest firmware from [Releases](../../releases). **If you are flashing a new device for the first time**, use the file ending with **-Full** (for example `BambuHelper-esp32s3-v3.9.6-Full.bin`). The regular `-ota.bin` file is for OTA updates on devices that already have BambuHelper installed.
 2. Open [ESP Web Flasher](https://espressif.github.io/esptool-js/) in Chrome or Edge
 3. If you are flashing a **CYD** or **TZT L1435-2.4**, set **Baudrate** to **115200** before clicking **Connect**. Two or more attempts may be needed - the first one will fail. This applies to both CYD-shaped boards (they use a CH340 USB-Serial chip that does not tolerate high baud rates on first contact).
 4. Connect your ESP32 via USB
@@ -496,28 +506,79 @@ The device reboots automatically once the update is written; the web page reload
 
 | Board | Use this `Full` file for first flash / recovery |
 |---|---|
-| ESP32-S3 Super Mini | `BambuHelper-esp32s3-v3.9.5-Full.bin` |
-| ESP32-S3 Super Mini + 1.28" GC9A01 round | `BambuHelper-esp32s3_round-v3.9.5-Full.bin` |
-| Guition JC3248W535 | `BambuHelper-jc3248w535-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Zero | `BambuHelper-esp32s3_zero-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Zero + 2.0" 240x320 panel | `BambuHelper-esp32s3_zero_320-v3.9.5-Full.bin` |
-| CYD / ESP32-2432S028 | `BambuHelper-cyd-v3.9.5-Full.bin` |
-| TZT L1435-2.4 | `BambuHelper-tzt_2432-v3.9.5-Full.bin` |
-| CYD 2.4" / ESP32-2432S024 | `BambuHelper-cyd_2432s024-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Touch-LCD-2 | `BambuHelper-ws_lcd_200-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Touch-LCD-1.54 | `BambuHelper-ws_lcd_154-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Touch-LCD-2.8 | `BambuHelper-ws_lcd_280-v3.9.5-Full.bin` |
-| QD ES3N28P 2.8" | `BambuHelper-es3n28p-v3.9.5-Full.bin` |
-| Panlee SC05_X / ZX2D80CE02S 2.8" | `BambuHelper-sc05_x-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Touch-LCD-3.5 | `BambuHelper-ws_lcd_350-v3.9.5-Full.bin` |
-| Freenove FNK0104S 4.0" | `BambuHelper-freenove_fnk0104s-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Touch-LCD-2.8C (round) | `BambuHelper-ws_lcd_28c-v3.9.5-Full.bin` |
-| Waveshare ESP32-S3-Touch-AMOLED-1.75 (round) | `BambuHelper-ws_amoled_175-v3.9.5-Full.bin` |
-| Panlee WT32-SC01 Plus 3.5" | `BambuHelper-wt32_sc01_plus-v3.9.5-Full.bin` |
-| ESP32-C3 Super Mini | `BambuHelper-esp32c3-v3.9.5-Full.bin` |
-| ESP32-C3 Super Mini + 1.28" GC9A01 round | `BambuHelper-esp32c3_round-v3.9.5-Full.bin` |
+| ESP32-S3 Super Mini | `BambuHelper-esp32s3-v3.9.6-Full.bin` |
+| ESP32-S3 Super Mini + 1.28" GC9A01 round | `BambuHelper-esp32s3_round-v3.9.6-Full.bin` |
+| Guition JC3248W535 | `BambuHelper-jc3248w535-v3.9.6-Full.bin` |
+| Waveshare ESP32-P4-WIFI6-Touch-LCD-7B 7" | `BambuHelper-ws_p4_7b-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Zero | `BambuHelper-esp32s3_zero-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Zero + 2.0" 240x320 panel | `BambuHelper-esp32s3_zero_320-v3.9.6-Full.bin` |
+| CYD / ESP32-2432S028 | `BambuHelper-cyd-v3.9.6-Full.bin` |
+| TZT L1435-2.4 | `BambuHelper-tzt_2432-v3.9.6-Full.bin` |
+| CYD 2.4" / ESP32-2432S024 | `BambuHelper-cyd_2432s024-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Touch-LCD-2 | `BambuHelper-ws_lcd_200-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Touch-LCD-1.54 | `BambuHelper-ws_lcd_154-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Touch-LCD-2.8 | `BambuHelper-ws_lcd_280-v3.9.6-Full.bin` |
+| QD ES3N28P 2.8" | `BambuHelper-es3n28p-v3.9.6-Full.bin` |
+| Panlee SC05_X / ZX2D80CE02S 2.8" | `BambuHelper-sc05_x-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Touch-LCD-3.5 | `BambuHelper-ws_lcd_350-v3.9.6-Full.bin` |
+| Freenove FNK0104S 4.0" | `BambuHelper-freenove_fnk0104s-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-LCD-1.28 (round, no touch) | `BambuHelper-ws_lcd_128_nt-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Touch-LCD-2.8C (round) | `BambuHelper-ws_lcd_28c-v3.9.6-Full.bin` |
+| Waveshare ESP32-S3-Touch-AMOLED-1.75 (round) | `BambuHelper-ws_amoled_175-v3.9.6-Full.bin` |
+| M5Stack StopWatch (round) | `BambuHelper-m5_stopwatch-v3.9.6-Full.bin` |
+| Panlee WT32-SC01 Plus 3.5" | `BambuHelper-wt32_sc01_plus-v3.9.6-Full.bin` |
+| ESP32-C3 Super Mini | `BambuHelper-esp32c3-v3.9.6-Full.bin` |
+| ESP32-C3 Super Mini + 1.28" GC9A01 round | `BambuHelper-esp32c3_round-v3.9.6-Full.bin` |
+| FYSETC ESP32-C3-Touch-LCD-1.28-16 (round) | `BambuHelper-fysetc_c3_128-v3.9.6-Full.bin` |
 
-> The SenseCAP Indicator is not part of the automated release pipeline - build it locally with `pio.exe run -e sensecap_indicator` and flash the resulting `.pio/build/sensecap_indicator/firmware.bin`.
+> The SenseCAP Indicator is not part of the automated release pipeline - build it locally with `pio run -e sensecap_indicator` (see [Building From Source](#building-from-source)) and flash the resulting `.pio/build/sensecap_indicator/firmware.bin`.
+
+## Building From Source
+
+Install [PlatformIO](https://platformio.org/) (the VS Code extension is enough) and clone this repository. The firmware is built with **two different toolchains**, and each board (PlatformIO calls it an *env*) belongs to one of them:
+
+| Toolchain | Boards (`-e` name) | Output |
+|---|---|---|
+| **core4** - Arduino 4.0 / ESP-IDF 6.1 | `ws_lcd_200`, `ws_lcd_154`, `ws_lcd_280`, `ws_lcd_350`, `ws_lcd_28c`, `ws_amoled_175`, `ws_p4_7b`, `viewe_p4_7`, `viewe_amoled_175`, `viewe_lcd_350`, `jc3248w535`, `es3n28p`, `es3c35p`, `sc05_x`, `freenove_fnk0104s`, `wt32_sc01_plus` | see below |
+| **core2** - Arduino 2.0.17 / ESP-IDF 4.4 | all others, including the DIY envs | `.pio/build/<env>/firmware.bin` |
+
+> **Do not use the PlatformIO Build / Upload buttons in VS Code, or a plain `pio run -e <env>`, for a core4 board.** Both toolchains would then share one package folder and break each other. The commands below keep them apart. For core2 boards the buttons work as usual. If you see `IncompatiblePlatform ... depends on PlatformIO Core >=6.2.0`, upgrading PlatformIO alone is not the fix - use the commands below.
+
+**Windows** - one script for every board. It picks the toolchain and installs what is missing on first use. Run it in the project folder:
+
+```powershell
+# build
+powershell -ExecutionPolicy Bypass -File tools\pio.ps1 -e ws_lcd_200
+
+# build and upload over USB, settings are kept
+powershell -ExecutionPolicy Bypass -File tools\pio.ps1 -e ws_lcd_200 -t upload
+```
+
+core4 firmware lands in `.pio-core4\build\<env>\firmware.bin`.
+
+**Linux / macOS** - core4 boards need PlatformIO Core 6.2 or newer (`pip install platformio==6.2.0`) and their own config file:
+
+```bash
+pio run -e esp32s3                               # core2 board
+pio run -c platformio-core4.ini -e ws_lcd_200    # core4 board
+```
+
+core4 firmware lands in `.pio/core4/build/<env>/firmware.bin`.
+
+Build one env at a time. The first build of a toolchain downloads several hundred MB.
+
+To update a running device over WiFi, upload `firmware.bin` under **WiFi & System** -> **Firmware update**, or:
+
+```bash
+curl -F "firmware=@<path to firmware.bin>" http://<device-ip>/ota/upload
+```
+
+**Adding a board:** put its env in a new `boards/<name>.ini` and name the toolchain with exactly one line, otherwise the automatic build of your pull request fails:
+
+- `platform = ${core4.platform}` for boards with 8 MB of flash or more, and for every ESP32-P4.
+- `platform = ${core2.platform}` for 4 MB boards. A core4 image does not fit their update partition.
+
+Code that differs between the two toolchains goes through `include/core_compat*.h`. Every pull request is built for all boards, and the finished firmware files can be downloaded from its **Actions** run for 14 days.
 
 ## Setup
 
@@ -556,7 +617,7 @@ Cloud mode runs on an access token from your Bambu Lab account. There are three 
 
 In the web interface, open **Printer**, set the connection mode to **Bambu Cloud**, and under **Account access** choose **Sign in with your Bambu account**. Then either:
 
-- **Email code** - enter your account email and press **Email me a code**. Bambu sends a 6-digit code; type it in. No password is involved at any point.
+- **Email code** (suggested, and the default) - enter your account email and press **Email me a code**. Bambu sends a 6-digit code; type it in. No password is involved at any point.
 - **Password** - enter your email and password. If your account uses two-factor authentication, the device asks for the code next: either the 6 digits from your authenticator app, or a code Bambu emails you, depending on how your account is set up. A wrong code can simply be retyped.
 
 Tick **Remember the password** only if you want the device to renew the token by itself every ~3 months. That works only on accounts **without** two-factor authentication - with 2FA the device deletes the password as soon as it sees the prompt, because it could never complete the sign-in unattended anyway.
@@ -565,7 +626,7 @@ Once signed in, press **My printers** to pick your printer from the account's ow
 
 #### 2. Companion Tool (sign in on your PC, push to the device)
 
-The [Companion Tool](tools/DIAGNOSTICS-HOWTO.md) (`tools/BambuHelper-CompanionTool.exe` on Windows, `python tools/companion/bambu_companion.py` on Mac/Linux) signs in on your computer, fetches your printer list, and pushes the token + serial to BambuHelper over your LAN. It is a normal app window, not a terminal: open **Set up a device**, sign in, pick your printer, and let it scan your network for the device rather than typing its IP. Useful when you would rather not type your password into the device's portal at all.
+The [Companion Tool](tools/DIAGNOSTICS-HOWTO.md) (`tools/BambuHelper-CompanionTool.exe` on Windows, `python tools/companion/bambu_companion.py` on Mac/Linux) signs in on your computer with a code Bambu emails you, fetches your printer list, and pushes the token + serial to BambuHelper over your LAN. It is a normal app window, not a terminal: open **Set up a device**, sign in, pick your printer, and let it scan your network for the device rather than typing its IP. Useful when you would rather not type your password into the device's portal at all.
 
 #### 3. Paste an access token (the original method)
 
@@ -661,9 +722,10 @@ Steps:
    ```
 5. Rebuild the firmware for your target:
    ```bash
-   pio.exe run -e cyd
+   pio run -e cyd
    ```
-6. Flash the new `.pio/build/<env>/firmware.bin` over USB or push it OTA via the web UI's firmware update page.
+   Boards on the newer toolchain need a different command, see [Building From Source](#building-from-source).
+6. Flash the new `firmware.bin` over USB or push it OTA via the web UI's firmware update page.
 
 Tips:
 
@@ -704,4 +766,4 @@ Perform an antenna mod by soldering two individual goldpins to the antenna pads,
 
 ## License
 
-MIT
+MIT, except for the third-party material listed in [NOTICE.md](NOTICE.md) - among it the printer error descriptions, which belong to Bambu Lab.

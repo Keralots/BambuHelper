@@ -4,10 +4,10 @@
 // =============================================================================
 //  Firmware version
 // =============================================================================
-#define FW_VERSION          "v3.9.5"
+#define FW_VERSION          "v4.0.0-beta.2"
 
-// Sent on every Bambu cloud HTTPS call. Our own name: a borrowed slicer agent
-// string gets refused once Bambu retires that slicer version (#206).
+// Sent on every Bambu cloud HTTPS call. Rule of this project: always our own
+// name, never another client's, also when a request is refused (#206).
 #define CLOUD_USER_AGENT    "BambuHelper/" FW_VERSION
 
 // Board variant — injected into the web UI for OTA asset filtering.
@@ -85,6 +85,14 @@
 #define BAMBU_BACKOFF_PHASE2_MS     60000   // 60s after phase 1 exhausted
 #define BAMBU_BACKOFF_PHASE2        10      // next N attempts at phase 2 interval
 #define BAMBU_BACKOFF_PHASE3_MS     120000  // 120s after phase 2 exhausted
+// Cloud: doubles from the base to the cap, spread by +-25% so that devices do not
+// come back in step after an outage. A refused token gets the long wait.
+#define BAMBU_CLOUD_RETRY_BASE_MS   30000
+#define BAMBU_CLOUD_RETRY_CAP_MS    300000
+#define BAMBU_CLOUD_REFUSED_MAX     3       // refusals in a row before the long wait
+#define BAMBU_CLOUD_REFUSED_MS      1800000 // 30 min
+#define BAMBU_CLOUD_DROP_SPREAD_MS  15000   // a lost session waits up to this long first
+#define BAMBU_SHORT_SESSION_MS      30000   // a session shorter than this counts as a failure
 #define BAMBU_OFFLINE_PROBE_MS      20000   // LAN: TCP probe interval while the printer is off
 #define BAMBU_STALE_TIMEOUT         60000   // 60s no data = stale
 #define BAMBU_PRINT_STALE_TIMEOUT   120000  // cloud: 120s no core print data = stale (LAN uses BAMBU_STALE_TIMEOUT)
@@ -92,6 +100,8 @@
 #define BAMBU_PUSHALL_INITIAL_DELAY 2000    // wait 2s after connect
 #define BAMBU_CLOUD_IDLE_PUSHALL_INTERVAL 300000 // cloud: poll full status every 5 min while NOT printing, to catch a cloud-dropped IDLE->RUNNING delta. Safe: stricter than the 2-min recovery throttle, far above the ~30s LAN cadence that risks access_denied, within the documented >=5-min pushall guidance.
 #define BAMBU_MIN_FREE_HEAP         40000   // min heap for TLS allocation
+#define BAMBU_YIELD_RETRY_MS        5000    // after stepping aside for a cloud request: at least this long between two connects
+#define BAMBU_TLS_FREE_BLOCK        60000   // a second TLS session next to MQTT needs about this in one piece
 #define BAMBU_KEEPALIVE             60
 #define BAMBU_CLOUD_KEEPALIVE       30      // cloud: longer than LAN to tolerate internet jitter
 
@@ -208,10 +218,31 @@
 #define PANEL_REQUIRES_AXS_FRAME_SPRITE  0
 #endif
 
-#if defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_VIEWE_AMOLED175)
+#if defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH) || defined(BOARD_IS_VIEWE_AMOLED175)
 #define PANEL_CO5300_FRAME_SPRITE  1
 #else
 #define PANEL_CO5300_FRAME_SPRITE  0
+#endif
+
+// MIPI-DSI panel (ESP32-P4), driven by src/panel_dsi.cpp instead of a LovyanGFX
+// panel. HAS_UI_LVGL: those boards run the LVGL frontend in src/ui_lvgl/, and the
+// classic screens draw into a PSRAM canvas it shows.
+#if defined(BOARD_IS_WS_P4_7B) || defined(BOARD_IS_VIEWE_P4_7)
+#define PANEL_IS_MIPI_DSI  1
+#define HAS_UI_LVGL        1
+#else
+#define PANEL_IS_MIPI_DSI  0
+#define HAS_UI_LVGL        0
+#endif
+
+// WiFi runs on an ESP32-C6 next to the main chip (ESP-Hosted over SDIO).
+#define WIFI_VIA_COPROCESSOR  PANEL_IS_MIPI_DSI
+
+// Backlight PWM input is inverted (low = full brightness).
+#if defined(BOARD_IS_WS_P4_7B)
+#define BACKLIGHT_ACTIVE_LOW  1
+#else
+#define BACKLIGHT_ACTIVE_LOW  0
 #endif
 
 #if PANEL_REQUIRES_AXS_FRAME_SPRITE || PANEL_CO5300_FRAME_SPRITE
@@ -228,7 +259,7 @@
 #endif
 
 // Brightness is a panel DCS register (AMOLED), not a PWM backlight GPIO.
-#if defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_VIEWE_AMOLED175)
+#if defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH) || defined(BOARD_IS_VIEWE_AMOLED175)
 #define PANEL_BRIGHTNESS_DCS  1
 #else
 #define PANEL_BRIGHTNESS_DCS  0
@@ -252,7 +283,7 @@
 // SenseCAP (PCA9535), ws_lcd_350 and ws_lcd_28c (TCA9554). This cap only signals "bring up
 // Wire.h for the expander"; the per-chip register bring-up stays board-specific
 // (different chip, address and pins - see initDisplay()).
-#if defined(BOARD_IS_SENSECAP) || defined(BOARD_IS_WS350) || defined(BOARD_IS_WS28C)
+#if defined(BOARD_IS_SENSECAP) || defined(BOARD_IS_WS350) || defined(BOARD_IS_WS28C) || defined(BOARD_IS_M5_STOPWATCH)
 #define PANEL_HAS_IO_EXPANDER  1
 #else
 #define PANEL_HAS_IO_EXPANDER  0
@@ -271,10 +302,18 @@
 // region. Enabled per board once its orientation is verified on the touch test
 // screen; every other board keeps the whole-screen gestures.
 #if defined(BOARD_IS_WS200) || defined(BOARD_IS_WS154) || defined(BOARD_IS_JC3248W535) || \
-    defined(BOARD_IS_FNK0104S)
+    defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_M5_STOPWATCH)
 #define HAS_TOUCH_ZONES  1
 #else
 #define HAS_TOUCH_ZONES  0
+#endif
+
+// Second onboard key (BOARD_BTN_2): short press toggles the clock, a hold turns
+// the screen off.
+#if defined(BOARD_IS_M5_STOPWATCH)
+#define BOARD_HAS_CLOCK_KEY  1
+#else
+#define BOARD_HAS_CLOCK_KEY  0
 #endif
 
 // Raw touch -> panel native frame fixups (applied before the display rotation).
@@ -365,7 +404,7 @@
 
 // Plate thumbnail in the Card left column, fetched from Bambu Cloud. Needs
 // PSRAM for the 512x512 decode and the downloaded PNG.
-#if HAS_CARD_SKIN && defined(BOARD_HAS_PSRAM)
+#if (HAS_CARD_SKIN && defined(BOARD_HAS_PSRAM)) || HAS_UI_LVGL
 #define HAS_CARD_THUMB  1
 #else
 #define HAS_CARD_THUMB  0
@@ -431,7 +470,8 @@
     defined(BOARD_IS_ES3N28P) || defined(BOARD_IS_SC05X) || \
     defined(BOARD_IS_ES3C35P) || \
     defined(BOARD_IS_SENSECAP) || defined(BOARD_IS_AMOLED216) || \
-    defined(BOARD_IS_WS28C) || defined(BOARD_IS_AMOLED175)
+    defined(BOARD_IS_WS28C) || defined(BOARD_IS_AMOLED175) || \
+    defined(BOARD_IS_M5_STOPWATCH) || HAS_UI_LVGL
 #define HAS_FULL_HMS_TABLE  1
 #else
 #define HAS_FULL_HMS_TABLE  0
@@ -510,8 +550,10 @@
 #define BUTTON_DEFAULT_PIN    0       // 2.8C: touch is the input; GPIO4 is the battery ADC
 #elif defined(BOARD_IS_VIEWE_AMOLED175)
 #define BUTTON_DEFAULT_PIN    0       // touch is the input; GPIO4 is the speaker I2S data
-#elif defined(BOARD_IS_AMOLED175)
-#define BUTTON_DEFAULT_PIN    0       // AMOLED 1.75: touch is the input; GPIO4 is QSPI D0
+#elif HAS_UI_LVGL
+#define BUTTON_DEFAULT_PIN    0       // touch is the input
+#elif defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH)
+#define BUTTON_DEFAULT_PIN    0       // AMOLED 1.75 / StopWatch: touch (+ onboard buttons) is the input
 #elif defined(BOARD_IS_SENSECAP)
 #define BUTTON_DEFAULT_PIN    38      // SenseCAP Indicator: GPIO38 (inverted, normally HIGH)
 #else
@@ -521,7 +563,7 @@
 // =============================================================================
 //  Display refresh
 // =============================================================================
-#if defined(BOARD_IS_SENSECAP) || defined(BOARD_IS_WS28C)
+#if defined(BOARD_IS_SENSECAP) || defined(BOARD_IS_WS28C) || HAS_UI_LVGL
 #define DISPLAY_UPDATE_MS          100    // ~10 Hz refresh (PSRAM framebuffer can handle it)
 #else
 #define DISPLAY_UPDATE_MS          250    // ~4 Hz refresh rate
@@ -562,7 +604,7 @@
 // =============================================================================
 //  Buzzer (optional passive buzzer)
 // =============================================================================
-#if defined(BOARD_IS_DIY) || defined(BOARD_IS_FNK0104S)
+#if defined(BOARD_IS_DIY) || defined(BOARD_IS_FNK0104S) || PANEL_IS_MIPI_DSI
 // No buzzer assumed on this board profile; GPIO assignments remain available
 // for the display, touch controller and future peripherals.
 #define BUZZER_DEFAULT_PIN    0
@@ -611,9 +653,8 @@
 // as a GPIO regardless of the enabled flag, which would hijack SCLK and freeze
 // the panel after boot. Disable (0) so the SPI clock is left alone.
 #define BUZZER_DEFAULT_PIN    0
-#elif defined(BOARD_IS_AMOLED175)
-// Waveshare AMOLED 1.75: sound is the ES8311 I2S codec, which ignores the pin.
-// The generic S3 default (GPIO 5) is a QSPI data line here.
+#elif defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH)
+// Waveshare AMOLED 1.75 / M5Stack StopWatch: no GPIO buzzer.
 #define BUZZER_DEFAULT_PIN    0
 #elif defined(BOARD_IS_VIEWE_AMOLED175)
 // VIEWE AMOLED 1.75: sound is the NS4168 I2S amp, which ignores the pin.
@@ -640,6 +681,19 @@
 #define BUZZER_DEFAULT_PIN    0
 #else
 #define BUZZER_DEFAULT_PIN    5       // S3: GPIO 5
+#endif
+
+// Codec / I2S amp boards play at a set volume; a buzzer pin knows only on and off.
+#if defined(BOARD_HAS_ES8311_AUDIO) || defined(BOARD_HAS_NS4168_AUDIO)
+#define AUDIO_HAS_VOLUME  1
+#else
+#define AUDIO_HAS_VOLUME  0
+#endif
+// Percent. The 7B's kit speaker is loud: 100 there is far past comfortable.
+#if defined(BOARD_IS_WS_P4_7B)
+#define AUDIO_VOLUME_DEFAULT  15
+#else
+#define AUDIO_VOLUME_DEFAULT  100
 #endif
 
 #if defined(DISPLAY_CYD)

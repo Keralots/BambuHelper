@@ -4,6 +4,8 @@
 #include "button_touch_backend.h"
 #include "config.h"
 #include "led.h"   // isBoardPinFree()
+#include "panel_dsi_boards.h"
+#include "ui_lvgl/ui_lvgl.h"
 
 // Touch-driver specifics live in button_touch_<driver>.cpp behind the
 // button_touch_backend.h interface (mirrors the buzzer backends). This file owns
@@ -214,6 +216,19 @@ void sanitizeButtonPin() {
   if (buttonPin == CHSC6540_SDA) { clash("CHSC6540 touch SDA"); return; }
   if (buttonPin == CHSC6540_SCL) { clash("CHSC6540 touch SCL"); return; }
 #endif
+#if defined(BOARD_IS_M5_STOPWATCH)
+  {
+    const uint8_t p = buttonPin;
+    const bool reserved =
+      (p == 1 || p == 2) ||                                   // onboard Key A / Key B
+      (p == 12 || p == 13) ||                                 // PMIC IRQ / touch INT
+      (p == 19 || p == 20) ||                                 // USB CDC
+      (p >= 26 && p <= 37) ||                                 // flash/PSRAM
+      (p >= 38 && p <= 42) || p == 45 || p == 46 ||           // QSPI display + TE
+      (p == 47 || p == 48);                                   // internal I2C
+    if (reserved) { clash("M5StopWatch onboard peripheral"); return; }
+  }
+#endif
 #if defined(BOARD_IS_AMOLED175)
   {
     // QSPI display, I2S audio, microSD, USB and flash/PSRAM. The header's
@@ -227,6 +242,9 @@ void sanitizeButtonPin() {
       (p >= 26 && p <= 37);                                   // flash/PSRAM
     if (reserved) { clash("AMOLED175 onboard peripheral"); return; }
   }
+#endif
+#if PANEL_IS_MIPI_DSI
+  if (dsiBoardPinReserved(buttonPin)) { clash("board peripheral"); return; }
 #endif
 #if defined(BOARD_IS_WS28C)
   {
@@ -262,7 +280,9 @@ void initButton() {
   if (buttonType == BTN_DISABLED) return;
   sanitizeButtonPin();
   if (buttonType == BTN_TOUCHSCREEN) {
+#if !HAS_UI_LVGL   // there the UI task owns the controller
     touchInit();  // bus/pins + first probe live in the selected backend
+#endif
     return;
   }
   if (buttonPin == 0) return;
@@ -282,7 +302,13 @@ bool wasButtonPressed() {
 
   bool raw = false;
   if (buttonType == BTN_TOUCHSCREEN) {
+#if HAS_UI_LVGL
+    const UiTouch ut = uiLvglCanvasTouch();
+    TouchPoll tp = {ut == UiTouch::Unknown ? TouchEvent::Unavailable : TouchEvent::None, ut == UiTouch::Down};
+    if (ut == UiTouch::Unknown) pressStartMs = 0;   // never let a silent controller complete a hold
+#else
     TouchPoll tp = touchPoll();
+#endif
     // A failed bus/read must NOT disturb debounce or hold state - it is not a
     // release (a genuinely held finger whose poll failed mid-hold stays held).
     if (tp.ev == TouchEvent::Unavailable) return false;

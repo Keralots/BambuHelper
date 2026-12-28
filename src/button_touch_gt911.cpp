@@ -11,6 +11,7 @@
 // handleSplashPhase() about two seconds later - far too late to influence the
 // address. Do not "clean that up" into this file.
 #include "button_touch_backend.h"
+#include "config.h"
 
 #if defined(USE_GT911)
 
@@ -22,7 +23,10 @@
 #define GT911_ADDR_HIGH   0x14
 #define GT911_REG_STATUS  0x814E
 #define GT911_REG_PRODUCT 0x8140
+#define GT911_REG_POINT1  0x8150
 #define GT911_MAX_POINTS  5
+// Coordinates only where something uses them (the LVGL frontend).
+#define GT911_REPORT_XY   HAS_UI_LVGL
 
 static uint8_t addr     = GT911_ADDR_LOW;
 static bool    busReady = false;
@@ -34,6 +38,7 @@ static bool    seen     = false;
 // hold-to-power-on), so the last frame's level stands until the next one.
 static bool     lastDown    = false;
 static uint32_t lastFrameMs = 0;
+static int16_t  lastX = 0, lastY = 0;
 // A controller that stops publishing while we believe a finger is down would
 // otherwise latch a permanent hold - which the power-confirm ring reads as a
 // deliberate hold and would act on. Nothing legitimately withholds a frame for
@@ -68,7 +73,7 @@ void touchInit() {
   // The display bring-up already pulsed reset with INT held low and released
   // INT as an input. Re-assert the input mode defensively - nothing else should
   // be driving GPIO16, and a floating INT makes the first read look dead.
-  pinMode(GT911_INT, INPUT);
+  if (GT911_INT >= 0) pinMode(GT911_INT, INPUT);
   lastDown    = false;
   lastFrameMs = 0;
 
@@ -121,16 +126,27 @@ TouchPoll touchPoll() {
   // polls far faster than the GT911 reports.
   if ((status & 0x80) == 0) {
     if (lastDown && (millis() - lastFrameMs) > DOWN_STALE_MS) lastDown = false;
-    return {TouchEvent::None, lastDown};
+    return {TouchEvent::None, lastDown, GT911_REPORT_XY && lastDown, lastX, lastY};
   }
 
   const uint8_t points = status & 0x0F;
+#if GT911_REPORT_XY
+  uint8_t p[4];
+  if (points > 0) {
+    if (!gt911Read(GT911_REG_POINT1, p, 4)) {
+      gt911Write(GT911_REG_STATUS, 0);
+      return {TouchEvent::Unavailable, false};
+    }
+    lastX = (int16_t)(p[0] | p[1] << 8);
+    lastY = (int16_t)(p[2] | p[3] << 8);
+  }
+#endif
   // Always acknowledge a published frame, whatever the count - skipping this
   // wedges the controller on its current frame and touch dies after one tap.
   gt911Write(GT911_REG_STATUS, 0);
   lastDown    = (points > 0 && points <= GT911_MAX_POINTS);
   lastFrameMs = millis();
-  return {TouchEvent::None, lastDown};
+  return {TouchEvent::None, lastDown, GT911_REPORT_XY && lastDown, lastX, lastY};
 }
 
 #endif  // USE_GT911

@@ -30,17 +30,6 @@ const char* getBambuApiBase(CloudRegion region) {
   }
 }
 
-// The website host proxies the same services under /api/. It matters because a
-// Cloudflare WAF rule refuses some api.bambulab.com paths from this device
-// (measured: sign-in and the device-bind list both answer 403 with a block
-// page) while the site host answers normally.
-static const char* getBambuSiteBase(CloudRegion region) {
-  switch (region) {
-    case REGION_CN: return "https://bambulab.cn";
-    default:        return "https://bambulab.com";
-  }
-}
-
 // ---------------------------------------------------------------------------
 //  Helpers
 // ---------------------------------------------------------------------------
@@ -52,65 +41,66 @@ static void setCloudHeaders(HTTPClient& http) {
   http.addHeader("Accept", "application/json");
 }
 
-// Make an HTTPS request with a given TLS client.
-// Returns HTTP status code, or -1 on error. Response body in `response`.
-static int httpsRequestWith(WiFiClientSecure& tls, const char* method,
-                            const char* url, const char* body,
-                            const char* authToken, String& response,
-                            const char* cookie = nullptr) {
-  HTTPClient http;
-  if (!http.begin(tls, url)) { http.end(); return -1; }
-
-  setCloudHeaders(http);
-  if (authToken && strlen(authToken) > 0) {
-    String auth = "Bearer ";
-    auth += authToken;
-    http.addHeader("Authorization", auth);
+// String sink that refuses to grow past a cap - writeToStream() decodes chunked
+// replies too, which getSize() cannot bound (it reports -1 for those).
+class CappedSink : public Stream {
+ public:
+  explicit CappedSink(size_t cap) : cap_(cap) { body.reserve(4096); }
+  String body;
+  bool over = false;    // body is incomplete
+  bool noMem = false;   // ... because memory ran out, not because of the cap
+  size_t write(uint8_t c) override { return write(&c, 1); }
+  size_t write(const uint8_t* b, size_t n) override {
+    // concat() fails on OOM: report it, or a truncated body would parse as JSON.
+    if (body.length() + n > cap_) { over = true; return 0; }
+    if (!body.concat((const char*)b, n)) { over = noMem = true; return 0; }
+    return n;
   }
-  if (cookie && strlen(cookie) > 0) http.addHeader("Cookie", cookie);
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+ private:
+  size_t cap_;
+};
 
-  int httpCode;
-  if (strcmp(method, "GET") == 0) {
-    httpCode = http.GET();
-  } else {
-    httpCode = http.POST(body ? body : "");
-  }
+static const size_t CLOUD_REPLY_CAP = 32768;   // room for about 50 printers
 
-  if (httpCode > 0) {
-    response = http.getString();
-  }
-
-  http.end();
-  return httpCode;
-}
-
-// Make an HTTPS request. Tries with CA-verified TLS first; if the
-// connection fails (CA mismatch, chain rotation), retries without
-// verification so deployed devices don't lose cloud connectivity.
-// Returns HTTP status code, or -1 on error. Response body in `response`.
 static int s_lastHttp = 0, s_lastTls = 0;   // last request, for the portal's error text
 int cloudLastHttpCode() { return s_lastHttp; }
 int cloudLastTlsError() { return s_lastTls; }
 
-static int httpsRequest(const char* method, const char* url,
-                        const char* body, const char* authToken,
-                        String& response, const char* cookie = nullptr) {
+// GET with the account token. Returns the HTTP status, or a negative code when
+// the connection failed. Fails closed: an unverified retry would hand the token
+// to whoever sits in the middle.
+static int httpsGet(const char* url, const char* token, String& response) {
   s_lastTls = 0;
   WiFiClientSecure* tls = new (std::nothrow) WiFiClientSecure();
   if (!tls) { s_lastHttp = -1; return -1; }
   tls->setTimeout(10);
   tls->setHandshakeTimeout(10);   // a handshake that never returns takes the
                                   // single-threaded web server down with it
-
-  // First attempt: proper CA verification
   compatSetCaBundle(*tls);
-  int httpCode = httpsRequestWith(*tls, method, url, body, authToken, response, cookie);
 
-  if (httpCode == -1) {
-    // TLS handshake likely failed — retry without verification
-    Serial.println("CLOUD: TLS verified request failed, retrying without CA check");
-    tls->setInsecure();
-    httpCode = httpsRequestWith(*tls, method, url, body, authToken, response, cookie);
+  int httpCode = -1;
+  {
+    HTTPClient http;
+    if (http.begin(*tls, url)) {
+      setCloudHeaders(http);
+      http.addHeader("Authorization", String("Bearer ") + token);
+      httpCode = http.GET();
+      if (httpCode == 200) {   // nobody reads the body of an error
+        CappedSink sink(CLOUD_REPLY_CAP);
+        const int size = http.getSize();   // -1 = chunked
+        if (size > 0 && size <= (int)CLOUD_REPLY_CAP) sink.body.reserve(size);
+        const int wrote = http.writeToStream(&sink);
+        if (sink.noMem)     httpCode = CLOUD_REPLY_NO_MEMORY;
+        else if (sink.over) httpCode = CLOUD_REPLY_TOO_BIG;
+        else if (wrote < 0) httpCode = wrote;          // cut off half way
+        else                response = std::move(sink.body);   // no second copy in memory
+      }
+    }
+    http.end();
   }
   if (httpCode < 0) { char e[2]; s_lastTls = tls->lastError(e, sizeof(e)); }
   s_lastHttp = httpCode;
@@ -189,7 +179,7 @@ bool cloudFetchUserId(const char* token, char* userId, size_t len, CloudRegion r
   String url = String(getBambuApiBase(region)) + "/v1/user-service/my/profile";
 
   String response;
-  int httpCode = httpsRequest("GET", url.c_str(), nullptr, token, response);
+  int httpCode = httpsGet(url.c_str(), token, response);
 
   Serial.printf("CLOUD: Profile HTTP %d, len=%d\n", httpCode, response.length());
 
@@ -205,12 +195,12 @@ bool cloudFetchUserId(const char* token, char* userId, size_t len, CloudRegion r
   else if (!doc["uid"].isNull()) uidStr = String((long)doc["uid"].as<long long>());
 
   if (uidStr.length() == 0) {
-    Serial.printf("CLOUD: No uid in profile: %s\n", response.substring(0, 300).c_str());
+    Serial.println("CLOUD: No uid in profile");   // the reply is account data
     return false;
   }
 
   snprintf(userId, len, "u_%s", uidStr.c_str());
-  Serial.printf("CLOUD: Got userId from profile: %s\n", userId);
+  Serial.println("CLOUD: got the userId from the profile");
   return true;
 }
 
@@ -221,30 +211,6 @@ bool cloudFetchUserId(const char* token, char* userId, size_t len, CloudRegion r
 //  a serial off a label - a wrong serial connects happily and then shows no
 //  data, which is the single most common cloud misconfiguration.
 // ---------------------------------------------------------------------------
-// String sink that refuses to grow past a cap - writeToStream() decodes chunked
-// replies too, which getSize() cannot bound (it reports -1 for those).
-class CappedSink : public Stream {
- public:
-  explicit CappedSink(size_t cap) : cap_(cap) { body.reserve(4096); }
-  String body;
-  bool over = false;
-  size_t write(uint8_t c) override {
-    if (body.length() >= cap_ || !body.concat((char)c)) { over = true; return 0; }
-    return 1;
-  }
-  size_t write(const uint8_t* b, size_t n) override {
-    // concat() fails on OOM: report it, or a truncated body would parse as JSON.
-    if (body.length() + n > cap_ || !body.concat((const char*)b, n)) { over = true; return 0; }
-    return n;
-  }
-  int available() override { return 0; }
-  int read() override { return -1; }
-  int peek() override { return -1; }
-  void flush() override {}
- private:
-  size_t cap_;
-};
-
 bool cloudFetchPlateThumbUrl(const char* token, CloudRegion region, const char* taskId,
                              int plateIdx, char* url, size_t urlLen) {
   url[0] = '\0';
@@ -299,6 +265,7 @@ bool cloudDownload(const char* url, uint8_t* buf, size_t cap, size_t* len) {
   HTTPClient http;
   if (!http.begin(tls, url)) return false;
   http.setTimeout(10000);
+  http.setUserAgent(CLOUD_USER_AGENT);
   int code = http.GET();
   int size = http.getSize();
   if (code != 200 || size <= 0 || (size_t)size > cap) {
@@ -322,17 +289,11 @@ bool cloudDownload(const char* url, uint8_t* buf, size_t cap, size_t* len) {
 }
 
 bool cloudFetchDeviceList(const char* token, CloudRegion region, String& response) {
-  // Deliberately the site host, not api.bambulab.com: measured on hardware, the
-  // direct path answers this device with a Cloudflare block page (403, ~5.4 KB
-  // of HTML) while the same service proxied under bambulab.com/api/ answers
-  // normally. The rule is path-based - a Bearer GET to
-  // api.bambulab.com/v1/user-service/my/profile still returns 200.
-  //
-  // Send the token ONE way only. Bearer alone works and a `token` cookie alone
-  // works, but sending both makes the proxy answer 401 "Please login.".
-  String url = String(getBambuSiteBase(region)) + "/api/v1/iot-service/api/user/bind";
+  // The 403 this host used to give us was for the borrowed slicer User-Agent
+  // (#206); under our own name it answers.
+  String url = String(getBambuApiBase(region)) + "/v1/iot-service/api/user/bind";
 
-  int httpCode = httpsRequest("GET", url.c_str(), nullptr, token, response);
+  int httpCode = httpsGet(url.c_str(), token, response);
   Serial.printf("CLOUD: device list HTTP %d, len=%d\n", httpCode, response.length());
   return httpCode == 200;
 }

@@ -81,9 +81,9 @@ static bool resolvePlaceholder(const char* name, String& out) {
   if (strcmp(name, "PNAME") == 0)           { setHtmlEscaped(out, cfg.name); return true; }
   if (strcmp(name, "IP") == 0)              { setHtmlEscaped(out, cfg.ip); return true; }
   if (strcmp(name, "SERIAL") == 0)          { setHtmlEscaped(out, cfg.serial); return true; }
-  if (strcmp(name, "REGION_US") == 0)       { out = cfg.region == REGION_US ? "selected" : ""; return true; }
-  if (strcmp(name, "REGION_EU") == 0)       { out = cfg.region == REGION_EU ? "selected" : ""; return true; }
-  if (strcmp(name, "REGION_CN") == 0)       { out = cfg.region == REGION_CN ? "selected" : ""; return true; }
+  if (strcmp(name, "REGION_US") == 0)       { out = slotRegion(0) == REGION_US ? "selected" : ""; return true; }
+  if (strcmp(name, "REGION_EU") == 0)       { out = slotRegion(0) == REGION_EU ? "selected" : ""; return true; }
+  if (strcmp(name, "REGION_CN") == 0)       { out = slotRegion(0) == REGION_CN ? "selected" : ""; return true; }
   if (strcmp(name, "CLOUD_STATUS") == 0) {
     char tokenBuf[32];
     if (!loadCloudToken(tokenBuf, sizeof(tokenBuf))) { out = "No token set"; return true; }
@@ -144,6 +144,7 @@ static bool resolvePlaceholder(const char* name, String& out) {
   if (strcmp(name, "NET_GW") == 0)     { setHtmlEscaped(out, netSettings.gateway); return true; }
   if (strcmp(name, "NET_SN") == 0)     { setHtmlEscaped(out, netSettings.subnet); return true; }
   if (strcmp(name, "NET_DNS") == 0)    { setHtmlEscaped(out, netSettings.dns); return true; }
+  if (strcmp(name, "FWBETA") == 0)     { out = netSettings.betaUpdates ? "checked" : ""; return true; }
   if (strcmp(name, "SHOWIP") == 0)     { out = netSettings.showIPAtStartup ? "checked" : ""; return true; }
   if (strcmp(name, "MDNS_EN") == 0)    { out = netSettings.mdnsEnabled ? "checked" : ""; return true; }
   if (strcmp(name, "MDNS_HOST") == 0)  { out = netSettings.hostname; return true; }
@@ -379,6 +380,25 @@ static bool resolvePlaceholder(const char* name, String& out) {
 #endif
 #if HAS_CARD_SKIN
     out += "<div class=\"help-text\" id=\"gestAmsNote\"><em>Switch status / AMS page</em> shows the other view on Ready and Print complete for 30 s.</div>";
+#endif
+    return true;
+  }
+  if (strcmp(name, "ISLVGL") == 0) { out = HAS_UI_LVGL ? "1" : "0"; return true; }
+  if (strcmp(name, "UI_PANEL_ROW") == 0) {
+#if HAS_UI_LVGL
+    out  = "<div class=\"field\"><label for=\"uipanel\">Panel above the AMS</label>";
+    out += "<select id=\"uipanel\" onchange=\"toggleSetting('uipanel',this.value)\">";
+    out += dispSettings.uiPanel ? "<option value=\"0\">" : "<option value=\"0\" selected>";
+    out += "Plate preview (temperature chart when there is no picture)</option>";
+    out += dispSettings.uiPanel ? "<option value=\"1\" selected>" : "<option value=\"1\">";
+    out += "Temperature chart</option></select>";
+    out += "<div class=\"hint\">A tap on the panel switches it for the current print. "
+           "The preview needs a Bambu Cloud sign-in. With three or more AMS units there is no room for it.</div></div>";
+    out += "<label class=\"check-row\"><input type=\"checkbox\" id=\"gshine\" value=\"1\" ";
+    out += dispSettings.gaugeShine ? "checked " : "";
+    out += "onchange=\"toggleSetting('gshine',this.checked)\"><label for=\"gshine\">Light running along the gauges while printing</label></label>";
+#else
+    out = "";
 #endif
     return true;
   }
@@ -801,6 +821,8 @@ static bool resolvePlaceholder(const char* name, String& out) {
 #endif
     return true;
   }
+  if (strcmp(name, "BUZ_VOL") == 0)       { out = String(buzzerSettings.volume); return true; }
+  if (strcmp(name, "AUDIO_VOL") == 0)     { out = AUDIO_HAS_VOLUME ? "1" : "0"; return true; }
   if (strcmp(name, "BUZ_QS") == 0)        { out = String(buzzerSettings.quietStartHour); return true; }
   if (strcmp(name, "BUZ_QE") == 0)        { out = String(buzzerSettings.quietEndHour); return true; }
   if (strcmp(name, "BUZ_CLICK") == 0)     { out = buzzerSettings.buttonClick ? "checked" : ""; return true; }
