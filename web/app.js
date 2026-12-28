@@ -562,6 +562,7 @@ function cloudSignIn(){
   var p = new URLSearchParams();
   p.append('email', document.getElementById('cl_email').value.trim());
   p.append('mode', clLoginMode);
+  p.append('region', document.getElementById('region').value);
   if (clLoginMode === 'password'){
     p.append('password', document.getElementById('cl_pass').value);
     p.append('save', document.getElementById('cl_savePass').checked ? '1' : '0');

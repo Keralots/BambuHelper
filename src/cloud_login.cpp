@@ -293,9 +293,13 @@ static bool cloudRequest(const char* host, const char* path, const char* method,
 //  Flow steps
 // ---------------------------------------------------------------------------
 
-static CloudRegion currentRegion() {
-  return printers[0].config.region;
-}
+static bool        g_regionSet = false;
+static CloudRegion g_region = REGION_US;
+
+void cloudLoginSetRegion(CloudRegion region) { g_region = region; g_regionSet = true; }
+CloudRegion cloudLoginRegion() { return g_regionSet ? g_region : accountRegion(); }
+
+static CloudRegion currentRegion() { return cloudLoginRegion(); }
 
 // Every write to the site host is CSRF-guarded, so the cookie has to exist
 // before the authenticator POST.
@@ -583,6 +587,7 @@ bool cloudLoginRefreshStored() {
   }
 
   Serial.println("CLOUD: refreshing token with the stored password");
+  g_regionSet = false;   // the account's own region, not one picked in the portal
   bool ok = cloudLoginWithPassword(email, pw);
   memset(pw, 0, sizeof(pw));
 

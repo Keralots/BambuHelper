@@ -465,6 +465,12 @@ void recordBootSlotVersion();
 // Returns false when no firmware ever recorded one there.
 bool loadSlotVersionNote(const char* label, char* buf, size_t bufLen);
 
+// Server region of the signed-in account. There is one token, so there is one
+// region: every configured printer carries the same value.
+CloudRegion accountRegion();
+// Returns a bit per slot whose broker changed and has to reconnect.
+uint8_t setAccountRegion(CloudRegion region);
+
 void saveCloudEmail(const char* email);
 bool loadCloudEmail(char* buf, size_t bufLen);
 void saveCloudPassword(const char* password);

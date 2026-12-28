@@ -55,6 +55,10 @@ const char*     cloudLoginMessage();   // last error or progress line, for the U
 // code leaves the flow waiting on the same step, so the state cannot say this.
 bool            cloudLoginLastFailed();
 
+// Region the next sign-in goes to. Without it, the account's present one.
+void        cloudLoginSetRegion(CloudRegion region);
+CloudRegion cloudLoginRegion();
+
 // Password sign-in. Returns false on any hard failure; the state says whether a
 // second factor is still needed.
 bool cloudLoginWithPassword(const char* email, const char* password);
@@ -84,6 +88,8 @@ void cloudLoginSelfTest(String& out);
 inline CloudLoginState cloudLoginState()               { return CLOUD_LOGIN_IDLE; }
 inline const char*     cloudLoginMessage()             { return ""; }
 inline bool            cloudLoginLastFailed()          { return false; }
+inline void cloudLoginSetRegion(CloudRegion)           {}
+inline CloudRegion cloudLoginRegion()                  { return REGION_US; }
 inline bool cloudLoginWithPassword(const char*, const char*) { return false; }
 inline bool cloudLoginRequestEmailCode(const char*)    { return false; }
 inline bool cloudLoginSubmitCode(const char*)          { return false; }

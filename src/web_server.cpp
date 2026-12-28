@@ -253,6 +253,16 @@ static void handleRoot() {
 }
 
 // Save printer settings only (no restart — reinit MQTT)
+static void reconnectSlots(uint8_t mask) {
+  for (uint8_t i = 0; i < MAX_ACTIVE_PRINTERS; i++)
+    if (mask & (1 << i)) initBambuMqttSlot(i);
+}
+
+static CloudRegion regionArg() {
+  const String r = server.arg("region");
+  return r == "cn" ? REGION_CN : (r == "eu" ? REGION_EU : REGION_US);
+}
+
 static void handleSavePrinter() {
   // Free any active SSDP scan sockets before we reinit networking below.
   ssdpStopScan();
@@ -283,13 +293,7 @@ static void handleSavePrinter() {
     else cfg.mode = CONN_LOCAL;
   }
 
-  // Cloud region
-  if (server.hasArg("region")) {
-    String rg = server.arg("region");
-    if (rg == "eu") cfg.region = REGION_EU;
-    else if (rg == "cn") cfg.region = REGION_CN;
-    else cfg.region = REGION_US;
-  }
+  if (server.hasArg("region")) cfg.region = regionArg();
 
   bool tokenStoreFailed = false;
   if (isCloudMode(cfg.mode)) {
@@ -348,7 +352,8 @@ static void handleSavePrinter() {
   savePrinterConfig(slot);
 
   // Reinit only the edited slot - the other printer's connection and live
-  // display state stay untouched.
+  // display state stay untouched. Unless the account's region moved.
+  if (isCloudMode(cfg.mode)) reconnectSlots(setAccountRegion(cfg.region) & ~(1 << slot));
   initBambuMqttSlot(slot);
 
   if (warnings.length() > 0) {
@@ -1089,11 +1094,7 @@ static void handleCloudPrinters() {
     return;
   }
 
-  CloudRegion region = printers[0].config.region;
-  if (server.hasArg("region")) {
-    String r = server.arg("region");
-    region = (r == "cn") ? REGION_CN : (r == "eu" ? REGION_EU : REGION_US);
-  }
+  const CloudRegion region = server.hasArg("region") ? regionArg() : accountRegion();
 
   mqttMakeRoom();
   String response;
@@ -1104,6 +1105,8 @@ static void handleCloudPrinters() {
       snprintf(msg, sizeof(msg), "Bambu refused the request (HTTP %d) - the token may have expired.", code);
     else if (code > 0)
       snprintf(msg, sizeof(msg), "Bambu answered HTTP %d. Try again in a minute.", code);
+    else if (code == CLOUD_REPLY_TOO_BIG)
+      strlcpy(msg, "The printer list is too long for this device. Type the serial number instead.", sizeof(msg));
     else
       snprintf(msg, sizeof(msg), "Could not reach Bambu (TLS error -0x%04X, free block %u B). Try again in a minute.",
                (unsigned)-cloudLastTlsError(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
@@ -1157,6 +1160,7 @@ static void handleCloudPrinters() {
 // Signing in mints a fresh token, so every cloud slot needs its userId derived
 // again - it is part of the MQTT topic.
 static void refreshCloudUserIds() {
+  const uint8_t moved = setAccountRegion(cloudLoginRegion());   // where the token comes from
   char tokenBuf[1200];
   if (!loadCloudToken(tokenBuf, sizeof(tokenBuf))) return;
 
@@ -1168,6 +1172,7 @@ static void refreshCloudUserIds() {
     }
   }
   saveSettings();
+  reconnectSlots(moved);
   mqttTokenChanged();
 }
 
@@ -1214,6 +1219,7 @@ static void sendCloudLoginError(const char* message) {
 }
 
 static void handleCloudLoginStart() {
+  cloudLoginSetRegion(server.hasArg("region") ? regionArg() : accountRegion());
   mqttMakeRoom();
   String email = server.arg("email");
   email.trim();
@@ -1349,7 +1355,8 @@ static void handlePrinterConfig() {
   doc["name"] = cfg.name;
   doc["ip"] = cfg.ip;
   doc["serial"] = cfg.serial;
-  doc["region"] = cfg.region == REGION_EU ? "eu" : (cfg.region == REGION_CN ? "cn" : "us");
+  const CloudRegion region = cfg.serial[0] ? cfg.region : accountRegion();   // an empty slot shows the account's
+  doc["region"] = region == REGION_EU ? "eu" : (region == REGION_CN ? "cn" : "us");
   doc["connected"] = st.connected;
   doc["configured"] = isPrinterConfigured(slot);
   // Per-fan capability flags derived from device.airduct.parts[] (only the

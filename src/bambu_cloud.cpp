@@ -41,6 +41,32 @@ static void setCloudHeaders(HTTPClient& http) {
   http.addHeader("Accept", "application/json");
 }
 
+// String sink that refuses to grow past a cap - writeToStream() decodes chunked
+// replies too, which getSize() cannot bound (it reports -1 for those).
+class CappedSink : public Stream {
+ public:
+  explicit CappedSink(size_t cap) : cap_(cap) { body.reserve(4096); }
+  String body;
+  bool over = false;
+  size_t write(uint8_t c) override {
+    if (body.length() >= cap_ || !body.concat((char)c)) { over = true; return 0; }
+    return 1;
+  }
+  size_t write(const uint8_t* b, size_t n) override {
+    // concat() fails on OOM: report it, or a truncated body would parse as JSON.
+    if (body.length() + n > cap_ || !body.concat((const char*)b, n)) { over = true; return 0; }
+    return n;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+ private:
+  size_t cap_;
+};
+
+static const size_t CLOUD_REPLY_CAP = 32768;   // room for about 50 printers
+
 static int s_lastHttp = 0, s_lastTls = 0;   // last request, for the portal's error text
 int cloudLastHttpCode() { return s_lastHttp; }
 int cloudLastTlsError() { return s_lastTls; }
@@ -64,7 +90,13 @@ static int httpsGet(const char* url, const char* token, String& response) {
       setCloudHeaders(http);
       http.addHeader("Authorization", String("Bearer ") + token);
       httpCode = http.GET();
-      if (httpCode > 0) response = http.getString();
+      if (httpCode > 0) {
+        CappedSink sink(CLOUD_REPLY_CAP);
+        const int wrote = http.writeToStream(&sink);
+        if (sink.over)      httpCode = CLOUD_REPLY_TOO_BIG;
+        else if (wrote < 0) httpCode = wrote;          // cut off half way
+        else                response = sink.body;
+      }
     }
     http.end();
   }
@@ -177,30 +209,6 @@ bool cloudFetchUserId(const char* token, char* userId, size_t len, CloudRegion r
 //  a serial off a label - a wrong serial connects happily and then shows no
 //  data, which is the single most common cloud misconfiguration.
 // ---------------------------------------------------------------------------
-// String sink that refuses to grow past a cap - writeToStream() decodes chunked
-// replies too, which getSize() cannot bound (it reports -1 for those).
-class CappedSink : public Stream {
- public:
-  explicit CappedSink(size_t cap) : cap_(cap) { body.reserve(4096); }
-  String body;
-  bool over = false;
-  size_t write(uint8_t c) override {
-    if (body.length() >= cap_ || !body.concat((char)c)) { over = true; return 0; }
-    return 1;
-  }
-  size_t write(const uint8_t* b, size_t n) override {
-    // concat() fails on OOM: report it, or a truncated body would parse as JSON.
-    if (body.length() + n > cap_ || !body.concat((const char*)b, n)) { over = true; return 0; }
-    return n;
-  }
-  int available() override { return 0; }
-  int read() override { return -1; }
-  int peek() override { return -1; }
-  void flush() override {}
- private:
-  size_t cap_;
-};
-
 bool cloudFetchPlateThumbUrl(const char* token, CloudRegion region, const char* taskId,
                              int plateIdx, char* url, size_t urlLen) {
   url[0] = '\0';

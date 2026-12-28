@@ -1496,6 +1496,29 @@ bool loadSlotVersionNote(const char* label, char* buf, size_t bufLen) {
 //  exists to re-run sign-in when the token expires; accounts with 2FA cannot
 //  use it, and the sign-in code deletes it when it discovers that.
 // ---------------------------------------------------------------------------
+CloudRegion accountRegion() {
+  for (uint8_t i = 0; i < MAX_PRINTERS; i++)
+    if (isCloudMode(printers[i].config.mode) && printers[i].config.serial[0]) return printers[i].config.region;
+  return printers[0].config.region;
+}
+
+uint8_t setAccountRegion(CloudRegion region) {
+  uint8_t moved = 0;
+  bool any = false;
+  for (uint8_t i = 0; i < MAX_PRINTERS; i++) any = any || printers[i].config.serial[0];
+  for (uint8_t i = 0; i < MAX_PRINTERS; i++) {
+    PrinterConfig& cfg = printers[i].config;
+    // Signed in before the first printer is set up: slot 0 remembers it.
+    if (!cfg.serial[0] && (any || i > 0)) continue;
+    if (cfg.region == region) continue;
+    // US and EU share their servers, only China is apart.
+    if (isCloudMode(cfg.mode) && (cfg.region == REGION_CN) != (region == REGION_CN)) moved |= 1 << i;
+    cfg.region = region;
+    savePrinterConfig(i);
+  }
+  return moved;
+}
+
 void saveCloudEmail(const char* email) {
   prefs.begin(NVS_NAMESPACE, false);
   prefs.putString("cl_email", email);
