@@ -4,7 +4,7 @@
 // =============================================================================
 //  Firmware version
 // =============================================================================
-#define FW_VERSION          "v3.9.5"
+#define FW_VERSION          "v3.9.6"
 
 // Sent on every Bambu cloud HTTPS call. Rule of this project: always our own
 // name, never another client's, also when a request is refused (#206).
