@@ -47,14 +47,13 @@ class CappedSink : public Stream {
  public:
   explicit CappedSink(size_t cap) : cap_(cap) { body.reserve(4096); }
   String body;
-  bool over = false;
-  size_t write(uint8_t c) override {
-    if (body.length() >= cap_ || !body.concat((char)c)) { over = true; return 0; }
-    return 1;
-  }
+  bool over = false;    // body is incomplete
+  bool noMem = false;   // ... because memory ran out, not because of the cap
+  size_t write(uint8_t c) override { return write(&c, 1); }
   size_t write(const uint8_t* b, size_t n) override {
     // concat() fails on OOM: report it, or a truncated body would parse as JSON.
-    if (body.length() + n > cap_ || !body.concat((const char*)b, n)) { over = true; return 0; }
+    if (body.length() + n > cap_) { over = true; return 0; }
+    if (!body.concat((const char*)b, n)) { over = noMem = true; return 0; }
     return n;
   }
   int available() override { return 0; }
@@ -90,12 +89,15 @@ static int httpsGet(const char* url, const char* token, String& response) {
       setCloudHeaders(http);
       http.addHeader("Authorization", String("Bearer ") + token);
       httpCode = http.GET();
-      if (httpCode > 0) {
+      if (httpCode == 200) {   // nobody reads the body of an error
         CappedSink sink(CLOUD_REPLY_CAP);
+        const int size = http.getSize();   // -1 = chunked
+        if (size > 0 && size <= (int)CLOUD_REPLY_CAP) sink.body.reserve(size);
         const int wrote = http.writeToStream(&sink);
-        if (sink.over)      httpCode = CLOUD_REPLY_TOO_BIG;
+        if (sink.noMem)     httpCode = CLOUD_REPLY_NO_MEMORY;
+        else if (sink.over) httpCode = CLOUD_REPLY_TOO_BIG;
         else if (wrote < 0) httpCode = wrote;          // cut off half way
-        else                response = sink.body;
+        else                response = std::move(sink.body);   // no second copy in memory
       }
     }
     http.end();

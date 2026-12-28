@@ -466,9 +466,10 @@ void recordBootSlotVersion();
 bool loadSlotVersionNote(const char* label, char* buf, size_t bufLen);
 
 // Server region of the signed-in account. There is one token, so there is one
-// region: every configured printer carries the same value.
+// region: every cloud printer carries the same value.
 CloudRegion accountRegion();
-// Returns a bit per slot whose broker changed and has to reconnect.
+CloudRegion slotRegion(uint8_t slot);   // the slot's own, or the account's if it is no cloud printer yet
+// Stores it, also without any printer. Returns a bit per slot whose broker changed.
 uint8_t setAccountRegion(CloudRegion region);
 
 void saveCloudEmail(const char* email);

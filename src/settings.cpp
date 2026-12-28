@@ -1496,23 +1496,36 @@ bool loadSlotVersionNote(const char* label, char* buf, size_t bufLen) {
 //  exists to re-run sign-in when the token expires; accounts with 2FA cannot
 //  use it, and the sign-in code deletes it when it discovers that.
 // ---------------------------------------------------------------------------
+static CloudRegion storedAccountRegion() {
+  prefs.begin(NVS_NAMESPACE, true);
+  const uint8_t r = prefs.getUChar("cl_region", REGION_US);
+  prefs.end();
+  return r <= REGION_CN ? (CloudRegion)r : REGION_US;
+}
+
 CloudRegion accountRegion() {
   for (uint8_t i = 0; i < MAX_PRINTERS; i++)
     if (isCloudMode(printers[i].config.mode) && printers[i].config.serial[0]) return printers[i].config.region;
-  return printers[0].config.region;
+  return storedAccountRegion();
+}
+
+CloudRegion slotRegion(uint8_t slot) {
+  const PrinterConfig& cfg = printers[slot].config;
+  return isCloudMode(cfg.mode) && cfg.serial[0] ? cfg.region : accountRegion();
 }
 
 uint8_t setAccountRegion(CloudRegion region) {
+  if (storedAccountRegion() != region) {
+    prefs.begin(NVS_NAMESPACE, false);
+    prefs.putUChar("cl_region", region);
+    prefs.end();
+  }
   uint8_t moved = 0;
-  bool any = false;
-  for (uint8_t i = 0; i < MAX_PRINTERS; i++) any = any || printers[i].config.serial[0];
   for (uint8_t i = 0; i < MAX_PRINTERS; i++) {
     PrinterConfig& cfg = printers[i].config;
-    // Signed in before the first printer is set up: slot 0 remembers it.
-    if (!cfg.serial[0] && (any || i > 0)) continue;
-    if (cfg.region == region) continue;
+    if (!isCloudMode(cfg.mode) || cfg.region == region) continue;
     // US and EU share their servers, only China is apart.
-    if (isCloudMode(cfg.mode) && (cfg.region == REGION_CN) != (region == REGION_CN)) moved |= 1 << i;
+    if ((cfg.region == REGION_CN) != (region == REGION_CN)) moved |= 1 << i;
     cfg.region = region;
     savePrinterConfig(i);
   }

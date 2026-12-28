@@ -81,9 +81,9 @@ static bool resolvePlaceholder(const char* name, String& out) {
   if (strcmp(name, "PNAME") == 0)           { setHtmlEscaped(out, cfg.name); return true; }
   if (strcmp(name, "IP") == 0)              { setHtmlEscaped(out, cfg.ip); return true; }
   if (strcmp(name, "SERIAL") == 0)          { setHtmlEscaped(out, cfg.serial); return true; }
-  if (strcmp(name, "REGION_US") == 0)       { out = cfg.region == REGION_US ? "selected" : ""; return true; }
-  if (strcmp(name, "REGION_EU") == 0)       { out = cfg.region == REGION_EU ? "selected" : ""; return true; }
-  if (strcmp(name, "REGION_CN") == 0)       { out = cfg.region == REGION_CN ? "selected" : ""; return true; }
+  if (strcmp(name, "REGION_US") == 0)       { out = slotRegion(0) == REGION_US ? "selected" : ""; return true; }
+  if (strcmp(name, "REGION_EU") == 0)       { out = slotRegion(0) == REGION_EU ? "selected" : ""; return true; }
+  if (strcmp(name, "REGION_CN") == 0)       { out = slotRegion(0) == REGION_CN ? "selected" : ""; return true; }
   if (strcmp(name, "CLOUD_STATUS") == 0) {
     char tokenBuf[32];
     if (!loadCloudToken(tokenBuf, sizeof(tokenBuf))) { out = "No token set"; return true; }

@@ -100,6 +100,7 @@
 #define BAMBU_PUSHALL_INITIAL_DELAY 2000    // wait 2s after connect
 #define BAMBU_CLOUD_IDLE_PUSHALL_INTERVAL 300000 // cloud: poll full status every 5 min while NOT printing, to catch a cloud-dropped IDLE->RUNNING delta. Safe: stricter than the 2-min recovery throttle, far above the ~30s LAN cadence that risks access_denied, within the documented >=5-min pushall guidance.
 #define BAMBU_MIN_FREE_HEAP         40000   // min heap for TLS allocation
+#define BAMBU_YIELD_RETRY_MS        5000    // after stepping aside for a cloud request: at least this long between two connects
 #define BAMBU_TLS_FREE_BLOCK        60000   // a second TLS session next to MQTT needs about this in one piece
 #define BAMBU_KEEPALIVE             60
 #define BAMBU_CLOUD_KEEPALIVE       30      // cloud: longer than LAN to tolerate internet jitter

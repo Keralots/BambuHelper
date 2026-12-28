@@ -258,9 +258,31 @@ static void reconnectSlots(uint8_t mask) {
     if (mask & (1 << i)) initBambuMqttSlot(i);
 }
 
-static CloudRegion regionArg() {
+static CloudRegion regionArg(CloudRegion fallback) {
   const String r = server.arg("region");
-  return r == "cn" ? REGION_CN : (r == "eu" ? REGION_EU : REGION_US);
+  return r == "us" ? REGION_US : r == "eu" ? REGION_EU : r == "cn" ? REGION_CN : fallback;
+}
+
+// The stored token belongs to one account: its region and user id go to every
+// cloud printer. Returns a bit per slot that has to reconnect.
+static uint8_t adoptAccount(CloudRegion region) {
+  uint8_t moved = setAccountRegion(region);
+  char token[1200];
+  if (!loadCloudToken(token, sizeof(token))) return moved;
+  char uid[sizeof(PrinterConfig::cloudUserId)] = "";
+  if (!cloudExtractUserId(token, uid, sizeof(uid))) {
+    uid[0] = 0;
+    mqttMakeRoom();
+    if (!cloudFetchUserId(token, uid, sizeof(uid), region)) return moved;
+  }
+  for (uint8_t i = 0; i < MAX_PRINTERS; i++) {
+    PrinterConfig& cfg = printers[i].config;
+    if (!isCloudMode(cfg.mode) || strcmp(cfg.cloudUserId, uid) == 0) continue;
+    strlcpy(cfg.cloudUserId, uid, sizeof(cfg.cloudUserId));
+    savePrinterConfig(i);
+    moved |= 1 << i;
+  }
+  return moved;
 }
 
 static void handleSavePrinter() {
@@ -287,15 +309,15 @@ static void handleSavePrinter() {
 #endif
 
   PrinterConfig& cfg = printers[slot].config;
+  const CloudRegion regionBefore = slotRegion(slot);
   if (server.hasArg("connmode")) {
     String cm = server.arg("connmode");
     if (cm == "cloud_all") cfg.mode = CONN_CLOUD_ALL;
     else cfg.mode = CONN_LOCAL;
   }
 
-  if (server.hasArg("region")) cfg.region = regionArg();
-
   bool tokenStoreFailed = false;
+  uint8_t moved = 0;
   if (isCloudMode(cfg.mode)) {
     if (server.hasArg("serial")) strlcpy(cfg.serial, server.arg("serial").c_str(), sizeof(cfg.serial));
     if (server.hasArg("pname")) { strlcpy(cfg.name, server.arg("pname").c_str(), sizeof(cfg.name)); utf8TrimPartial(cfg.name); }
@@ -304,13 +326,8 @@ static void handleSavePrinter() {
       tokenStoreFailed = !saveCloudToken(server.arg("token").c_str());
       if (!tokenStoreFailed) mqttTokenChanged();
     }
-    // Extract userId from stored token
-    char tokenBuf[1200];
-    if (loadCloudToken(tokenBuf, sizeof(tokenBuf))) {
-      if (!cloudExtractUserId(tokenBuf, cfg.cloudUserId, sizeof(cfg.cloudUserId))) {
-        cloudFetchUserId(tokenBuf, cfg.cloudUserId, sizeof(cfg.cloudUserId), cfg.region);
-      }
-    }
+    // The old token stays when the new one could not be stored, and so does its region.
+    moved = adoptAccount(tokenStoreFailed ? regionBefore : regionArg(regionBefore));
   } else {
     if (server.hasArg("pname")) { strlcpy(cfg.name, server.arg("pname").c_str(), sizeof(cfg.name)); utf8TrimPartial(cfg.name); }
     if (server.hasArg("ip"))     strlcpy(cfg.ip, server.arg("ip").c_str(), sizeof(cfg.ip));
@@ -352,8 +369,8 @@ static void handleSavePrinter() {
   savePrinterConfig(slot);
 
   // Reinit only the edited slot - the other printer's connection and live
-  // display state stay untouched. Unless the account's region moved.
-  if (isCloudMode(cfg.mode)) reconnectSlots(setAccountRegion(cfg.region) & ~(1 << slot));
+  // display state stay untouched. Unless the account or its region changed.
+  reconnectSlots(moved & ~(1 << slot));
   initBambuMqttSlot(slot);
 
   if (warnings.length() > 0) {
@@ -375,7 +392,9 @@ static void handleClearPrinter() {
   if (server.hasArg("slot")) slot = server.arg("slot").toInt();
   if (slot >= MAX_ACTIVE_PRINTERS) slot = 0;
 
+  const CloudRegion region = accountRegion();
   clearPrinterConfig(slot);
+  setAccountRegion(region);   // outlives the last cloud printer
   initBambuMqttSlot(slot);  // slot now unconfigured -> disconnects + clears state
 
   if (rotState.displayIndex == slot) {
@@ -1094,7 +1113,7 @@ static void handleCloudPrinters() {
     return;
   }
 
-  const CloudRegion region = server.hasArg("region") ? regionArg() : accountRegion();
+  const CloudRegion region = regionArg(accountRegion());
 
   mqttMakeRoom();
   String response;
@@ -1105,6 +1124,8 @@ static void handleCloudPrinters() {
       snprintf(msg, sizeof(msg), "Bambu refused the request (HTTP %d) - the token may have expired.", code);
     else if (code > 0)
       snprintf(msg, sizeof(msg), "Bambu answered HTTP %d. Try again in a minute.", code);
+    else if (code == CLOUD_REPLY_NO_MEMORY)
+      strlcpy(msg, "Not enough free memory for the printer list. Type the serial number instead.", sizeof(msg));
     else if (code == CLOUD_REPLY_TOO_BIG)
       strlcpy(msg, "The printer list is too long for this device. Type the serial number instead.", sizeof(msg));
     else
@@ -1160,19 +1181,7 @@ static void handleCloudPrinters() {
 // Signing in mints a fresh token, so every cloud slot needs its userId derived
 // again - it is part of the MQTT topic.
 static void refreshCloudUserIds() {
-  const uint8_t moved = setAccountRegion(cloudLoginRegion());   // where the token comes from
-  char tokenBuf[1200];
-  if (!loadCloudToken(tokenBuf, sizeof(tokenBuf))) return;
-
-  for (uint8_t i = 0; i < MAX_PRINTERS; i++) {
-    PrinterConfig& cfg = printers[i].config;
-    if (!isCloudMode(cfg.mode)) continue;
-    if (!cloudExtractUserId(tokenBuf, cfg.cloudUserId, sizeof(cfg.cloudUserId))) {
-      cloudFetchUserId(tokenBuf, cfg.cloudUserId, sizeof(cfg.cloudUserId), cfg.region);
-    }
-  }
-  saveSettings();
-  reconnectSlots(moved);
+  reconnectSlots(adoptAccount(cloudLoginRegion()));   // where the token comes from
   mqttTokenChanged();
 }
 
@@ -1219,8 +1228,6 @@ static void sendCloudLoginError(const char* message) {
 }
 
 static void handleCloudLoginStart() {
-  cloudLoginSetRegion(server.hasArg("region") ? regionArg() : accountRegion());
-  mqttMakeRoom();
   String email = server.arg("email");
   email.trim();
   if (email.length() == 0) {
@@ -1235,7 +1242,11 @@ static void handleCloudLoginStart() {
     return;
   }
 
+  // Only a request that really starts a sign-in may touch the region: another
+  // one may be waiting for its code.
   if (server.arg("mode") == "code") {
+    cloudLoginSetRegion(regionArg(accountRegion()));
+    mqttMakeRoom();
     cloudLoginRequestEmailCode(email.c_str());
     sendCloudLoginState();
     return;
@@ -1254,6 +1265,8 @@ static void handleCloudLoginStart() {
     return;
   }
 
+  cloudLoginSetRegion(regionArg(accountRegion()));
+  mqttMakeRoom();
   cloudLoginWithPassword(email.c_str(), password.c_str());
 
   if (cloudLoginState() == CLOUD_LOGIN_OK) {
@@ -1355,7 +1368,7 @@ static void handlePrinterConfig() {
   doc["name"] = cfg.name;
   doc["ip"] = cfg.ip;
   doc["serial"] = cfg.serial;
-  const CloudRegion region = cfg.serial[0] ? cfg.region : accountRegion();   // an empty slot shows the account's
+  const CloudRegion region = slotRegion(slot);
   doc["region"] = region == REGION_EU ? "eu" : (region == REGION_CN ? "cn" : "us");
   doc["connected"] = st.connected;
   doc["configured"] = isPrinterConfigured(slot);

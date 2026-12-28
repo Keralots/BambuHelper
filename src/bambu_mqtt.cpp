@@ -36,6 +36,7 @@ struct MqttConn {
   uint16_t consecutiveFails;  // for exponential backoff
   uint8_t authRefusals;       // cloud: CONNACK 4/5 in a row, i.e. a dead token
   unsigned long retryDelayMs; // cloud: wait before the next attempt, drawn once per failure
+  bool yielded;               // a live session we closed ourselves, see mqttMakeRoom()
   bool printerUnreachable;    // LAN TCP probe failed: printer off, probe on a flat interval
   unsigned long disconnectSince;  // grace period before showing "connecting" screen
   bool wasConnected;              // track connected->disconnected transitions for logging
@@ -1959,12 +1960,14 @@ static void reconnectConn(MqttConn& c) {
   }
   // Powered-off printer: the TCP probe never reaches a broker, so no backoff
   if (c.printerUnreachable) interval = BAMBU_OFFLINE_PROBE_MS;
+  if (c.yielded) interval = BAMBU_YIELD_RETRY_MS;
 
   // First attempt is immediate; subsequent attempts respect the interval
   if (c.diag.lastAttemptMs && now - c.lastReconnectAttempt < interval) return;
 
   c.diag.lastAttemptMs = now;
   c.lastReconnectAttempt = now;
+  c.yielded = false;
   c.retryDelayMs = BAMBU_CLOUD_RETRY_BASE_MS;   // for the exits below that count no failure
 
   MQTT_LOG("[%d] === reconnect (attempts=%u probes=%u fails=%u, interval=%lus) [%s] ===",
@@ -2162,7 +2165,8 @@ static void handleConn(MqttConn& c) {
     if (c.disconnectSince == 0) {
       c.disconnectSince = millis();
     }
-    if (s.connected && millis() - c.disconnectSince < 3000) {
+    const bool back = c.yielded && millis() - c.lastReconnectAttempt >= BAMBU_YIELD_RETRY_MS;
+    if (!back && s.connected && millis() - c.disconnectSince < 3000) {
       return;  // still within grace period, skip reconnect
     }
     s.connected = false;
@@ -2500,6 +2504,7 @@ static void initConnSlot(uint8_t i) {
   c.consecutiveFails = 0;
   c.authRefusals = 0;
   c.retryDelayMs = 0;
+  c.yielded = false;
   c.printerUnreachable = false;
   c.disconnectSince = 0;
   c.wasConnected = false;
@@ -2619,17 +2624,24 @@ static void resetSlotBackoff(uint8_t slot) {
 }
 
 void mqttMakeRoom() {
-  if (heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= BAMBU_TLS_FREE_BLOCK) return;
-  for (uint8_t i = 0; i < MAX_ACTIVE_PRINTERS; i++) {
-    MqttConn& c = conns[i];
-    if (!c.active || !c.tls) continue;
-    MQTT_LOG("[%d] released to make room for a cloud request", i);
-    if (c.mqtt && c.mqtt->connected()) c.mqtt->disconnect();
-    releaseClients(c);
-    // Our own doing, not a failure: back within seconds, the printer's state stays.
-    c.wasConnected = false;
-    c.lastReconnectAttempt = millis();
-    c.retryDelayMs = 1000;
+  // Dead sessions go first, one with a running print last, and only as many as needed.
+  for (uint8_t pass = 0; pass < 3; pass++) {
+    for (uint8_t i = 0; i < MAX_ACTIVE_PRINTERS; i++) {
+      if (heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= BAMBU_TLS_FREE_BLOCK) return;
+      MqttConn& c = conns[i];
+      if (!c.active || !c.tls) continue;
+      const bool live = c.mqtt && c.mqtt->connected();
+      if (pass != (!live ? 0 : printers[i].state.printing ? 2 : 1)) continue;
+      MQTT_LOG("[%d] released to make room for a cloud request (live=%d)", i, live);
+      if (live) {
+        // Our own doing, not a failure: straight back, the printer's state stays.
+        // A session that was down already keeps its wait and its failure count.
+        c.mqtt->disconnect();
+        c.wasConnected = false;
+        c.yielded = true;
+      }
+      releaseClients(c);
+    }
   }
 }
 
