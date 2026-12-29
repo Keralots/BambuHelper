@@ -35,6 +35,7 @@
 #include "core_compat.h"
 #ifdef ENABLE_OTA_AUTO
 #include "fw_install.h"
+#include "coproc_update.h"
 #include <WiFiClientSecure.h>
 #endif
 
@@ -2126,7 +2127,7 @@ static const char REPARTITION_HINT[] =
 static volatile bool otaMqttReinitPending = false;
 
 // Online update (the device downloads a GitHub release itself, fw_install.cpp)
-#ifdef ENABLE_OTA_AUTO
+#if HAS_ONLINE_INSTALL
 static volatile bool otaAutoInProgress = false;
 static volatile int  otaAutoProgress   = 0;
 
@@ -2145,7 +2146,7 @@ static bool otaUploadDone = false;   // this upload arrived whole and is activat
 
 // An update is being written, or a finished one waits for its restart.
 static bool otaBusy() {
-#ifdef ENABLE_OTA_AUTO
+#if HAS_ONLINE_INSTALL
   if (otaAutoInProgress) return true;
 #endif
   return otaInProgress || pendingRestartAt;
@@ -2620,8 +2621,8 @@ static void handleSettingsImportFinish() {
 // ---------------------------------------------------------------------------
 //  Online update: FreeRTOS task around fwInstallRelease()
 // ---------------------------------------------------------------------------
-#ifdef ENABLE_OTA_AUTO
-struct OtaJob { String tag, sha256; };
+#if HAS_ONLINE_INSTALL
+struct OtaJob { String tag, sha256; };   // no tag = the firmware of the WiFi chip
 
 // Returns normally: vTaskDelete() never unwinds, so everything must be gone before it.
 static void otaAutoRun(OtaJob* job) {
@@ -2634,20 +2635,30 @@ static void otaAutoRun(OtaJob* job) {
   compatCore0Wdt(false);
 
   String err;
-  const bool ok = fwInstallRelease(job->tag, job->sha256, [](uint32_t done, uint32_t total) {
-    otaAutoProgress = (int)((uint64_t)done * 100 / total);
-  }, err);
+  bool ok = false;
+  const bool wifiChip = !job->tag.length();
+  auto progress = [](uint32_t done, uint32_t total) { otaAutoProgress = (int)((uint64_t)done * 100 / total); };
+#if WIFI_VIA_COPROCESSOR
+  if (wifiChip) ok = coprocInstall(progress, err);
+#endif
+#ifdef ENABLE_OTA_AUTO
+  if (!wifiChip) ok = fwInstallRelease(job->tag, job->sha256, progress, err);
+#endif
   delete job;
 
   if (ok) {
     otaAutoProgress = 100;
     setOtaAutoStatus("done");
     Serial.println("OTA auto: success, scheduling restart");
-    scheduleRestart(4000);  // let JS poller detect "done" before reboot
+    // Let the JS poller detect "done" before the reboot. After a WiFi chip update
+    // there is no network to tell it anyway.
+    scheduleRestart(wifiChip ? 1500 : 4000);
   } else {
     Serial.printf("OTA auto: failed: %s\n", err.c_str());
-    const uint8_t code = Update.getError();
-    if ((code == UPDATE_ERROR_SIZE || code == UPDATE_ERROR_SPACE) && isUnderPartitioned())
+    const uint8_t code = wifiChip ? UPDATE_ERROR_OK : Update.getError();
+    if (wifiChip)
+      err += ". Restart the device and try again.";
+    else if ((code == UPDATE_ERROR_SIZE || code == UPDATE_ERROR_SPACE) && isUnderPartitioned())
       err += REPARTITION_HINT;
     else
       err += ". Try again, or use Manual download and Manual update.";
@@ -2664,23 +2675,7 @@ static void otaAutoTaskFn(void* param) {
   vTaskDelete(nullptr);
 }
 
-static void handleOtaAuto() {
-  if (otaBusy()) {
-    server.send(409, "application/json", "{\"error\":\"Update already in progress\"}");
-    return;
-  }
-
-  // The page looked both up on GitHub; the address is built here, so nothing but
-  // a release of this project can be asked for.
-  const String tag = server.arg("version"), sha = server.arg("sha256");
-  bool valid = tag.length() >= 4 && tag.length() <= 24 && tag[0] == 'v' && sha.length() == 64;
-  for (char c : tag) valid = valid && (isalnum((unsigned char)c) || c == '.' || c == '-');
-  for (char c : sha) valid = valid && isxdigit((unsigned char)c);
-  if (!valid) {
-    server.send(400, "application/json", "{\"error\":\"Unknown version\"}");
-    return;
-  }
-
+static void startOtaJob(const String& tag, const String& sha) {
   disconnectBambuMqtt();
 
   otaAutoInProgress = true;
@@ -2704,6 +2699,48 @@ static void handleOtaAuto() {
   server.send(200, "application/json", "{\"status\":\"started\"}");
 }
 
+static bool otaRefuseWhileBusy() {
+  if (!otaBusy()) return false;
+  server.send(409, "application/json", "{\"error\":\"Update already in progress\"}");
+  return true;
+}
+
+#if WIFI_VIA_COPROCESSOR
+static void handleWifiChip() {
+  char installed[24], expected[24];
+  coprocVersions(installed, expected, sizeof(installed));
+  server.send(200, "application/json", String("{\"installed\":\"") + installed + "\",\"expected\":\"" + expected + "\"}");
+}
+
+static void handleWifiChipUpdate() {
+  if (otaRefuseWhileBusy()) return;
+  if (!isWiFiConnected() || isAPMode()) {
+    server.send(409, "application/json", "{\"error\":\"The download needs a WiFi connection\"}");
+    return;
+  }
+  startOtaJob("", "");
+}
+#endif
+
+#ifdef ENABLE_OTA_AUTO
+static void handleOtaAuto() {
+  if (otaRefuseWhileBusy()) return;
+
+  // The page looked both up on GitHub; the address is built here, so nothing but
+  // a release of this project can be asked for.
+  const String tag = server.arg("version"), sha = server.arg("sha256");
+  bool valid = tag.length() >= 4 && tag.length() <= 24 && tag[0] == 'v' && sha.length() == 64;
+  for (char c : tag) valid = valid && (isalnum((unsigned char)c) || c == '.' || c == '-');
+  for (char c : sha) valid = valid && isxdigit((unsigned char)c);
+  if (!valid) {
+    server.send(400, "application/json", "{\"error\":\"Unknown version\"}");
+    return;
+  }
+
+  startOtaJob(tag, sha);
+}
+#endif // ENABLE_OTA_AUTO
+
 bool        isOtaAutoInProgress() { return otaAutoInProgress; }
 int         getOtaAutoProgress()  { return otaAutoProgress; }
 const char* getOtaAutoStatus() {       // loop task only: the copy is shared
@@ -2723,7 +2760,7 @@ static void handleOtaStatus() {
   serializeJson(doc, json);
   server.send(200, "application/json", json);
 }
-#endif // ENABLE_OTA_AUTO
+#endif // HAS_ONLINE_INSTALL
 
 static int8_t otaUploadPct = -1;
 int otaUploadProgress() { return otaUploadPct; }
@@ -3070,6 +3107,12 @@ void initWebServer() {
   onG("/ota/rollback", HTTP_POST, handleOtaRollback);
 #ifdef ENABLE_OTA_AUTO
   onG("/ota/auto", HTTP_POST, handleOtaAuto);
+#endif
+#if WIFI_VIA_COPROCESSOR
+  onG("/wifichip", HTTP_GET, handleWifiChip);
+  onG("/wifichip/update", HTTP_POST, handleWifiChipUpdate);
+#endif
+#if HAS_ONLINE_INSTALL
   onG("/ota/status", HTTP_GET, handleOtaStatus);
 #endif
   server.onNotFound(handleNotFound);

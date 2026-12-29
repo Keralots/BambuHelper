@@ -1340,6 +1340,24 @@ R"rawliteral(
     </div>
   </div>
 
+)rawliteral"
+#if WIFI_VIA_COPROCESSOR
+R"rawliteral(
+  <div class="card" id="wifiChipCard">
+    <div class="card-head"><div><h3>WiFi chip firmware</h3><p>WiFi runs on a second chip, an ESP32-C6, with a firmware of its own.</p></div></div>
+    <dl class="kv">
+      <dt>Installed</dt><dd id="wcInstalled">-</dd>
+      <dt>Made for this version</dt><dd id="wcExpected">-</dd>
+    </dl>
+    <div class="hint">Update it when WiFi is unreliable or the two versions differ. The file comes directly from Espressif, the maker of the chip, and takes about a minute. The device restarts by itself.</div>
+    <div class="action-bar">
+      <button type="button" class="btn btn-primary" id="wcBtn" style="display:none" onclick="wifiChipUpdate()">Update WiFi chip</button>
+    </div>
+    <div id="wcStatus" role="status" aria-live="polite" class="small" style="margin-top:var(--sp-2)"></div>
+  </div>
+)rawliteral"
+#endif
+R"rawliteral(
   <div class="card" id="secCard">
     <div class="card-head"><div><h3>Security</h3><p>Ask for a PIN before anyone on your network can open this page. <code>/status</code> stays open for integrations.</p></div></div>
     <div class="field"><label for="secMode">Portal access</label>
