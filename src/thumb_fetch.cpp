@@ -218,6 +218,28 @@ static uint32_t be32(const uint8_t* p) {
   return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
+static const uint32_t DARK_BELOW = 90;       // mean brightness that needs no help
+
+static int luma565(uint16_t c) {
+  return ((c >> 11) * 8 * 299 + (c >> 5 & 0x3F) * 4 * 587 + (c & 0x1F) * 8 * 114) / 1000;
+}
+
+// A dark model on a dark background: brighten it, the darker the more, and
+// widen its shading. Colours keep their hue, black turns grey.
+static void liftDark(uint16_t* px, uint32_t count, uint16_t bgRaw, int mean) {
+  const int k = ((int)DARK_BELOW - mean) * 256 / (int)DARK_BELOW;
+  uint8_t l5[32], l6[64];
+  auto lift = [k](int c) { return std::min(255, c + (c * 6 / 5 + 55) * k / 256); };
+  for (int i = 0; i < 32; i++) l5[i] = lift(i * 255 / 31) >> 3;
+  for (int i = 0; i < 64; i++) l6[i] = lift(i * 255 / 63) >> 2;
+  for (; count; count--, px++) {
+    if (*px == bgRaw) continue;
+    const uint16_t c = (uint16_t)(*px >> 8 | *px << 8);
+    const uint16_t o = (uint16_t)(l5[c >> 11] << 11 | l6[c >> 5 & 0x3F] << 5 | l5[c & 0x1F]);
+    *px = (uint16_t)(o >> 8 | o << 8);
+  }
+}
+
 static bool render(ThumbSlot& t, int16_t size, uint16_t bg) {
   const uint32_t w = be32(t.png + 16), h = be32(t.png + 20);     // IHDR
   if (w == 0 || h == 0 || w > 1024 || h > 1024) return false;
@@ -232,9 +254,10 @@ static bool render(ThumbSlot& t, int16_t size, uint16_t bg) {
   if (!ok) { big.deleteSprite(); return false; }
 
   // Object bounds: every pixel the transparent plate render left non-bg.
-  const uint16_t* px = (const uint16_t*)big.getBuffer();
+  uint16_t* px = (uint16_t*)big.getBuffer();
   const uint16_t bgRaw = (uint16_t)((bg >> 8) | (bg << 8));      // sprite stores swapped RGB565
   int32_t x0 = (int32_t)w, y0 = (int32_t)h, x1 = -1, y1 = -1;
+  uint32_t lit = 0, lumaSum = 0;
   for (uint32_t y = 0; y < h; y++) {
     const uint16_t* row = px + y * w;
     for (uint32_t x = 0; x < w; x++) {
@@ -243,8 +266,11 @@ static bool render(ThumbSlot& t, int16_t size, uint16_t bg) {
       if ((int32_t)x > x1) x1 = x;
       if ((int32_t)y < y0) y0 = y;
       y1 = y;
+      lumaSum += luma565((uint16_t)(row[x] >> 8 | row[x] << 8));
+      lit++;
     }
   }
+  if (lit && lumaSum / lit < DARK_BELOW && luma565(bg) < (int)DARK_BELOW) liftDark(px, w * h, bgRaw, lumaSum / lit);
   if (x1 < 0) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; }       // nothing found: whole image
 
   const float side = (float)std::max(x1 - x0 + 1, y1 - y0 + 1) * 1.08f + 2.0f;
