@@ -87,7 +87,9 @@ bool coprocInstall(void (*progress)(uint32_t, uint32_t), String& err) {
     if (!err.length()) err = done < total ? "the download stopped early" : "the WiFi chip rejected the file";
     return false;
   }
-  if (!hostedActivateUpdate()) { err = "the WiFi chip did not switch to the new firmware"; return false; }
+  // It may restart before it answers, so a missing answer proves nothing. The
+  // portal shows the installed version after the restart.
+  if (!hostedActivateUpdate()) Serial.println("WiFi chip update: no answer to the activation");
   return true;
 }
 

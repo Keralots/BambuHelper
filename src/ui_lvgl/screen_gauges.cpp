@@ -734,7 +734,7 @@ static void planSweep() {
   uint32_t at = lv_rand(100, 700);
   for (int i : order) {
     ui.lightAt[i] = at;
-    if (gaugeLit(ui.gauge[i])) at += lv_rand(80, 520);
+    at += gaugeLit(ui.gauge[i]) ? lv_rand(80, 520) : 60;   // it may light up during the sweep
   }
   ui.sweepRest = lv_rand(900, 2200);
   ui.sweepAt = lv_tick_get();

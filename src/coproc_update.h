@@ -9,7 +9,8 @@
 void coprocVersions(char* installed, char* expected, size_t len);
 
 // Download the matching firmware from Espressif and write it to the WiFi chip.
-// Blocks the caller. True = written and activated: WiFi is gone until a restart.
+// Blocks the caller. True = written, and the chip was told to start it: whether
+// it answered or not, WiFi needs a restart of this device now.
 bool coprocInstall(void (*progress)(uint32_t done, uint32_t total), String& err);
 #endif
 

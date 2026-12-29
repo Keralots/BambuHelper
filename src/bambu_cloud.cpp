@@ -246,9 +246,9 @@ bool cloudFetchPlateThumbUrl(const char* token, CloudRegion region, const char* 
   JsonDocument doc;
   if (deserializeJson(doc, body, DeserializationOption::Filter(filter))) return false;
   JsonArrayConst plates = doc["context"]["plates"].as<JsonArrayConst>();
-  const bool only = plateIdx == 0 && plates.size() == 1;   // plate unknown: never guess between several
+  if (plateIdx == 0 && plates.size() != 1) return false;   // plate unknown: never guess between several
   for (JsonObjectConst pl : plates) {
-    if (!only && pl["index"].as<int>() != plateIdx) continue;
+    if (plateIdx != 0 && pl["index"].as<int>() != plateIdx) continue;
     const char* u = pl["thumbnail"]["url"] | "";
     if (strncmp(u, "https://", 8) != 0 || strlen(u) >= urlLen) return false;
     strlcpy(url, u, urlLen);

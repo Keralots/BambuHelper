@@ -35,9 +35,9 @@
 #include "core_compat.h"
 #ifdef ENABLE_OTA_AUTO
 #include "fw_install.h"
-#include "coproc_update.h"
 #include <WiFiClientSecure.h>
 #endif
+#include "coproc_update.h"
 
 // Global WebServer instance. Defined here, referenced from src/web_template.cpp
 // via `extern WebServer server;` in include/web_template.h.
@@ -2622,7 +2622,7 @@ static void handleSettingsImportFinish() {
 //  Online update: FreeRTOS task around fwInstallRelease()
 // ---------------------------------------------------------------------------
 #if HAS_ONLINE_INSTALL
-struct OtaJob { String tag, sha256; };   // no tag = the firmware of the WiFi chip
+struct OtaJob { bool wifiChip; String tag, sha256; };   // the WiFi chip has no tag
 
 // Returns normally: vTaskDelete() never unwinds, so everything must be gone before it.
 static void otaAutoRun(OtaJob* job) {
@@ -2636,7 +2636,7 @@ static void otaAutoRun(OtaJob* job) {
 
   String err;
   bool ok = false;
-  const bool wifiChip = !job->tag.length();
+  const bool wifiChip = job->wifiChip;
   auto progress = [](uint32_t done, uint32_t total) { otaAutoProgress = (int)((uint64_t)done * 100 / total); };
 #if WIFI_VIA_COPROCESSOR
   if (wifiChip) ok = coprocInstall(progress, err);
@@ -2675,14 +2675,14 @@ static void otaAutoTaskFn(void* param) {
   vTaskDelete(nullptr);
 }
 
-static void startOtaJob(const String& tag, const String& sha) {
+static void startOtaJob(bool wifiChip, const String& tag, const String& sha) {
   disconnectBambuMqtt();
 
   otaAutoInProgress = true;
   otaAutoProgress   = 0;
   setOtaAutoStatus("starting");
 
-  OtaJob* job = new (std::nothrow) OtaJob{tag, sha};
+  OtaJob* job = new (std::nothrow) OtaJob{wifiChip, tag, sha};
   // Pin to core 1: the WiFi task lives on core 0 and a concurrent TLS
   // download here would compete for the same core, starving IDLE0 and
   // tripping the task watchdog mid-flash on slower boards (CYD).
@@ -2718,7 +2718,7 @@ static void handleWifiChipUpdate() {
     server.send(409, "application/json", "{\"error\":\"The download needs a WiFi connection\"}");
     return;
   }
-  startOtaJob("", "");
+  startOtaJob(true, "", "");
 }
 #endif
 
@@ -2737,7 +2737,7 @@ static void handleOtaAuto() {
     return;
   }
 
-  startOtaJob(tag, sha);
+  startOtaJob(false, tag, sha);
 }
 #endif // ENABLE_OTA_AUTO
 
