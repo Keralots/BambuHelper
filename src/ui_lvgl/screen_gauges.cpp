@@ -140,6 +140,8 @@ static struct {
   bool     shimmer, gaugeShine;
   lv_draw_buf_t* shineBuf;
   uint32_t sweepAt;                 // start of the current sweep
+  uint32_t sweepRest;               // pause after it
+  uint32_t lightAt[UI_GAUGES];      // when each gauge gets its light in this sweep
 } ui;
 
 // --- Right column layout ----------------------------------------------------
@@ -692,9 +694,29 @@ static lv_opa_t shineOpa(float p) {
   return (lv_opa_t)(255 * (p < 0.15f ? p / 0.15f : p > 0.75f ? (1.0f - p) / 0.25f : 1.0f));
 }
 
-// One light after the other: the bar, then the gauges in reading order.
+static bool gaugeLit(const GaugeUi& g) {
+  return ui.gaugeShine && g.buf && g.deg >= 25 && !lv_obj_has_flag(g.arc, LV_OBJ_FLAG_HIDDEN);
+}
+
+// Every sweep gets a new gauge order, uneven gaps and its own pause.
+static void planSweep() {
+  int order[UI_GAUGES];
+  for (int i = 0; i < UI_GAUGES; i++) order[i] = i;
+  for (int i = UI_GAUGES - 1; i > 0; i--) {
+    const int j = (int)lv_rand(0, i), o = order[i];
+    order[i] = order[j]; order[j] = o;
+  }
+  uint32_t at = lv_rand(100, 700);
+  for (int i : order) {
+    ui.lightAt[i] = at;
+    if (gaugeLit(ui.gauge[i])) at += lv_rand(80, 520);
+  }
+  ui.sweepRest = lv_rand(900, 2200);
+  ui.sweepAt = lv_tick_get();
+}
+
+// The light on the bar, and one on each gauge at its planned time.
 static void shimmerTimer(lv_timer_t*) {
-  constexpr uint32_t REST_MS = 1500, GAUGES_AT = 350, GAUGE_STEP = 230;
   if (!ui.shineBuf || lv_obj_get_screen(ui.bar) != lv_screen_active()) return;
   const uint32_t t = lv_tick_elaps(ui.sweepAt);
   // Position 0..1 with a soft start and stop, -1 outside of the run.
@@ -712,13 +734,13 @@ static void shimmerTimer(lv_timer_t*) {
   }
   for (int i = 0; i < UI_GAUGES; i++) {
     GaugeUi& g = ui.gauge[i];
-    const uint32_t start = GAUGES_AT + i * GAUGE_STEP, len = 500 + g.deg * 4;
-    const bool lit = ui.gaugeShine && g.buf && g.deg >= 25 && !lv_obj_has_flag(g.arc, LV_OBJ_FLAG_HIDDEN);
+    const uint32_t start = ui.lightAt[i], len = 500 + g.deg * 4;
+    const bool lit = gaugeLit(g);
     const float q = lit ? at(start, len) : -1;
     if (lit && start + len > end) end = start + len;
     setLight(g, q < 0 ? 0 : (int)(q * g.deg * 64), q < 0 ? 0 : shineOpa(q));
   }
-  if (t >= end + REST_MS) ui.sweepAt = lv_tick_get();
+  if (t >= end + ui.sweepRest) planSweep();
 }
 
 // --- Screen -----------------------------------------------------------------
