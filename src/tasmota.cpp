@@ -62,8 +62,8 @@ static inline uint8_t shellyExtraMask(const TasmotaSettings& s) {
 #define TASMOTA_OFF_WATTS_CLEAR          2.0f
 // Cloud off->on: show "starting" and hold for a forced pushall to bring fresh data.
 #define TASMOTA_RECONNECT_WINDOW_MS      45000UL
-// A printer still sending MQTT is on, whatever its plug says (wrong plug mapped,
-// standby under the watt threshold): message newer than the off reading, or this recent.
+// A printer still sending print data is on, whatever its plug says (wrong plug mapped,
+// standby under the watt threshold): data this much newer than the off reading, or this recent.
 #define TASMOTA_PRINTER_ALIVE_MS         10000UL
 
 struct TasmotaPlugRuntime {
@@ -194,9 +194,11 @@ bool tasmotaPrinterOffForSlot(uint8_t slot) {
   uint8_t p = tasmotaPlugForPrinterSlot(slot);
   if (slot >= MAX_PRINTERS || p == 0xFF || !plugIsFresh(p) || !g_rt[p].readingSaysOff) return false;
   const BambuState& s = printers[slot].state;
-  if (s.connected && s.lastUpdate != 0 &&
-      ((int32_t)(s.lastUpdate - g_rt[p].plugOffEdgeMs) > 0 ||
-       (millis() - s.lastUpdate) < TASMOTA_PRINTER_ALIVE_MS)) return false;
+  // Not lastUpdate: the cloud still sends a message minutes after the power cut.
+  const uint32_t data = s.lastPrintDataMs;
+  if (s.connected && data != 0 &&
+      ((int32_t)(data - g_rt[p].plugOffEdgeMs) > (int32_t)TASMOTA_PRINTER_ALIVE_MS ||
+       (millis() - data) < TASMOTA_PRINTER_ALIVE_MS)) return false;
   return true;
 }
 
