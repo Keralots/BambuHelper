@@ -16,6 +16,7 @@ static const int16_t UI_NO_SAMPLE = INT16_MIN;
 
 struct UiGauge {
   bool     used;
+  bool     plate;           // a picture tile; the values are its stand-in
   float    frac;            // 0..1
   uint32_t arc, labelColor, valueColor;
   char     value[12], sub[12], label[24];

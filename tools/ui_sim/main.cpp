@@ -143,6 +143,10 @@ int main(int argc, char** argv) {
   strcpy(h.filament, "PLA Basic"); h.filamentColor = 0x00AE42; h.layer = 105; h.layers = 319;
   strcpy(h.power, "208 W"); strcpy(h.door, "Door closed"); h.doorColor = 0x00FF00;
   gaugesUpdate(h, nullptr); run(400); save(out, "1_h2c");
+  UiModel ht = h;                 // no room for the panel: the picture takes a gauge's place
+  ht.gauge[3].plate = true;
+  makePlate(ht, 0xD8A040);
+  gaugesUpdate(ht, plate); run(400); save(out, "1b_h2c_plate_tile");
 
   UiModel p = base("P1S", "Cable clips x12", 0.72f);
   gauge(p, 0, .72f, 0x00FF00, "72%", "46m", "Progress");

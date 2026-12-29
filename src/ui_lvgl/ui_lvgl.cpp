@@ -432,6 +432,7 @@ static bool pushModel(UiMode mode) {
   if (mode != UI_READY && size > 0 && size <= PLATE_MAX) {
     const uint16_t bg = (uint16_t)((next.panel >> 8 & 0xF800) | (next.panel >> 5 & 0x07E0) | (next.panel >> 3 & 0x1F));
     if (thumbGet(size, bg, &px, &gen)) {
+      gen = gen * MAX_PRINTERS + slot + 1;   // the counter is shared, the picture is not
       next.plateGen = gen;
       next.plateSize = size;
     }

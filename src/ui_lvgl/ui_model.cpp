@@ -121,7 +121,9 @@ static void fillGauge(UiGauge& g, uint8_t type, const BambuState& s, uint8_t slo
     case GAUGE_CHAMBER_FAN:  fan(g, s.chamberFanPct, d.chamberFan, gaugeLabelOr(gaugeLabels.chamberFan, chamberFanDefaultLabel(s))); return;
     case GAUGE_EXHAUST_FAN:  fan(g, s.exhaustFanPct, d.exhaustFan, gaugeLabelOr(gaugeLabels.exhaustFan, "Exhaust")); return;
     case GAUGE_HEATBREAK:    fan(g, s.heatbreakFanPct, d.heatbreak, gaugeLabelOr(gaugeLabels.heatbreak, "HBreak")); return;
-    case GAUGE_PLATE:        // the picture has its own panel here
+    case GAUGE_PLATE:        // layers, unless the picture has no panel of its own
+      g.plate = true;
+      // fall through
     case GAUGE_LAYER:
       put(g, s.totalLayers ? (float)s.layerNum / s.totalLayers : 0, rgb888(d.layer.arc), rgb888(d.layer.label),
           rgb888(d.layer.value), gaugeLabelOr(gaugeLabels.layer, "Layer"));

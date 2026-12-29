@@ -30,6 +30,7 @@ static const int GAUGE_R = 86, GAUGE_T = 14;
 static const int GAUGE_X[3] = {116, 318, 520};
 static const int GAUGE_Y[2] = {164, 366};
 static const int INFO_Y = 480, INFO_H = 60, INFO_W = 636;
+static const int TILE = 160, TILE_PAD = 6;      // plate preview in a gauge's place
 static const int COL_X = 640, COL_W = 368, COL_Y = 74, COL_H = 462, GAP = 8;
 static const int FOOT_Y = 548;
 
@@ -112,6 +113,10 @@ struct GaugeUi {
 };
 struct AmsUi { lv_obj_t* panel; lv_obj_t *heat, *title, *humidity, *temp; lv_obj_t* card[UI_TRAYS]; };
 
+// The picture twice, each in a box that clips it: solid below the progress
+// line, faint above it.
+struct PlateUi { lv_obj_t *left, *done, *imgLeft, *imgDone; int x, y, side; uint32_t gen; };
+
 enum TopView : uint8_t { TOP_PLATE, TOP_CHART, TOP_VIEWS };
 
 static struct {
@@ -124,13 +129,15 @@ static struct {
   lv_obj_t *headline, *details;      // done
   lv_obj_t* column;                 // rebuilt when the AMS set changes
   AmsUi ams[UI_AMS_UNITS];
-  lv_obj_t *top, *plateBox, *plateDone, *plateLeft, *plateImgDone, *plateImgLeft, *layerNow, *layerOf, *plateFil;
+  lv_obj_t *top, *plateBox, *layerNow, *layerOf, *plateFil;
+  PlateUi  plateTop, plateTile;
+  lv_obj_t* tile;                   // instead of a gauge when the column has no top panel
   lv_obj_t *chartBox, *chart, *chartMax, *chartMid;
   lv_chart_series_t* series[3];
   lv_obj_t *foot, *filDot, *filament, *layer, *powerIcon, *power, *door, *speed, *rssiIcon, *rssi;
   lv_obj_t *alert, *alertText, *alertCode;   // over the foot while an error is active
   lv_image_dsc_t plate;
-  uint32_t signature, plateGen, historyGen;
+  uint32_t signature, historyGen;
   bool     built, viewPicked, chartFirst;
   char     jobSeen[128];            // a tap on the panel lasts for one job
   TopView  view;
@@ -163,9 +170,16 @@ static Column columnFor(const UiModel& m) {
   return c;
 }
 
+// The gauge that shows the picture, -1 = none: only without the top panel.
+static int plateGauge(const UiModel& m) {
+  if (columnFor(m).topH > 0) return -1;
+  for (int i = 0; i < UI_GAUGES; i++) if (m.gauge[i].used && m.gauge[i].plate) return i;
+  return -1;
+}
+
 int16_t gaugesPlateSize(const UiModel& m) {
   const int h = columnFor(m).topH;
-  if (h <= 0) return 0;
+  if (h <= 0) return plateGauge(m) >= 0 ? TILE : 0;
   return (int16_t)(h - 20 > 300 ? 300 : h - 20);
 }
 
@@ -313,6 +327,42 @@ static void makeAms(AmsUi& a, const UiAms& u, int x, int y, int w, int h, const 
   for (int i = 0; i < n; i++) a.card[i] = makeCard(a.panel, 12 + i * (cardW + GAP), head, cardW, h - head - 10);
 }
 
+// --- Plate preview ----------------------------------------------------------
+static void makePlate(PlateUi& p, lv_obj_t* parent, int x, int y, int side) {
+  p = {};
+  p.x = x; p.y = y; p.side = side;
+  p.left = box(parent, x, y, side, side);
+  p.imgLeft = lv_image_create(p.left);
+  lv_obj_set_style_image_opa(p.imgLeft, LV_OPA_20, 0);
+  p.done = box(parent, x, y, side, side);
+  p.imgDone = lv_image_create(p.done);
+}
+
+// False = no picture of this size in the model.
+static bool updatePlate(PlateUi& p, const UiModel& m, const uint16_t* plate, float progress) {
+  const bool have = plate && m.plateGen && m.plateSize == p.side;
+  if (have && m.plateGen != p.gen) {
+    ui.plate = {};
+    ui.plate.header.magic = LV_IMAGE_HEADER_MAGIC;
+    ui.plate.header.cf = LV_COLOR_FORMAT_RGB565;
+    ui.plate.header.w = ui.plate.header.h = (uint32_t)p.side;
+    ui.plate.header.stride = (uint32_t)p.side * 2;
+    ui.plate.data_size = (uint32_t)p.side * p.side * 2;
+    ui.plate.data = (const uint8_t*)plate;
+    lv_image_set_src(p.imgDone, &ui.plate);
+    lv_image_set_src(p.imgLeft, &ui.plate);
+    lv_obj_invalidate(p.done);
+    lv_obj_invalidate(p.left);
+  }
+  p.gen = have ? m.plateGen : 0;
+  const int cut = p.side - (int)(p.side * progress + 0.5f);
+  lv_obj_set_size(p.left, p.side, cut);
+  lv_obj_set_pos(p.done, p.x, p.y + cut);
+  lv_obj_set_size(p.done, p.side, p.side - cut);
+  lv_obj_set_pos(p.imgDone, 0, -cut);
+  return have;
+}
+
 // --- Top panel: plate preview / temperature chart ---------------------------
 static void showTopView() {
   if (!ui.top) return;
@@ -322,7 +372,7 @@ static void showTopView() {
 
 static void topTapped(lv_event_t*) {
   ui.view = (TopView)((ui.view + 1) % TOP_VIEWS);
-  if (ui.view == TOP_PLATE && !ui.plateGen) ui.view = TOP_CHART;   // nothing to preview
+  if (ui.view == TOP_PLATE && !ui.plateTop.gen) ui.view = TOP_CHART;   // nothing to preview
   ui.viewPicked = true;
   showTopView();
 }
@@ -345,17 +395,11 @@ static void makeTop(int h, const UiModel& m) {
   lv_obj_add_flag(ui.top, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(ui.top, topTapped, LV_EVENT_CLICKED, nullptr);
 
-  // The picture twice, each in a box that clips it: solid below the progress
-  // line, faint above it.
   const int side = gaugesPlateSize(m);
   const bool stacked = h > 330;       // room for the numbers under the picture
   const int px = stacked ? (COL_W - side) / 2 : 12, py = 10;
   ui.plateBox = box(ui.top, 0, 0, COL_W, h);
-  ui.plateLeft = box(ui.plateBox, px, py, side, side);
-  ui.plateImgLeft = lv_image_create(ui.plateLeft);
-  lv_obj_set_style_image_opa(ui.plateImgLeft, LV_OPA_20, 0);
-  ui.plateDone = box(ui.plateBox, px, py, side, side);
-  ui.plateImgDone = lv_image_create(ui.plateDone);
+  makePlate(ui.plateTop, ui.plateBox, px, py, side);
 
   lv_obj_t* nums = box(ui.plateBox, stacked ? 24 : px + side + 14, stacked ? py + side + 14 : 0,
                        stacked ? COL_W - 48 : COL_W - px - side - 26, stacked ? h - side - 30 : h);
@@ -411,21 +455,7 @@ static void makeTop(int h, const UiModel& m) {
 
 static void updateTop(const UiModel& m, const uint16_t* plate) {
   if (!ui.top) return;
-  const int side = gaugesPlateSize(m);
-  const bool have = plate && m.plateGen && m.plateSize == side;
-  if (have && m.plateGen != ui.plateGen) {
-    ui.plate = {};
-    ui.plate.header.magic = LV_IMAGE_HEADER_MAGIC;
-    ui.plate.header.cf = LV_COLOR_FORMAT_RGB565;
-    ui.plate.header.w = ui.plate.header.h = (uint32_t)side;
-    ui.plate.header.stride = (uint32_t)side * 2;
-    ui.plate.data_size = (uint32_t)side * side * 2;
-    ui.plate.data = (const uint8_t*)plate;
-    lv_image_set_src(ui.plateImgDone, &ui.plate);
-    lv_image_set_src(ui.plateImgLeft, &ui.plate);
-    lv_obj_invalidate(ui.top);
-  }
-  ui.plateGen = have ? m.plateGen : 0;
+  const bool have = updatePlate(ui.plateTop, m, plate, m.progress);
   // Preview while there is a picture, chart otherwise, until someone taps.
   if (m.chartFirst != ui.chartFirst || strcmp(m.job, ui.jobSeen)) {
     ui.chartFirst = m.chartFirst;
@@ -436,12 +466,6 @@ static void updateTop(const UiModel& m, const uint16_t* plate) {
     ui.view = have && !m.chartFirst ? TOP_PLATE : TOP_CHART;
   }
   showTopView();       // also after a rebuild, which leaves both views visible
-  const int px = lv_obj_get_style_x(ui.plateLeft, LV_PART_MAIN), py = 10;
-  const int cut = side - (int)(side * m.progress + 0.5f);
-  lv_obj_set_size(ui.plateLeft, side, cut);
-  lv_obj_set_pos(ui.plateDone, px, py + cut);
-  lv_obj_set_size(ui.plateDone, side, side - cut);
-  lv_obj_set_pos(ui.plateImgDone, 0, -cut);
   char b[24];
   snprintf(b, sizeof(b), "%u", m.layer);
   setText(ui.layerNow, b, m.text);
@@ -464,7 +488,7 @@ static void buildColumn(const UiModel& m) {
   lv_obj_clean(ui.column);
   ui.top = nullptr;
   ui.historyGen = 0;
-  ui.plateGen = 0;
+  ui.plateTop = {};
   memset(ui.ams, 0, sizeof(ui.ams));
   const Column c = columnFor(m);
   ui.topH = (int16_t)c.topH;
@@ -627,11 +651,12 @@ static void setArc(GaugeUi& g) {
   paintRing(g, LV_MIN(was, deg) - 2, LV_MAX(was, deg) + 2);
 }
 
-static void updateGauge(GaugeUi& g, const UiGauge& d, int i, const UiModel& m) {
-  show(g.arc, d.used);
-  show(g.value, d.used);
-  show(g.sub, d.used && d.sub[0]);
-  show(g.label, d.used);
+static void updateGauge(GaugeUi& g, const UiGauge& d, int i, const UiModel& m, bool covered) {
+  const bool on = d.used && !covered;
+  show(g.arc, on);
+  show(g.value, on);
+  show(g.sub, on && d.sub[0]);
+  show(g.label, on);
   if (!d.used) return;
   setRingColors(g, m.bg, m.track, d.arc);
   const lv_font_t* f = &ui_font_54;
@@ -789,6 +814,10 @@ lv_obj_t* gaugesCreate(GaugesTapCb onName) {
   ui.state = text(st, &ui_font_22b);
 
   for (int i = 0; i < UI_GAUGES; i++) makeGauge(ui.gauge[i], GAUGE_X[i % 3], GAUGE_Y[i / 3]);
+  ui.tile = box(ui.screen, 0, 0, TILE + 2 * TILE_PAD, TILE + 2 * TILE_PAD);
+  lv_obj_set_style_radius(ui.tile, 14, 0);
+  makePlate(ui.plateTile, ui.tile, TILE_PAD, TILE_PAD, TILE);
+  show(ui.tile, false);
   ui.info = text(ui.screen, &ui_font_44);
   lv_obj_set_pos(ui.info, 0, INFO_Y);
   lv_obj_set_size(ui.info, INFO_W, INFO_H);
@@ -880,13 +909,23 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
   }
   show(ui.pages, m.printerCount > 1);
 
-  for (int i = 0; i < UI_GAUGES; i++) updateGauge(ui.gauge[i], m.gauge[i], i, m);
+  // Panel and tile never show together, so one picture buffer is enough.
+  const int at = plateGauge(m);
+  const bool tile = at >= 0 && updatePlate(ui.plateTile, m, plate, 1);   // always the whole picture
+  if (at < 0) ui.plateTile.gen = 0;
+  show(ui.tile, tile);
+  for (int i = 0; i < UI_GAUGES; i++) updateGauge(ui.gauge[i], m.gauge[i], i, m, tile && i == at);
   // Two gauges below the clock (no chamber sensor) sit centred under it.
   const bool two = m.mode != UI_PRINT && m.gauge[3].used && m.gauge[4].used && !m.gauge[5].used;
   const int shift = two ? (GAUGE_X[1] - GAUGE_X[0]) / 2 : 0;
   for (int i = 3; i < 5; i++)
     for (lv_obj_t* o : {ui.gauge[i].arc, ui.gauge[i].value, ui.gauge[i].sub, ui.gauge[i].label})
       if (lv_obj_get_style_translate_x(o, LV_PART_MAIN) != shift) lv_obj_set_style_translate_x(o, shift, 0);
+  if (tile) {
+    fill(ui.tile, m.panel);
+    place(ui.tile, LV_ALIGN_DEFAULT, GAUGE_X[at % 3] - TILE / 2 - TILE_PAD + (at == 3 || at == 4 ? shift : 0),
+          GAUGE_Y[at / 3] - TILE / 2 - TILE_PAD);
+  }
   if (first) {   // no sweep from zero on the first frame
     for (GaugeUi& g : ui.gauge) { g.cur = g.target; setArc(g); }
     ui.barCur = ui.barTarget;
