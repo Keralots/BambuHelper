@@ -2,26 +2,28 @@
 #if HAS_UI_LVGL
 
 #include "screen_drying.h"
+#include <initializer_list>
+#include <stdio.h>
 #include <string.h>
 
 LV_FONT_DECLARE(ui_font_20)
 LV_FONT_DECLARE(ui_font_22)
 LV_FONT_DECLARE(ui_font_22b)
 LV_FONT_DECLARE(ui_font_32)
+LV_FONT_DECLARE(ui_font_44)
 LV_FONT_DECLARE(ui_font_54)
 LV_FONT_DECLARE(ui_font_icons)
 
-static const int W = 1024, H = 600, PAD = 24, GAP = 16, TOP = 84, IN = 24, CHIP = 26;
-static const uint32_t HEAT = 0xFFB020;
+static const int GAP = 8;
+static const uint32_t HEAT = 0xFFB020, WARM = 0xFF7D00;
 
 struct Card {
-  lv_obj_t *box, *heat, *title, *left, *at, *bar, *fill, *temp, *humidity;
-  lv_obj_t *chip[UI_TRAYS];
+  lv_obj_t *box, *arc, *heat, *title, *left, *total, *at, *bar, *fill, *temp, *humidity, *tempName, *humidityName;
 };
 static struct {
-  lv_obj_t *screen, *printer, *badge;
+  lv_obj_t* area;
   Card card[UI_AMS_UNITS];
-  int  count;
+  int  w, h, count;
 } ui;
 
 static lv_obj_t* box(lv_obj_t* parent, int w, int h) {
@@ -58,97 +60,142 @@ static void show(lv_obj_t* o, bool on) {
   else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
-lv_obj_t* dryingCreate() {
+void dryingCreate(lv_obj_t* screen, int x, int y, int w, int h) {
   memset(&ui, 0, sizeof(ui));
-  ui.screen = lv_obj_create(nullptr);
-  lv_obj_remove_flag(ui.screen, LV_OBJ_FLAG_SCROLLABLE);
-  ui.printer = text(ui.screen, &ui_font_32);
-  lv_obj_set_pos(ui.printer, PAD, 24);
-  ui.badge = text(ui.screen, &ui_font_22);
-  lv_obj_align(ui.badge, LV_ALIGN_TOP_RIGHT, -PAD, 30);
-
+  ui.w = w;
+  ui.h = h;
+  ui.area = box(screen, w, h);
+  lv_obj_set_pos(ui.area, x, y);
   for (Card& c : ui.card) {
-    c.box = box(ui.screen, 100, 100);
+    c.box = box(ui.area, 100, 100);
     lv_obj_set_style_radius(c.box, 14, 0);
+    c.arc = lv_arc_create(c.box);
+    lv_obj_remove_style_all(c.arc);
+    lv_obj_remove_flag(c.arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_arc_set_bg_angles(c.arc, 150, 30);
+    lv_arc_set_range(c.arc, 0, 1000);
+    lv_obj_set_style_arc_color(c.arc, lv_color_hex(HEAT), LV_PART_INDICATOR);
+    for (lv_part_t part : {LV_PART_MAIN, LV_PART_INDICATOR}) lv_obj_set_style_arc_rounded(c.arc, false, part);
     c.heat = text(c.box, &ui_font_icons);
-    lv_obj_set_pos(c.heat, IN, 27);
     c.title = text(c.box, &ui_font_22b);
-    lv_obj_set_pos(c.title, IN + 28, 20);
     c.left = text(c.box, &ui_font_54);
+    c.total = text(c.box, &ui_font_22);
     c.at = text(c.box, &ui_font_22);
     c.bar = box(c.box, 10, 10);
     lv_obj_set_style_radius(c.bar, 5, 0);
     c.fill = box(c.bar, 0, 10);
     lv_obj_set_style_radius(c.fill, 5, 0);
-    c.temp = text(c.box, &ui_font_20);
-    lv_obj_align(c.temp, LV_ALIGN_BOTTOM_LEFT, IN, -18);
-    c.humidity = text(c.box, &ui_font_20);
-    lv_obj_align(c.humidity, LV_ALIGN_BOTTOM_RIGHT, -IN, -18);
-    for (lv_obj_t*& chip : c.chip) {
-      chip = box(c.box, CHIP, CHIP);
-      lv_obj_set_style_radius(chip, 6, 0);
-      lv_obj_set_style_border_color(chip, lv_color_hex(0x4A5359), 0);
-      lv_obj_set_style_border_width(chip, 1, 0);
-    }
+    c.tempName = text(c.box, &ui_font_20);
+    c.temp = text(c.box, &ui_font_44);
+    c.humidityName = text(c.box, &ui_font_20);
+    c.humidity = text(c.box, &ui_font_44);
   }
   ui.count = -1;
-  return ui.screen;
+  show(ui.area, false);
 }
 
-// One card stays compact in the middle, more share the page.
+// Label with its anchor: x is the left edge, the middle or the right edge.
+static void put(lv_obj_t* l, const lv_font_t* f, lv_text_align_t a, int x, int y) {
+  static const int LW = 320;
+  lv_obj_set_style_text_font(l, f, 0);
+  lv_obj_set_width(l, LW);
+  lv_obj_set_style_text_align(l, a, 0);
+  lv_obj_set_pos(l, a == LV_TEXT_ALIGN_LEFT ? x : a == LV_TEXT_ALIGN_CENTER ? x - LW / 2 : x - LW, y);
+}
+
+static void putArc(lv_obj_t* arc, int cx, int cy, int r, int width) {
+  lv_obj_set_size(arc, 2 * r, 2 * r);
+  lv_obj_set_pos(arc, cx - r, cy - r);
+  for (lv_part_t part : {LV_PART_MAIN, LV_PART_INDICATOR}) lv_obj_set_style_arc_width(arc, width, part);
+}
+
+// One unit gets the whole area, two a card each, more a row each.
 static void place(int n) {
-  const int cols = n > 4 ? 3 : n > 1 ? 2 : 1, rows = n > 2 ? 2 : 1;
-  const int w = n == 1 ? 600 : (W - 2 * PAD - GAP * (cols - 1)) / cols;
-  const int h = rows == 1 ? 320 : (H - TOP - PAD - GAP) / 2;
-  const int y0 = rows == 1 ? TOP + (H - TOP - PAD - h) / 2 : TOP;
-  const int x0 = n == 1 ? (W - w) / 2 : PAD;
+  const lv_text_align_t L = LV_TEXT_ALIGN_LEFT, C = LV_TEXT_ALIGN_CENTER, R = LV_TEXT_ALIGN_RIGHT;
+  // Alone it leaves the line below free: the screen writes the end time there.
+  const int h = n <= 1 ? ui.h - 62 : (ui.h - GAP * (n - 1)) / n, w = ui.w;
   for (int i = 0; i < UI_AMS_UNITS; i++) {
     Card& c = ui.card[i];
     show(c.box, i < n);
     if (i >= n) continue;
-    lv_obj_set_pos(c.box, x0 + i % cols * (w + GAP), y0 + i / cols * (h + GAP));
+    lv_obj_set_pos(c.box, 0, i * (h + GAP));
     lv_obj_set_size(c.box, w, h);
-    const int top = rows == 1 ? 86 : 54;
-    lv_obj_set_pos(c.left, IN, top);
-    lv_obj_set_pos(c.at, IN, top + 66);
-    lv_obj_set_pos(c.bar, IN, h - (rows == 1 ? 82 : 66));
-    lv_obj_set_width(c.bar, w - 2 * IN);
+    for (lv_obj_t* o : {c.tempName, c.humidityName, c.arc}) show(o, n <= 2);
+    show(c.bar, n > 2);
+    show(c.heat, n != 2);
+    show(c.at, n > 1 && n < 5);        // alone it is the large line below; no room among five
+    if (n == 1) {
+      putArc(c.arc, 202, 194, 162, 24);
+      lv_obj_set_pos(c.heat, 193, 96);
+      put(c.left, &ui_font_54, C, 202, 130);
+      put(c.total, &ui_font_22, C, 202, 200);
+      put(c.title, &ui_font_22b, C, 202, 282);
+      put(c.tempName, &ui_font_22, L, 404, 62);
+      put(c.temp, &ui_font_54, L, 404, 88);
+      put(c.humidityName, &ui_font_22, L, 404, 190);
+      put(c.humidity, &ui_font_54, L, 404, 216);
+    } else if (n == 2) {
+      putArc(c.arc, 118, 118, 94, 16);
+      put(c.total, &ui_font_44, C, 118, 88);
+      put(c.title, &ui_font_22b, C, 118, 176);
+      put(c.left, &ui_font_54, L, 246, 14);
+      put(c.at, &ui_font_22, L, 246, 84);
+      put(c.tempName, &ui_font_20, L, 246, 134);
+      put(c.temp, &ui_font_32, L, 246, 162);
+      put(c.humidityName, &ui_font_20, L, 416, 134);
+      put(c.humidity, &ui_font_32, L, 416, 162);
+    } else {
+      const bool tight = n > 4;        // name and time side by side
+      const int top = tight ? (h - 62) / 2 : (h - 98) / 3, mid = tight ? top - 6 : top + 30;
+      lv_obj_set_pos(c.heat, 20, top + 6);
+      put(c.title, &ui_font_22b, L, 50, top);
+      put(c.at, &ui_font_20, R, w - 20, top + 2);
+      put(c.left, tight ? &ui_font_32 : h > 130 ? &ui_font_44 : &ui_font_32, L, tight ? 210 : 20, mid);
+      put(c.temp, &ui_font_32, R, 470, tight ? mid : mid + (h > 130 ? 8 : 0));
+      put(c.humidity, &ui_font_32, R, w - 20, tight ? mid : mid + (h > 130 ? 8 : 0));
+      lv_obj_set_pos(c.bar, 20, h - (tight ? 20 : 24));
+      lv_obj_set_width(c.bar, w - 40);
+    }
   }
 }
 
-void dryingUpdate(const UiDrying& m) {
-  setFill(ui.screen, m.bg);
-  setText(ui.printer, m.printer, m.printerColor);
-  setText(ui.badge, "Drying", HEAT);
-  const int n = m.count > UI_AMS_UNITS ? UI_AMS_UNITS : m.count;
+void dryingUpdate(const UiModel& m) {
+  const bool on = m.mode == UI_DRY;
+  show(ui.area, on);
+  if (!on) return;
+  const int n = m.dryCount > UI_AMS_UNITS ? UI_AMS_UNITS : m.dryCount;
   if (n != ui.count) {
     ui.count = n;
     place(n);
   }
   for (int i = 0; i < n; i++) {
-    const UiDryUnit& u = m.unit[i];
+    const UiDryUnit& u = m.dry[i];
     Card& c = ui.card[i];
-    setFill(c.box, m.panel);
+    const float p = u.progress < 0 ? 0 : u.progress > 1 ? 1 : u.progress;
+    setFill(c.box, n == 1 ? m.bg : m.panel);
     setText(c.heat, "\xF3\xB1\xA9\x85", HEAT);
-    setText(c.title, u.title, m.text);
-    setText(c.left, u.left, HEAT);
-    setText(c.at, u.at, m.dim);
-    setText(c.temp, u.temp, m.text);
+    setText(c.title, u.title, HEAT);
+    setText(c.left, u.left, m.text);
+    setText(c.at, u.at, n == 2 ? HEAT : m.dim);
+    char b[16];
+    snprintf(b, sizeof(b), "%d%%", (int)(p * 100 + 0.5f));
+    setText(c.total, n > 2 || u.progress < 0 ? "" : n == 2 ? b : u.total, n == 2 ? m.text : m.dim);
+    setText(c.tempName, u.temp[0] ? "Temperature" : "", m.dim);
+    setText(c.temp, u.temp, WARM);
+    setText(c.humidityName, u.humidity[0] ? "Humidity" : "", m.dim);
     setText(c.humidity, u.humidity, u.humidityColor);
+    if (n <= 2) {
+      const lv_color_t track = lv_color_hex(m.track);
+      if (!lv_color_eq(lv_obj_get_style_arc_color(c.arc, LV_PART_MAIN), track)) lv_obj_set_style_arc_color(c.arc, track, LV_PART_MAIN);
+      const int v = (int)(p * 1000 + 0.5f);
+      if (lv_arc_get_value(c.arc) != v) lv_arc_set_value(c.arc, v);
+      continue;
+    }
     show(c.bar, u.progress >= 0);
     setFill(c.bar, m.track);
     setFill(c.fill, HEAT);
-    const int full = lv_obj_get_style_width(c.box, LV_PART_MAIN) - 2 * IN;
-    const int fw = u.progress <= 0 ? 0 : (int)(full * (u.progress > 1 ? 1 : u.progress) + 0.5f);
+    const int fw = (int)((ui.w - 40) * p + 0.5f);
     if (lv_obj_get_style_width(c.fill, LV_PART_MAIN) != fw) lv_obj_set_width(c.fill, fw);
-    int chips = u.spools > UI_TRAYS ? UI_TRAYS : u.spools;
-    if (chips * (CHIP + 6) > full - 140) chips = 0;      // no room beside the title
-    for (int k = 0; k < UI_TRAYS; k++) {
-      show(c.chip[k], k < chips);
-      if (k >= chips) continue;
-      setFill(c.chip[k], u.spool[k]);
-      lv_obj_set_pos(c.chip[k], full + IN - (chips - k) * (CHIP + 6) + 6, 20);
-    }
   }
 }
 

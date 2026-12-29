@@ -3,6 +3,7 @@
 #if HAS_UI_LVGL
 
 #include "screen_gauges.h"
+#include "screen_drying.h"
 #include "clock_face.h"
 #include <initializer_list>
 #include <math.h>
@@ -274,6 +275,8 @@ static void updateCard(lv_obj_t* card, const UiTray& t, int number, bool active,
 }
 
 static void updateAms(AmsUi& a, const UiAms& u, const UiModel& m) {
+  const int frame = m.mode == UI_DRY && u.drying ? 2 : 0;
+  if (lv_obj_get_style_outline_width(a.panel, LV_PART_MAIN) != frame) lv_obj_set_style_outline_width(a.panel, frame, 0);
   const char* title = u.title;
   char dry[56];
   if (u.drying) {
@@ -300,6 +303,8 @@ static void makeAms(AmsUi& a, const UiAms& u, int x, int y, int w, int h, const 
   a.panel = box(ui.column, x, y, w, h);
   lv_obj_set_style_radius(a.panel, 14, 0);
   fill(a.panel, m.panel);
+  lv_obj_set_style_outline_color(a.panel, rgb(HEAT), 0);
+  lv_obj_set_style_outline_pad(a.panel, -2, 0);    // inside: the column would clip it
   const int head = h >= 200 ? 38 : h >= 90 ? 30 : 25;
   lv_obj_t* row = box(a.panel, 12, head - 26, w - 24, 22);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
@@ -841,6 +846,7 @@ lv_obj_t* gaugesCreate(GaugesTapCb onName) {
     lv_obj_set_style_text_align(*d.l, LV_TEXT_ALIGN_CENTER, 0);
   }
 
+  dryingCreate(ui.screen, 24, COL_Y, 592, COL_H);
   ui.column = box(ui.screen, COL_X, COL_Y, COL_W, COL_H);
 
   ui.foot = box(ui.screen, 0, FOOT_Y, W, H - FOOT_Y);
@@ -897,9 +903,12 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
 
   if (!lv_color_eq(lv_obj_get_style_bg_color(ui.barFill, LV_PART_MAIN), rgb(m.progressColor)) || first)
     { fill(ui.barFill, m.progressColor); paintShine(m.progressColor); }
-  ui.barTarget = m.progress;
+  const bool dry = m.mode == UI_DRY;
+  ui.barTarget = dry ? m.dryProgress : m.progress;
   setText(ui.name, m.printer, m.printerColor);
-  setText(ui.job, m.job, mix(m.text, m.bg, 87));
+  char head[16];
+  snprintf(head, sizeof(head), m.ampm[0] ? "%s %s" : "%s", m.clock, m.ampm);
+  setText(ui.job, dry ? head : m.job, mix(m.text, m.bg, 87));
   setText(ui.state, m.state, m.stateColor);
   fill(ui.dot, m.stateColor);
   for (int i = 0; i < 4; i++) {
@@ -932,9 +941,10 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
     lv_obj_set_width(ui.barFill, (int)(W * ui.barCur + 0.5f));
   }
   setText(ui.info, m.info, m.infoColor);
-  clockFaceSet(ui.face, m.clock, m.text);
+  clockFaceSet(ui.face, dry ? "" : m.clock, m.text);
   setText(ui.ampm, m.ampm, m.dim);
-  show(ui.ampm, m.ampm[0]);
+  show(ui.ampm, m.ampm[0] && !dry);
+  dryingUpdate(m);
   setText(ui.date, m.date, m.dim);
   setText(ui.headline, m.headline, m.headlineColor);
   setText(ui.details, m.details, m.dim);
@@ -954,8 +964,8 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
   fill(ui.filDot, m.filamentColor);
   setText(ui.filament, m.filament, m.text);
   snprintf(b, sizeof(b), "L%u/%u", m.layer, m.layers);
-  setText(ui.layer, b, m.text);
-  show(lv_obj_get_parent(ui.layer), m.mode == UI_PRINT);
+  setText(ui.layer, dry ? m.resting : b, m.text);
+  show(lv_obj_get_parent(ui.layer), m.mode == UI_PRINT || dry);
   show(lv_obj_get_parent(ui.power), m.power[0]);
   setText(ui.powerIcon, LV_SYMBOL_CHARGE, 0xFFD400);
   setText(ui.power, m.power, m.text);

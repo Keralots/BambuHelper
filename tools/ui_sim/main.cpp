@@ -8,7 +8,6 @@
 #include <vector>
 #include "ui_lvgl/screen_breakout.h"
 #include "ui_lvgl/screen_clock.h"
-#include "ui_lvgl/screen_drying.h"
 #include "ui_lvgl/screen_errors.h"
 #include "ui_lvgl/glow_band.h"
 #include "ui_lvgl/screen_gauges.h"
@@ -123,7 +122,8 @@ int main(int argc, char** argv) {
   lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
   lv_display_set_buffers(d, fb[0], fb[1], sizeof(fb[0]), LV_DISPLAY_RENDER_MODE_DIRECT);
   lv_display_set_flush_cb(d, flush);
-  lv_screen_load(gaugesCreate(nullptr));
+  lv_obj_t* const gaugesScreen = gaugesCreate(nullptr);
+  lv_screen_load(gaugesScreen);
 
   const std::vector<T> A = {{"PETG", 0xE0E0E0, -1}, {nullptr, 0, 0}, {"PLA", 0xE8C070, 97}, {"PLA Wood", 0x5A3428, 67}};
   const std::vector<T> B = {{"PLA", 0xB46A42, 80}, {"PLA", 0xFFFFFF, 88}, {"PLA Basic", 0x00AE42, 71}, {"PLA", 0xFF8A30, 92}};
@@ -280,21 +280,29 @@ int main(int argc, char** argv) {
   x = msg(); strcpy(x.big, "BambuHelper"); x.bigColor = 0x00FF00; line(x, "Printer Monitor", x.dim); line(x, "v3.9.5", x.dim);
   messageUpdate(x); run(300); save(out, "s_splash");
 
-  static UiDrying dr;
-  dr.panel = 0x10161B; dr.track = 0x1B2731; dr.text = 0xFFFFFF; dr.dim = 0xC6C3C6; dr.printerColor = 0x00FF00; strcpy(dr.printer, "H2C");
-  auto dry = [&](const char* t, const char* left, const char* at, float p, int temp, int hum, std::vector<uint32_t> s) {
-    UiDryUnit& u = dr.unit[dr.count++]; strcpy(u.title, t); strcpy(u.left, left); strcpy(u.at, at); u.progress = p;
-    snprintf(u.temp, sizeof(u.temp), "%d \xC2\xB0""C", temp); snprintf(u.humidity, sizeof(u.humidity), "Humidity %d%%", hum);
-    u.humidityColor = hum <= 35 ? 0x00FF00 : 0xFFFF00; for (uint32_t c : s) u.spool[u.spools++] = c; };
-  lv_screen_load(dryingCreate());
-  dry("AMS HT 1", "3h 20m", "Ends 21:40", .58f, 65, 18, {0x303030});
-  dryingUpdate(dr); run(300); save(out, "t_dry_one");
-  dry("AMS A", "11h 05m", "Ends 05:25 tomorrow", .08f, 55, 41, {0xE0E0E0, 0xE8C070, 0x5A3428, 0x00AE42});
-  dryingUpdate(dr); run(300); save(out, "u_dry_two");
-  dry("AMS 3H", "45m", "Ends 11:05 PM tomorrow", -1, 55, 25, {0xFFFFFF, 0x6F5034, 0x0086D6, 0xEC008C, 0xF4EE2A, 0x161616, 0xBB3D43, 0xFFFFFF, 0x161616});
-  dryingUpdate(dr); run(300); save(out, "v_dry_three");
-  dry("AMS HT 2", "1h 00m", "", 1, 70, 30, {}); dry("AMS C", "2h 10m", "Ends 20:30", .4f, 50, 33, {0xD8342C});
-  dryingUpdate(dr); run(300); save(out, "w_dry_five");
+  UiModel dr = h;                 // the AMS column stays, the gauges give way to the units that dry
+  dr.mode = UI_DRY; memset(dr.gauge, 0, sizeof(dr.gauge)); dr.shimmer = dr.gaugeShine = false; dr.speed[0] = 0;
+  strcpy(dr.state, "DRYING"); strcpy(dr.clock, "20:41"); strcpy(dr.resting, "Printer idle"); dr.filament[0] = 0;
+  dr.infoColor = dr.progressColor = dr.stateColor = 0xFFB020; dr.printerCount = 2;
+  for (int i = 0; i < dr.amsCount; i++) dr.ams[i].active = -1;
+  auto dry = [&](int unit, const char* t, const char* left, const char* total, const char* at, float p, int temp, int hum) {
+    UiDryUnit& u = dr.dry[dr.dryCount++]; strcpy(u.title, t); strcpy(u.left, left); strcpy(u.total, total); strcpy(u.at, at); u.progress = p;
+    snprintf(u.temp, sizeof(u.temp), "%d\xC2\xB0""C", temp); snprintf(u.humidity, sizeof(u.humidity), "%d%%", hum);
+    u.humidityColor = hum <= 35 ? 0x00FF00 : 0xFFFF00;
+    dr.ams[unit].drying = true; strcpy(dr.ams[unit].dryLeft, left);
+    strcpy(dr.info, dr.dryCount == 1 ? at : ""); dr.dryProgress = LV_MAX(dr.dryProgress, p); };
+  lv_screen_load(gaugesScreen);
+  dry(3, "AMS HT 1", "3h 20m", "of 8h", "Ends 00:01 tomorrow", .58f, 65, 18);
+  gaugesUpdate(dr, nullptr); run(1500); save(out, "t_dry_one");
+  dry(1, "AMS B", "11h 5m", "of 12h", "Ends 07:46 tomorrow", .08f, 55, 41);
+  gaugesUpdate(dr, nullptr); run(1500); save(out, "u_dry_two");
+  dry(4, "AMS HT 2", "45m", "", "Ends 11:05 PM tomorrow", -1, 80, 25);
+  gaugesUpdate(dr, nullptr); run(1500); save(out, "v_dry_three");
+  dry(0, "AMS A", "1h 0m", "of 6h", "Ends 21:41", 1, 55, 30);
+  gaugesUpdate(dr, nullptr); run(1500); save(out, "v2_dry_four");
+  dry(2, "AMS C", "2h 10m", "of 4h", "Ends 22:51", .4f, 50, 33);
+  gaugesUpdate(dr, nullptr); run(1500); save(out, "w_dry_five");
+  gaugesUpdate(h, nullptr); run(1500); save(out, "w2_back_to_print");
 
   c.ampm[0] = 0; strcpy(c.time, "14:59");
   lv_screen_load(breakoutCreate());
@@ -313,7 +321,7 @@ int main(int argc, char** argv) {
 
   std::vector<uint8_t> glow(glowBandBytes(W, H) + 64);
   glowBandCreate(W, H, (void*)(((uintptr_t)glow.data() + 63) & ~(uintptr_t)63));
-  lv_screen_load(gaugesCreate(nullptr));
+  lv_screen_load(gaugesScreen);
   makePlate(f, 0xD8A040);      // the buffer held a smaller picture since
   gaugesUpdate(f, plate); run(1500);
   auto glowRun = [&](GlowLook l, int ms) { for (int i = 0; i < ms; i += 5) { glowBandSet(l); run(5); } };

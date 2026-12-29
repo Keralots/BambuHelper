@@ -15,7 +15,6 @@
 #include "display_ui.h"
 #include "screen_breakout.h"
 #include "screen_clock.h"
-#include "screen_drying.h"
 #include "screen_errors.h"
 #include "screen_gauges.h"
 #include "screen_message.h"
@@ -62,12 +61,11 @@ static const int16_t PLATE_MAX = 300;
 static UiModel   s_model = {};
 static uint16_t* s_plate = nullptr;
 static bool      s_modelNew = false;
-enum Page : uint8_t { PAGE_CLASSIC, PAGE_GAUGES, PAGE_ERRORS, PAGE_CLOCK, PAGE_MESSAGE, PAGE_BREAKOUT, PAGE_DRYING, PAGE_COUNT };
+enum Page : uint8_t { PAGE_CLASSIC, PAGE_GAUGES, PAGE_ERRORS, PAGE_CLOCK, PAGE_MESSAGE, PAGE_BREAKOUT, PAGE_COUNT };
 static Page      s_page = PAGE_CLASSIC;              // what stands in for the screen loop() is on
 static UiErrors  s_errors = {};
 static UiClock   s_clock = {};
 static UiMessage s_message = {};
-static UiDrying  s_drying = {};
 static portMUX_TYPE s_glowMux = portMUX_INITIALIZER_UNLOCKED;
 static GlowLook  s_glow = {};                       // s_glowMux: must not wait for a render
 static void*     s_glowBuf = nullptr;
@@ -293,7 +291,6 @@ static void uiTask(void*) {
   s_pages[PAGE_CLOCK] = clockCreate();
   s_pages[PAGE_MESSAGE] = messageCreate();
   s_pages[PAGE_BREAKOUT] = breakoutCreate();
-  s_pages[PAGE_DRYING] = dryingCreate();
   if (s_glowBuf) glowBandCreate(DSI_W, DSI_H, s_glowBuf);
 
   uint32_t lastTouch = 0, lastSecond = millis(), lastWindow = millis(), renderMaxUs = 0;
@@ -331,7 +328,6 @@ static void uiTask(void*) {
       else if (s_page == PAGE_CLOCK) clockUpdate(s_clock);
       else if (s_page == PAGE_MESSAGE) messageUpdate(s_message);
       else if (s_page == PAGE_BREAKOUT) breakoutUpdate(s_clock);
-      else if (s_page == PAGE_DRYING) dryingUpdate(s_drying);
       else gaugesUpdate(s_model, s_plate);
       s_sendingInFrame = s_page == PAGE_MESSAGE && s_message.sending;
     }
@@ -429,7 +425,8 @@ static bool pushModel(UiMode mode) {
   const uint16_t* px = nullptr;
   uint32_t gen = 0;
   const int16_t size = gaugesPlateSize(next);
-  if (mode != UI_READY && size > 0 && size <= PLATE_MAX) {
+  const bool job = mode != UI_READY && (mode != UI_DRY || printers[slot].state.printing);
+  if (job && size > 0 && size <= PLATE_MAX) {
     const uint16_t bg = (uint16_t)((next.panel >> 8 & 0xF800) | (next.panel >> 5 & 0x07E0) | (next.panel >> 3 & 0x1F));
     if (thumbGet(size, bg, &px, &gen)) {
       gen = gen * MAX_PRINTERS + slot + 1;   // the counter is shared, the picture is not
@@ -474,18 +471,6 @@ static bool pushMessage() {
   return true;
 }
 
-static bool pushDrying() {
-  static UiDrying next;
-  uiDryingFill(next, rotState.displayIndex < MAX_PRINTERS ? rotState.displayIndex : 0);
-  if (!next.count) return true;            // just finished: main.cpp closes the screen
-  if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(30)) != pdTRUE) return false;
-  s_drying = next;
-  s_modelNew = true;
-  s_page = PAGE_DRYING;
-  xSemaphoreGive(s_lock);
-  return true;
-}
-
 void uiLvglShowUpload() {
   if (s_ready) pushMessage();
 }
@@ -506,11 +491,15 @@ static Page pageFor(UiMode* mode) {
   if (uiIsMessage()) return PAGE_MESSAGE;
   if (getScreenState() == SCREEN_HMS) return PAGE_ERRORS;
   if (getScreenState() == SCREEN_CLOCK) return dispSettings.pongClock ? PAGE_BREAKOUT : PAGE_CLOCK;
-  if (getScreenState() == SCREEN_DRY_PEEK) return PAGE_DRYING;
   switch (getScreenState()) {
     case SCREEN_PRINTING: *mode = UI_PRINT; return PAGE_GAUGES;
     case SCREEN_FINISHED: *mode = UI_DONE;  return PAGE_GAUGES;
-    case SCREEN_IDLE:     *mode = UI_READY; return PAGE_GAUGES;
+    case SCREEN_DRY_PEEK: *mode = UI_DRY;   return PAGE_GAUGES;
+    case SCREEN_IDLE: {   // as on the classic screens: an offline printer's drying is old news
+      const BambuState& s = printers[rotState.displayIndex < MAX_PRINTERS ? rotState.displayIndex : 0].state;
+      *mode = s.connected && s.ams.anyDrying ? UI_DRY : UI_READY;
+      return PAGE_GAUGES;
+    }
     default:              return PAGE_CLASSIC;
   }
 }
@@ -562,7 +551,7 @@ bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1) {
     const uint32_t every = getScreenState() == SCREEN_POWER_CONFIRM ? 40 : 250;
     if (now - lastModel >= every || page != s_page || getScreenState() != lastScreen || rotState.displayIndex != lastSlot) {
       const bool done = page == PAGE_ERRORS ? pushErrors() : page == PAGE_CLOCK || page == PAGE_BREAKOUT ? pushClock(page)
-                      : page == PAGE_MESSAGE ? pushMessage() : page == PAGE_DRYING ? pushDrying() : pushModel(mode);
+                      : page == PAGE_MESSAGE ? pushMessage() : pushModel(mode);
       if (done) {
         lastModel = now;
         lastScreen = getScreenState();
