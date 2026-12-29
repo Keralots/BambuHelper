@@ -380,7 +380,8 @@ static void dryPart(UiModel& m, const BambuState& s) {
   strlcpy(m.state, "DRYING", sizeof(m.state));
   char date[40];
   wallClock(m.clock, sizeof(m.clock), m.ampm, sizeof(m.ampm), date, sizeof(date));
-  if (s.printing) snprintf(m.resting, sizeof(m.resting), "Printing %u%%", s.progress);
+  if (s.gcodeStateId == GCODE_PAUSE) snprintf(m.resting, sizeof(m.resting), "Paused at %u%%", s.progress);
+  else if (s.printing) snprintf(m.resting, sizeof(m.resting), "Printing %u%%", s.progress);
   else strlcpy(m.resting, printerWasCanceled(s) ? "Print canceled" : s.gcodeStateId == GCODE_FAILED ? "Print failed"
                         : s.gcodeStateId == GCODE_FINISH ? "Print complete" : "Printer idle", sizeof(m.resting));
 }
