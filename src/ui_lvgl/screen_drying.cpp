@@ -18,10 +18,11 @@ static const int GAP = 8;
 static const uint32_t HEAT = 0xFFB020, WARM = 0xFF7D00;
 
 struct Card {
-  lv_obj_t *box, *arc, *heat, *title, *left, *total, *at, *bar, *fill, *temp, *humidity, *tempName, *humidityName;
+  lv_obj_t *box, *heat, *title, *left, *total, *at, *bar, *fill, *temp, *humidity, *tempName, *humidityName;
 };
 static struct {
   lv_obj_t* area;
+  Ring ring[DRYING_RINGS];          // the large one of a single unit, then two small ones
   Card card[UI_AMS_UNITS];
   int  w, h, count;
 } ui;
@@ -69,13 +70,9 @@ void dryingCreate(lv_obj_t* screen, int x, int y, int w, int h) {
   for (Card& c : ui.card) {
     c.box = box(ui.area, 100, 100);
     lv_obj_set_style_radius(c.box, 14, 0);
-    c.arc = lv_arc_create(c.box);
-    lv_obj_remove_style_all(c.arc);
-    lv_obj_remove_flag(c.arc, LV_OBJ_FLAG_CLICKABLE);
-    lv_arc_set_bg_angles(c.arc, 150, 30);
-    lv_arc_set_range(c.arc, 0, 1000);
-    lv_obj_set_style_arc_color(c.arc, lv_color_hex(HEAT), LV_PART_INDICATOR);
-    for (lv_part_t part : {LV_PART_MAIN, LV_PART_INDICATOR}) lv_obj_set_style_arc_rounded(c.arc, false, part);
+    const int i = (int)(&c - ui.card);
+    if (i == 0) ringCreate(ui.ring[0], c.box, 202, 194, 162, 24);
+    if (i < 2) ringCreate(ui.ring[1 + i], c.box, 118, 118, 86, 14);   // as large as a gauge
     c.heat = text(c.box, &ui_font_icons);
     c.title = text(c.box, &ui_font_22b);
     c.left = text(c.box, &ui_font_54);
@@ -103,29 +100,24 @@ static void put(lv_obj_t* l, const lv_font_t* f, lv_text_align_t a, int x, int y
   lv_obj_set_pos(l, a == LV_TEXT_ALIGN_LEFT ? x : a == LV_TEXT_ALIGN_CENTER ? x - LW / 2 : x - LW, y);
 }
 
-static void putArc(lv_obj_t* arc, int cx, int cy, int r, int width) {
-  lv_obj_set_size(arc, 2 * r, 2 * r);
-  lv_obj_set_pos(arc, cx - r, cy - r);
-  for (lv_part_t part : {LV_PART_MAIN, LV_PART_INDICATOR}) lv_obj_set_style_arc_width(arc, width, part);
-}
-
 // One unit gets the whole area, two a card each, more a row each.
 static void place(int n) {
   const lv_text_align_t L = LV_TEXT_ALIGN_LEFT, C = LV_TEXT_ALIGN_CENTER, R = LV_TEXT_ALIGN_RIGHT;
   // Alone it leaves the line below free: the screen writes the end time there.
   const int h = n <= 1 ? ui.h - 62 : (ui.h - GAP * (n - 1)) / n, w = ui.w;
+  show(ui.ring[0].img, n == 1);
+  for (int i = 1; i < DRYING_RINGS; i++) show(ui.ring[i].img, n == 2);
   for (int i = 0; i < UI_AMS_UNITS; i++) {
     Card& c = ui.card[i];
     show(c.box, i < n);
     if (i >= n) continue;
     lv_obj_set_pos(c.box, 0, i * (h + GAP));
     lv_obj_set_size(c.box, w, h);
-    for (lv_obj_t* o : {c.tempName, c.humidityName, c.arc}) show(o, n <= 2);
+    for (lv_obj_t* o : {c.tempName, c.humidityName}) show(o, n <= 2);
     show(c.bar, n > 2);
     show(c.heat, n != 2);
     show(c.at, n > 1 && n < 5);        // alone it is the large line below; no room among five
     if (n == 1) {
-      putArc(c.arc, 202, 194, 162, 24);
       lv_obj_set_pos(c.heat, 193, 96);
       put(c.left, &ui_font_54, C, 202, 130);
       put(c.total, &ui_font_22, C, 202, 200);
@@ -135,7 +127,6 @@ static void place(int n) {
       put(c.humidityName, &ui_font_22, L, 404, 190);
       put(c.humidity, &ui_font_54, L, 404, 216);
     } else if (n == 2) {
-      putArc(c.arc, 118, 118, 94, 16);
       put(c.total, &ui_font_44, C, 118, 88);
       put(c.title, &ui_font_22b, C, 118, 176);
       put(c.left, &ui_font_54, L, 246, 14);
@@ -158,6 +149,8 @@ static void place(int n) {
     }
   }
 }
+
+Ring& dryingRing(int i) { return ui.ring[i]; }
 
 void dryingUpdate(const UiModel& m) {
   const bool on = m.mode == UI_DRY;
@@ -185,10 +178,9 @@ void dryingUpdate(const UiModel& m) {
     setText(c.humidityName, u.humidity[0] ? "Humidity" : "", m.dim);
     setText(c.humidity, u.humidity, u.humidityColor);
     if (n <= 2) {
-      const lv_color_t track = lv_color_hex(m.track);
-      if (!lv_color_eq(lv_obj_get_style_arc_color(c.arc, LV_PART_MAIN), track)) lv_obj_set_style_arc_color(c.arc, track, LV_PART_MAIN);
-      const int v = (int)(p * 1000 + 0.5f);
-      if (lv_arc_get_value(c.arc) != v) lv_arc_set_value(c.arc, v);
+      Ring& r = ui.ring[n == 1 ? 0 : 1 + i];
+      ringColors(r, n == 1 ? m.bg : m.panel, m.track, HEAT);
+      ringSet(r, (int)(p * 240 + 0.5f));
       continue;
     }
     show(c.bar, u.progress >= 0);

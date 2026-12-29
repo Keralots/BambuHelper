@@ -281,7 +281,7 @@ int main(int argc, char** argv) {
   messageUpdate(x); run(300); save(out, "s_splash");
 
   UiModel dr = h;                 // the AMS column stays, the gauges give way to the units that dry
-  dr.mode = UI_DRY; memset(dr.gauge, 0, sizeof(dr.gauge)); dr.shimmer = dr.gaugeShine = false; dr.speed[0] = 0;
+  dr.mode = UI_DRY; memset(dr.gauge, 0, sizeof(dr.gauge)); dr.speed[0] = 0;
   strcpy(dr.state, "DRYING"); strcpy(dr.clock, "20:41"); strcpy(dr.resting, "Printer idle"); dr.filament[0] = 0;
   dr.infoColor = dr.progressColor = dr.stateColor = 0xFFB020; dr.printerCount = 2;
   for (int i = 0; i < dr.amsCount; i++) dr.ams[i].active = -1;
