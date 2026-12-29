@@ -26,8 +26,9 @@ int cloudLastTlsError();   // mbedTLS error of the last failed request, 0 = none
 
 // Plate thumbnail of a cloud task: GET /v1/iot-service/api/user/task/<id> and
 // copy context.plates[index == plateIdx].thumbnail.url (a presigned S3 URL,
-// valid ~24 h, no auth) into url. CA-verified only. Safe to call from a worker
-// task: every client is local to the call.
+// valid ~24 h, no auth) into url. plateIdx 0 = unknown: works only for a task with
+// a single plate. CA-verified only. Safe to call from a worker task: every client
+// is local to the call.
 bool cloudFetchPlateThumbUrl(const char* token, CloudRegion region, const char* taskId,
                              int plateIdx, char* url, size_t urlLen);
 

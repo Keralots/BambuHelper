@@ -20,6 +20,7 @@ static const size_t   PNG_CAP        = 256 * 1024;   // downloaded PNG, PSRAM
 static const uint32_t MIN_HEAP       = 90000;        // internal free before a fetch
 static const uint32_t MIN_BLOCK      = 40000;        // largest internal block (TLS)
 static const uint8_t  MAX_FAILS      = 5;
+static const uint32_t PLATE_WAIT_MS  = 10000;        // how long a job may take to name its plate
 static const uint32_t WORKER_STACK   = 12288;
 
 // ---------------------------------------------------------------------------
@@ -75,6 +76,7 @@ struct ThumbSlot {
   char     task[24];                     // job key ("" = unused)
   uint16_t plate;
   uint8_t  fails;
+  unsigned long since;                   // when this job was first seen
   unsigned long failAt, backoff;
   uint8_t* png;
   size_t   pngLen;
@@ -139,7 +141,9 @@ static bool fetchDue(uint8_t i) {
   const ThumbSlot& t = g_slots[i];
   if (!t.task[0] || t.png || t.fails >= MAX_FAILS) return false;
   if (t.backoff && millis() - t.failAt < t.backoff) return false;
-  return t.plate != 0;                      // 0 = pushall not in yet
+  // 0 = pushall not in yet, or a P1S that only sends "<job>.3mf": then the
+  // cloud task decides, if it has a single plate.
+  return t.plate != 0 || millis() - t.since > PLATE_WAIT_MS;
 }
 
 void thumbService() {
@@ -160,6 +164,7 @@ void thumbService() {
       resetSlot(t);
       strlcpy(t.task, s.taskId, sizeof(t.task));
       t.plate = s.plateIdx;
+      t.since = millis();
     }
   }
   if (g_running) return;
