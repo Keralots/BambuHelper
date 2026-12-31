@@ -18,7 +18,7 @@ Usage:
     python merge_bins.py --board freenove_fnk0104s # build Freenove FNK0104S 4.0 firmware (community)
     python merge_bins.py --board ws_lcd_128_nt # build Waveshare LCD 1.28 round firmware (community)
     python merge_bins.py --board ws_amoled_175 # build Waveshare AMOLED 1.75 firmware (experimental)
-    python merge_bins.py --board viewe_amoled_175 # build VIEWE AMOLED 1.75 firmware (untested)
+    python merge_bins.py --board viewe_knob_150 # build VIEWE 1.5 knob firmware
     python merge_bins.py --board viewe_lcd_350 # build VIEWE 3.5 firmware
     python merge_bins.py --board ws_p4_7b  # build Waveshare 7" ESP32-P4 firmware
     python merge_bins.py --board m5_stopwatch  # build M5Stack StopWatch firmware (community)
@@ -169,12 +169,12 @@ BOARDS = {
         'build_env': 'ws_amoled_175',
         'board_id': 'ws_amoled_175',
     },
-    'viewe_amoled_175': {                # community, untested
+    'viewe_knob_150': {
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
-        'build_env': 'viewe_amoled_175',
-        'board_id': 'viewe_amoled_175',
+        'build_env': 'viewe_knob_150',
+        'board_id': 'viewe_knob_150',
     },
     'viewe_lcd_350': {
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
@@ -275,7 +275,7 @@ BOARD_ALIASES = {
     'ws_p4_7b': 'ws_p4_7b',
     'amoled175': 'ws_amoled_175',
     'ws_amoled_175': 'ws_amoled_175',
-    'viewe_amoled_175': 'viewe_amoled_175',
+    'viewe_knob_150': 'viewe_knob_150',
     'viewe_lcd_350': 'viewe_lcd_350',
     'stopwatch': 'm5_stopwatch',
     'm5_stopwatch': 'm5_stopwatch',

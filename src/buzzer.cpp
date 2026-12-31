@@ -55,7 +55,7 @@ void sanitizeBuzzerPin() {
     }
   }
 #endif
-#if defined(BOARD_IS_VIEWE350)
+#if defined(BOARD_IS_VIEWE350) || defined(BOARD_IS_VIEWE_KNOB150)
   // Onboard buzzer or a free header pin, nothing else.
   if (buzzerSettings.pin != BUZZER_DEFAULT_PIN && !isBoardPinFree(buzzerSettings.pin)) {
     Serial.printf("Buzzer: pin %d reserved on this board, disabling\n", buzzerSettings.pin);

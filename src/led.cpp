@@ -310,9 +310,9 @@ bool isBoardPinFree(uint8_t pin) {
   if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM (qio_opi)
   if (pin > 48) return false;
 
-#elif defined(BOARD_IS_VIEWE_AMOLED175)
-  // VIEWE UEDX46466018E-WB-A: only the two spare pads and the UART header are free.
-  if (pin != 3 && pin != 8 && pin != 43 && pin != 44) return false;
+#elif defined(BOARD_IS_VIEWE_KNOB150)
+  // VIEWE UEDX46460015-MD50E: the FPC pins, and GPIO21 (LED strip in the vendor demo).
+  if (pin != 21 && pin != 39 && pin != 40 && pin != 43 && pin != 44) return false;
 
 #elif defined(BOARD_IS_ES3C35P)
   // LCDwiki ES3C35P (ST77922 QSPI 320x480, touch inside the display IC)

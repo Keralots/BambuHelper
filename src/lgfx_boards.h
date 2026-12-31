@@ -58,8 +58,8 @@ public:
     }
     {
       auto cfg = _panel.config();
-      cfg.pin_cs   = DIY_PIN_CS;
-      cfg.pin_rst  = DIY_PIN_RST;
+      cfg.pin_cs   = DIY_12;
+      cfg.pin_rst  = DIY_8;
       cfg.pin_busy = -1;
       cfg.memory_width  = DIY_MEM_W;
       cfg.memory_height = DIY_MEM_H;
@@ -692,7 +692,8 @@ public:
   lgfx::Panel_AXS15231B_AGFX* framePanel() { return &_panel; }
 };
 static LGFX_JC3248W535 _tft_instance;
-#elif defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH) || defined(BOARD_IS_VIEWE_AMOLED175)
+#elif defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH) || \
+    defined(BOARD_IS_VIEWE_KNOB150)
 // --- CO5300 466x466 round AMOLED over QSPI -----------------------------------
 // Used by Waveshare ESP32-S3-Touch-AMOLED-1.75 (BOARD_IS_AMOLED175) and
 // M5Stack StopWatch SKU C152 (BOARD_IS_M5_STOPWATCH).
@@ -703,8 +704,8 @@ static LGFX_JC3248W535 _tft_instance;
 // display_ui renders into a 466x466 PSRAM sprite (PANEL_CO5300_FRAME_SPRITE) and
 // pushFrame() streams it here at rotation 0. Rotation is applied to the sprite.
 //
-// The VIEWE UEDX46466018E-WB-A carries the same panel type on other pins, with
-// its own init list. (UNTESTED on hardware)
+// The VIEWE UEDX46460015-MD50E (1.5" with a knob) carries the same panel type on
+// other pins, with its own init list.
 #include <lgfx/v1/panel/Panel_CO5300.hpp>
 
 class Panel_CO5300_466 : public lgfx::Panel_CO5300 {
@@ -736,6 +737,10 @@ public:
       0xFE, 1, 0x20,                         // page 0x20: Waveshare panel tuning
       0x19, 1, 0x10,
       0x1C, 1, 0xA0,
+#else
+      // LovyanGFX waits 64 ms after the reset, the vendor 150: anything sent
+      // earlier is dropped, 0xC4 included, and the screen stays black.
+      0x00, 0 | CMD_INIT_DELAY, 100,         // NOP
 #endif
       0xFE, 1, 0x00,                         // page 0
       0xC4, 1, 0x80,                         // QSPI mode
@@ -789,7 +794,7 @@ public:
   }
 };
 
-#if !defined(BOARD_IS_VIEWE_AMOLED175)
+#if !defined(BOARD_IS_VIEWE_KNOB150)
 class LGFX_AMOLED175 : public lgfx::LGFX_Device {
   Panel_CO5300_466 _panel;
   lgfx::Bus_SPI    _bus;
@@ -845,28 +850,28 @@ public:
 };
 static LGFX_AMOLED175 _tft_instance;
 #else
-class LGFX_VIEWE_AMOLED175 : public lgfx::LGFX_Device {
+class LGFX_VIEWE_KNOB150 : public lgfx::LGFX_Device {
   Panel_CO5300_466 _panel;
   lgfx::Bus_SPI    _bus;
 protected:
   bool init_impl(bool use_reset, bool use_clear) override {
-    lgfx::gpio_hi(45);        // "LCDBLK": display enable in the vendor example
-    lgfx::pinMode(45, lgfx::pin_mode_t::output);
+    lgfx::gpio_hi(17);        // panel supply
+    lgfx::pinMode(17, lgfx::pin_mode_t::output);
     return lgfx::LGFX_Device::init_impl(use_reset, use_clear);
   }
 public:
-  LGFX_VIEWE_AMOLED175() {
+  LGFX_VIEWE_KNOB150() {
     {
       auto cfg = _bus.config();
       cfg.spi_host    = SPI2_HOST;
       cfg.spi_mode    = 0;
       cfg.freq_write  = 40000000;
       cfg.freq_read   = 16000000;
-      cfg.pin_sclk    = 48;
+      cfg.pin_sclk    = 10;
       cfg.pin_io0     = 13;
-      cfg.pin_io1     = 47;
-      cfg.pin_io2     = 21;
-      cfg.pin_io3     = 14;
+      cfg.pin_io1     = 11;
+      cfg.pin_io2     = 14;
+      cfg.pin_io3     = 9;
       cfg.dma_channel = SPI_DMA_CH_AUTO;
       _bus.config(cfg);
       _panel.setBus(&_bus);
@@ -874,7 +879,7 @@ public:
     {
       auto cfg = _panel.config();
       cfg.pin_cs       = 12;
-      cfg.pin_rst      = 11;
+      cfg.pin_rst      = 8;
       cfg.panel_width  = 466;
       cfg.panel_height = 466;
       cfg.memory_width  = 466;
@@ -890,7 +895,7 @@ public:
     return _panel.pushFrame(static_cast<const uint8_t*>(src));
   }
 };
-static LGFX_VIEWE_AMOLED175 _tft_instance;
+static LGFX_VIEWE_KNOB150 _tft_instance;
 #endif
 #elif defined(BOARD_IS_ES3C35P)
 // --- LCDwiki ES3C35P + ST77922 320x480 QSPI ----------------------------------
