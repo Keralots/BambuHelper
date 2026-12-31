@@ -131,7 +131,10 @@ static void pollTouch() {
   if (tp.ev == TouchEvent::Unavailable) {
     // A failed read is not a release, but it must not pass for a hold either.
     s_canvasTouch = UiTouch::Unknown;
-    if (millis() - lastGood > 500) s_touched = false;
+    if (s_touched && millis() - lastGood > 500) {
+      s_touched = false;
+      lv_indev_reset(nullptr, nullptr);   // drop the press: it must not count as a tap on what is under it
+    }
     return;
   }
   lastGood = millis();

@@ -334,5 +334,8 @@ int main(int argc, char** argv) {
   UiModel cf = h;
   strcpy(cf.ams[0].tray[0].type, "PLA-CF"); strcpy(cf.ams[0].tray[2].type, "PETG-CF"); strcpy(cf.ams[0].tray[3].type, "PA6-GF Black");
   gaugesUpdate(cf, nullptr); run(1500); save(out, "c2_long_types");
+  UiModel nf = h3;
+  strcpy(nf.ams[0].tray[1].type, "PETG-CF"); strcpy(nf.ams[0].tray[4].type, "PLA-CF"); nf.plateGen = 0;
+  gaugesUpdate(nf, nullptr); run(1500); save(out, "c3_long_types_nine_slots");
   return 0;
 }

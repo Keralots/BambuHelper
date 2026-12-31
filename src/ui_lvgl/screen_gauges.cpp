@@ -301,7 +301,7 @@ static void updateCard(lv_obj_t* card, const UiTray& t, int number, bool active,
   show(type, twoLines || !t.left[0]);
   setText(type, name, inkAt(twoLines ? 5 + lineH + lineH / 2 : 4 + lineH / 2));
   const int tw = textW(name, f);
-  place(type, LV_ALIGN_BOTTOM_LEFT, tw > w - 12 ? (w - tw) / 2 : 8, twoLines ? -5 - lineH : -4);
+  place(type, LV_ALIGN_BOTTOM_LEFT, tw > w - 12 ? LV_MAX(0, (w - tw) / 2) : 8, twoLines ? -5 - lineH : -4);
   show(left, true);
   snprintf(b, sizeof(b), t.remain >= 0 && t.remain <= 10 && w >= 74 ? "%s low" : "%s", t.left);
   setText(left, b, inkAt(5 + lineH / 2));

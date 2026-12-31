@@ -1186,8 +1186,8 @@ static void handleKnob() {
   if (night && dpSettings.nightBrightness == 0) return;   // woken blackout: the zero stays
   uint8_t& level = night ? dpSettings.nightBrightness : brightness;
   int v = level;
-  for (int16_t i = 0; i < abs(n); i++) v += (n > 0 ? 1 : -1) * max(4, v / 8);
-  level = (uint8_t)constrain(v, KNOB_MIN_BRIGHTNESS, 255);
+  for (int i = abs(n); i > 0; i--) v = constrain(v + (n > 0 ? 1 : -1) * max(4, v / 8), KNOB_MIN_BRIGHTNESS, 255);
+  level = (uint8_t)v;
   setBacklight(getEffectiveBrightness());
   saveAtMs = millis() + 2000;
 }

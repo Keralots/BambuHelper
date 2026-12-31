@@ -112,6 +112,7 @@ bool initCodec() {
   }
   if (!audioCodecStart()) {
     Serial.println("Audio: codec init failed");
+    audioCodecStandby();
     return false;
   }
   gCodecReady = true;
@@ -195,13 +196,39 @@ void ensureTaskStarted() {
 // returns), it only postpones the first sound's onset.
 constexpr uint32_t kPaSettleMs = AUDIO_PA_SETTLE_MS;
 
+// The task must be gone, or never started.
+void releaseHardware() {
+  // Disable PA before I2S teardown (envelope already at 0, no pop)
+  setAmpEnabled(false);
+
+  // Tear down I2S
+  if (gI2sReady) {
+    i2sTxEnd();
+    gI2sReady = false;
+  }
+
+  // Put codec in standby for real power savings
+  // Do NOT call Wire.end() - shared with the touch controller
+  if (gCodecReady) {
+    audioCodecStandby();
+    gCodecReady = false;
+  }
+}
+
 bool ensureAudioRunning() {
   if (gAudioState == AUDIO_RUNNING) return true;
 
   if (!initI2s()) return false;
-  if (!initCodec()) return false;
-  setAmpEnabled(true);
-  ensureTaskStarted();
+  bool ok = initCodec();
+  if (ok) {
+    setAmpEnabled(true);
+    ensureTaskStarted();
+    ok = gTaskStarted;
+  }
+  if (!ok) {              // the next sound tries again from scratch
+    releaseHardware();
+    return false;
+  }
 
   // Let PA settle while task streams silence through DMA.
   // Without this, the first ~30ms of audio is muffled/cut.
@@ -233,21 +260,7 @@ void shutdownAudio() {
     gAudioTask = nullptr;
   }
 
-  // Disable PA before I2S teardown (envelope already at 0, no pop)
-  setAmpEnabled(false);
-
-  // Tear down I2S
-  if (gI2sReady) {
-    i2sTxEnd();
-    gI2sReady = false;
-  }
-
-  // Put codec in standby for real power savings
-  // Do NOT call Wire.end() - shared with the touch controller
-  if (gCodecReady) {
-    audioCodecStandby();
-    gCodecReady = false;
-  }
+  releaseHardware();
 
   // Reset tone state
   gCurrentFreq = 0;

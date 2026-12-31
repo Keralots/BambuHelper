@@ -48,6 +48,8 @@ bool audioCodecStart() {
   return writeAll(DAC_ON);
 }
 
-void audioCodecStandby() { writeAll(DAC_OFF); }
+void audioCodecStandby() {
+  for (const Reg& r : DAC_OFF) audioCodecWrite(r.reg, r.val);   // each one, also after a failed write
+}
 
 #endif  // BOARD_HAS_ES8389_AUDIO
