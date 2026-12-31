@@ -2135,6 +2135,7 @@ static volatile bool otaMqttReinitPending = false;
 // Online update (the device downloads a GitHub release itself, fw_install.cpp)
 #if HAS_ONLINE_INSTALL
 static volatile bool otaAutoInProgress = false;
+static volatile bool otaAutoWifiChip = false;
 static volatile int  otaAutoProgress   = 0;
 
 // Written by the update task, read by the loop: copied under a lock, a String
@@ -2635,7 +2636,7 @@ struct OtaJob { bool wifiChip; String tag, sha256; };   // the WiFi chip has no 
 
 // Returns normally: vTaskDelete() never unwinds, so everything must be gone before it.
 static void otaAutoRun(OtaJob* job) {
-  setOtaAutoStatus("downloading");
+  setOtaAutoStatus(job->wifiChip ? "installing" : "downloading");
 
   // Pause IDLE0 watchdog: a sustained TLS download keeps the WiFi task on
   // core 0 hot enough that IDLE0 can be starved past the 5 s TWDT window,
@@ -2684,9 +2685,10 @@ static void otaAutoTaskFn(void* param) {
   vTaskDelete(nullptr);
 }
 
-static void startOtaJob(bool wifiChip, const String& tag, const String& sha) {
+static bool beginOtaJob(bool wifiChip, const String& tag, const String& sha) {
   disconnectBambuMqtt();
 
+  otaAutoWifiChip   = wifiChip;
   otaAutoInProgress = true;
   otaAutoProgress   = 0;
   setOtaAutoStatus("starting");
@@ -2701,11 +2703,14 @@ static void startOtaJob(bool wifiChip, const String& tag, const String& sha) {
     setOtaAutoStatus("failed: out of memory");
     otaAutoInProgress = false;
     otaMqttReinitPending = true;  // no reboot coming - restore MQTT
-    server.send(500, "application/json", "{\"error\":\"Out of memory\"}");
-    return;
+    return false;
   }
+  return true;
+}
 
-  server.send(200, "application/json", "{\"status\":\"started\"}");
+static void startOtaJob(bool wifiChip, const String& tag, const String& sha) {
+  if (beginOtaJob(wifiChip, tag, sha)) server.send(200, "application/json", "{\"status\":\"started\"}");
+  else server.send(500, "application/json", "{\"error\":\"Out of memory\"}");
 }
 
 static bool otaRefuseWhileBusy() {
@@ -2723,12 +2728,11 @@ static void handleWifiChip() {
 
 static void handleWifiChipUpdate() {
   if (otaRefuseWhileBusy()) return;
-  if (!isWiFiConnected() || isAPMode()) {
-    server.send(409, "application/json", "{\"error\":\"The download needs a WiFi connection\"}");
-    return;
-  }
   startOtaJob(true, "", "");
 }
+
+// From the screen, where there is nobody to answer.
+bool startWifiChipUpdate() { return !otaBusy() && beginOtaJob(true, "", ""); }
 #endif
 
 #ifdef ENABLE_OTA_AUTO
@@ -2751,6 +2755,7 @@ static void handleOtaAuto() {
 #endif // ENABLE_OTA_AUTO
 
 bool        isOtaAutoInProgress() { return otaAutoInProgress; }
+bool        isWifiChipUpdate()    { return otaAutoWifiChip; }
 int         getOtaAutoProgress()  { return otaAutoProgress; }
 const char* getOtaAutoStatus() {       // loop task only: the copy is shared
   static char copy[sizeof(otaAutoStatus)];

@@ -258,7 +258,7 @@ int main(int argc, char** argv) {
 
   auto msg = []() { UiMessage x; memset(&x, 0, sizeof(x)); x.track = 0x202C35; x.text = x.titleColor = x.bigColor = 0xFFFFFF; x.dim = 0xC6C3C6; x.accent = 0x319AFF; return x; };
   auto line = [](UiMessage& x, const char* t, uint32_t c) { for (int i = 0; i < UI_MESSAGE_LINES; i++) if (!x.line[i][0]) { strcpy(x.line[i], t); x.lineColor[i] = c; return; } };
-  lv_screen_load(messageCreate());
+  lv_screen_load(messageCreate([](int) {}));
   UiMessage x = msg();
   strcpy(x.title, "WiFi setup"); x.titleColor = 0x00FF00; strcpy(x.big, "BambuHelper-F6E8");
   line(x, "Join this network with your phone or computer.", x.text); line(x, "Password: bambu1234", x.text); line(x, "Then open 192.168.4.1 in a browser.", x.dim);

@@ -27,6 +27,7 @@
 #include "wifi_manager.h"
 #if WIFI_VIA_COPROCESSOR
 #include "esp32-hal-hosted.h"
+#include "coproc_update.h"
 #endif
 
 static const int16_t  CANVAS_W = LY_W, CANVAS_H = LY_H;
@@ -78,6 +79,7 @@ static bool      s_sendingInFrame = false;           // UI task
 static std::atomic<bool> s_sendingShown{false};      // "Sending..." was presented
 static bool      s_tapOn = false;                    // a button of ours stands in for a classic tap
 static uint32_t  s_tapAt = 0;
+static std::atomic<int> s_button{-1};                // button of a message screen, for loop()
 static std::atomic<const uint16_t*> s_front{nullptr};
 
 static bool s_touched = false;           // UI task only, as are the coordinates
@@ -140,6 +142,7 @@ static void pollTouch() {
     if (s_dark) own = false;
     else if (s_shown == PAGE_GAUGES) own = gaugesOwnsTouch(s_touchX, s_touchY);
     else if (s_shown == PAGE_ERRORS) own = errorsOwnsTouch(s_touchX, s_touchY);
+    else if (s_shown == PAGE_MESSAGE) own = messageOwnsTouch(s_touchX, s_touchY);
     else own = s_nerd && (x < 0 || y < 0 || x >= CANVAS_W || y >= CANVAS_H);
   }
   s_touched = tp.isDown;
@@ -289,7 +292,7 @@ static void uiTask(void*) {
   s_pages[PAGE_GAUGES] = gaugesCreate(nameTapped);
   s_pages[PAGE_ERRORS] = errorsCreate(errorsClosed);
   s_pages[PAGE_CLOCK] = clockCreate();
-  s_pages[PAGE_MESSAGE] = messageCreate();
+  s_pages[PAGE_MESSAGE] = messageCreate([](int i) { s_button = i; });
   s_pages[PAGE_BREAKOUT] = breakoutCreate();
   if (s_glowBuf) glowBandCreate(DSI_W, DSI_H, s_glowBuf);
 
@@ -529,6 +532,16 @@ bool uiLvglLoopTick(const uint16_t* canvas, int16_t y0, int16_t y1) {
     windowMax = 0;
     windowStart = now;
   }
+
+  const int button = s_button.exchange(-1);
+#if WIFI_VIA_COPROCESSOR
+  // The only message with buttons so far: the outdated WiFi chip.
+  if (button >= 0 && coprocOfferPending()) {
+    if (button == 0) startWifiChipUpdate();
+    else coprocOfferDismiss();
+  }
+#endif
+  (void)button;
 
   uiModelSample();
   s_dark = getScreenState() == SCREEN_OFF || isNightBlackout();

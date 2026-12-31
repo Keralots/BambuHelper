@@ -53,7 +53,7 @@ inline bool dsiBoardPinReserved(uint8_t p) {
 
 #elif defined(BOARD_IS_VIEWE_P4_7)
 // VIEWE UEP4S070H1024V600C-WBA: JD9165BA. Values from the vendor BSP
-// (VIEWESMART/7-1024X600-ESP32-P4-C6-TOUCH-DISPLAY) and schematic, not run on
+// (VIEWESMART/7-1024X600-ESP32-P4-C6-TOUCH-DISPLAY) and schematic, run on
 // hardware here. The panel stays dark until both supply enables are high.
 #define DSI_PIN_EN_1V8       4
 #define DSI_PIN_EN_3V3       5

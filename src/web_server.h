@@ -14,6 +14,8 @@ int otaUploadProgress();
 
 #if HAS_ONLINE_INSTALL
 bool        isOtaAutoInProgress();
+bool        isWifiChipUpdate();       // the running or last job was the WiFi chip
+bool        startWifiChipUpdate();    // false = something is updating already
 int         getOtaAutoProgress();
 const char* getOtaAutoStatus();
 #else
