@@ -58,8 +58,8 @@ public:
     }
     {
       auto cfg = _panel.config();
-      cfg.pin_cs   = DIY_12;
-      cfg.pin_rst  = DIY_8;
+      cfg.pin_cs   = DIY_PIN_CS;
+      cfg.pin_rst  = DIY_PIN_RST;
       cfg.pin_busy = -1;
       cfg.memory_width  = DIY_MEM_W;
       cfg.memory_height = DIY_MEM_H;
