@@ -402,6 +402,7 @@ const BOARDS = {
           'Sounds play through the onboard buzzer, with a volume slider. ' +
           'The onboard RGB LED, RS485 and microSD slot are not used.',
     links: [
+      { t: 'product page', u: 'https://viewedisplay.com/product/esp32-3-5-inch-320x480-mcu-ips-tft-display-touch-screen-arduino-lvgl-wifi-ble-uart-smart-module/' },
       { t: 'vendor files', u: 'https://github.com/VIEWESMART/UEDX24320028ESP32-3.5inch-320_480-Display' },
     ],
   },
@@ -419,6 +420,7 @@ const BOARDS = {
           'print skins. Turn the ring for brightness or to switch printers, ' +
           'press it as a button. The board has no speaker or buzzer.',
     links: [
+      { t: 'product page', u: 'https://viewedisplay.com/product/esp32-1-5-inch-466x466-round-amoled-knob-display-touch-screen-arduino-lvgl/' },
       { t: 'vendor files', u: 'https://github.com/VIEWESMART/UEDX46460015-MD50ESP32-1.5inch-Touch-Knob-Display' },
     ],
   },
