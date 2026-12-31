@@ -19,7 +19,8 @@
       } catch (_) {}
     })();
   </script>
-  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <!-- Exact version: flasher.js hooks into its download step (see "install guard"). -->
+  <script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
 </head>
 <body>
   <div class="app">
@@ -113,7 +114,7 @@
         <div class="card-head">
           <div>
             <h3 id="flash-head">Flash your board</h3>
-            <p>The full image is written - bootloader, partitions, and app. Existing settings on the device are erased on a fresh install.</p>
+            <p id="flash-intro">The full image is written - bootloader, partitions, and app. Existing settings on the device are erased on a fresh install.</p>
           </div>
         </div>
 

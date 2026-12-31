@@ -10,7 +10,12 @@
 //
 // Optional per-board fields:
 //   keywords - extra words the search should find, not shown anywhere.
-//   beta    - shows a BETA badge on the tile and the board card.
+//   beta    - no stable release yet: BETA badge, and the version comes from
+//             VERSION_BETA. Same boards as WEB_FLASHER_BETA_BOARDS in release.py.
+//   bootOffset - where the bootloader starts. A board that names it is written in
+//             two parts around the settings, so an update keeps them.
+//   chipRev - { min, max, text }, major * 100 + minor. Checked on the connected
+//             chip before anything is erased or written.
 //   version - pins this board to a firmware version ahead of the global
 //             VERSION file (interim releases); remove once release.py
 //             publishes that version for every board.
@@ -424,12 +429,55 @@ const BOARDS = {
       { t: 'vendor files', u: 'https://github.com/VIEWESMART/UEDX46460015-MD50ESP32-1.5inch-Touch-Knob-Display' },
     ],
   },
+  viewe_s31_43: {
+    chipFamily: 'ESP32-S31',
+    group: 'viewe',
+    brand: 'VIEWE',
+    model: 'S31 4.3"',
+    beta: true,
+    bootOffset: 0x2000,
+    name: 'VIEWE UES31S043H800V480C-U',
+    display: '4.3" ST7262 IPS, 800x480, RGB',
+    touch: 'GT911 capacitive',
+    printers: 'up to 2',
+    desc: 'All-in-one board with the new ESP32-S31, WiFi 6 on the chip. Same ' +
+          'interface as the 7" boards, laid out for this screen: six gauges, ' +
+          'every AMS unit with its spools, and a preview of the plate being ' +
+          'printed. For sounds, plug a small speaker into the board.',
+    links: [
+      { t: 'product page', u: 'https://viewedisplay.com/product/4-3-inch-800x480-esp32-s31-wifi6-touch-smart-hmi-uart-display/' },
+      { t: 'vendor files', u: 'https://github.com/VIEWESMART/PLCM-UES31S043H800V480C-U' },
+    ],
+  },
+  viewe_p4_7: {
+    chipFamily: 'ESP32-P4',
+    group: 'viewe',
+    brand: 'VIEWE',
+    model: 'P4 7"',
+    beta: true,
+    bootOffset: 0x2000,
+    chipRev: { min: 1, max: 199, text: '1.x' },
+    name: 'VIEWE UEP4S070H1024V600C-WBA',
+    display: '7" JD9165 IPS, 1024x600, MIPI-DSI',
+    touch: 'GT911 capacitive',
+    printers: 'up to 2 (opt-in 4)',
+    desc: 'Same large-screen interface as the Waveshare 7". WiFi runs on a ' +
+          'second chip, an ESP32-C6. On a new board that chip has old firmware ' +
+          'and cannot join your network: tap Update when the screen offers it, ' +
+          'then set up WiFi. For sounds, plug a small speaker into the board.',
+    links: [
+      { t: 'product page', u: 'https://viewedisplay.com/product/7-inch-1024x600-esp32-p4-wifi6-touch-smart-hmi-uart-display/' },
+      { t: 'vendor files', u: 'https://github.com/VIEWESMART/7-1024X600-ESP32-P4-C6-TOUCH-DISPLAY' },
+    ],
+  },
   ws_p4_7b: {
     chipFamily: 'ESP32-P4',
     group: 'waveshare',
     brand: 'Waveshare',
     model: 'P4 Touch-LCD-7B',
     beta: true,
+    bootOffset: 0x2000,
+    chipRev: { min: 301, max: 399, text: '3.1 or newer' },
     name: 'Waveshare ESP32-P4-WIFI6-Touch-LCD-7B',
     display: '7" EK79007 IPS, 1024x600, MIPI-DSI',
     touch: 'GT911 capacitive',
@@ -437,7 +485,7 @@ const BOARDS = {
     desc: 'The large one: six gauges, every AMS unit with its spools, a ' +
           'preview of the plate being printed or a temperature chart, and ' +
           'sound through the onboard speaker output. WiFi runs on a second ' +
-          'chip, an ESP32-C6. Needs ESP32-P4 chip revision 3.x. The case in ' +
+          'chip, an ESP32-C6. Needs ESP32-P4 chip revision 3.1 or newer. The case in ' +
           'the photo is available on MakerWorld.',
     links: [
       { t: 'product page', u: 'https://www.waveshare.com/esp32-p4-wifi6-touch-lcd-7b.htm' },
@@ -509,24 +557,26 @@ const GROUPS = [
 ];
 
 let _version = null;
+let _betaVersion = null;
 let _selected = null;   // board id, null while the picker is open
 let _filter = 'all';    // group id or 'all'
 let _currentManifestUrl = null;
 
-// Boards may pin their own version (interim release ahead of the full set);
-// everything else follows the global VERSION file.
+// Boards may pin their own version (interim release ahead of the full set), and
+// boards without a stable release follow VERSION_BETA. Null: nothing to install.
 function effectiveVersion(boardId) {
-  return BOARDS[boardId].version || _version;
+  const board = BOARDS[boardId];
+  return board.version || (board.beta ? _betaVersion : _version);
 }
 
-async function loadVersion() {
-  const r = await fetch('firmware/latest/VERSION', { cache: 'no-cache' });
+async function loadVersion(file = 'VERSION') {
+  const r = await fetch(`firmware/latest/${file}`, { cache: 'no-cache' });
   if (!r.ok) {
-    throw new Error(`firmware/latest/VERSION returned HTTP ${r.status}`);
+    throw new Error(`firmware/latest/${file} returned HTTP ${r.status}`);
   }
   const text = (await r.text()).trim();
   if (!text) {
-    throw new Error('VERSION file is empty');
+    throw new Error(`${file} file is empty`);
   }
   return text;
 }
@@ -549,10 +599,79 @@ function buildManifest(boardId, version) {
     new_install_improv_wait_time: 15,
     builds: [{
       chipFamily: board.chipFamily,
-      parts: [{ path: binUrl, offset: 0 }],
+      parts: firmwareParts(boardId, binUrl),
     }],
   };
 }
+
+// ────────── install guard ──────────
+// ESP Web Tools has no hook between "chip found" and "erase", but it downloads the
+// parts exactly there and shows the text of a failed download. So the download
+// of a guarded board checks the chip first, and hands out Full.bin in two parts
+// around the settings. Tested with the version index.html names.
+
+const NVS_START = 0x9000;    // settings, partitions_16mb.csv
+const NVS_END = 0xe000;
+const APP_OFFSET = 0x10000;
+
+const _parts = new Map();    // part url -> { boardId, binUrl, from, to }
+const _images = new Map();   // Full.bin url -> Promise<ArrayBuffer>
+const _chipChecks = new WeakMap();   // esploader -> Promise, one per connection
+
+function firmwareParts(boardId, binUrl) {
+  const boot = BOARDS[boardId].bootOffset;
+  if (boot === undefined) return [{ path: binUrl, offset: 0 }];
+  return [['boot', boot, NVS_START], ['app', NVS_END, undefined]].map(([name, from, to]) => {
+    const path = `${binUrl}?part=${name}`;
+    _parts.set(path, { boardId, binUrl, from, to });
+    return { path, offset: from };
+  });
+}
+
+async function checkChip(boardId) {
+  const need = BOARDS[boardId].chipRev;
+  if (!need) return;
+  const loader = window.esploader;
+  if (!loader || !loader.chip || !loader.chip.getChipRevision) {
+    throw new Error('Could not read the chip revision. Nothing was written.');
+  }
+  // Both parts ask at the same time, the serial port takes one question.
+  if (!_chipChecks.has(loader)) _chipChecks.set(loader, loader.chip.getChipRevision(loader));
+  const rev = await _chipChecks.get(loader);
+  if (!(rev >= need.min && rev <= need.max)) {
+    throw new Error(
+      `This board has an ${BOARDS[boardId].chipFamily} revision ` +
+      `${Math.floor(rev / 100)}.${rev % 100}, the firmware for ${BOARDS[boardId].name} ` +
+      `needs ${need.text}. Nothing was written. Check which board you picked.`);
+  }
+}
+
+function loadImage(boardId, binUrl) {
+  if (!_images.has(binUrl)) {
+    const load = (async () => {
+      const r = await _fetch(binUrl);
+      if (!r.ok) throw new Error(`Downloading the firmware failed (HTTP ${r.status}). Nothing was written.`);
+      const image = await r.arrayBuffer();
+      const bytes = new Uint8Array(image);
+      if (bytes[BOARDS[boardId].bootOffset] !== 0xe9 || bytes[APP_OFFSET] !== 0xe9) {
+        throw new Error('The firmware file is damaged. Nothing was written, try again later.');
+      }
+      return image;
+    })();
+    load.catch(() => _images.delete(binUrl));   // a second try downloads again
+    _images.set(binUrl, load);
+  }
+  return _images.get(binUrl);
+}
+
+const _fetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const part = typeof input === 'string' ? _parts.get(input) : undefined;
+  if (!part) return _fetch(input, init);
+  await checkChip(part.boardId);
+  const image = await loadImage(part.boardId, part.binUrl);
+  return new Response(image.slice(part.from, part.to));
+};
 
 function manifestBlobUrl(boardId, version) {
   if (_currentManifestUrl) {
@@ -679,7 +798,7 @@ function selectBoard(boardId, byUser) {
   _selected = boardId;
   renderBoardCard(boardId);
   document.getElementById('install-slot').innerHTML = '';
-  if (_version) renderInstallButton(boardId, effectiveVersion(boardId));
+  if (_version) renderInstall(boardId);
   document.getElementById('board-picker').hidden = true;
   document.getElementById('board-chosen').hidden = false;
   if (byUser) {
@@ -691,6 +810,7 @@ function selectBoard(boardId, byUser) {
 
 function openPicker(byUser) {
   _selected = null;
+  setIntro(false);
   document.getElementById('install-slot').innerHTML = '';
   document.getElementById('board-chosen').hidden = true;
   document.getElementById('board-picker').hidden = false;
@@ -749,8 +869,10 @@ function renderBoardCard(boardId) {
   document.getElementById('spec-printers').textContent = info.printers;
   document.getElementById('spec-id').textContent = boardId;
   if (_version) {
-    document.getElementById('spec-version').textContent = effectiveVersion(boardId);
+    document.getElementById('spec-version').textContent =
+      effectiveVersion(boardId) || 'not published yet';
   }
+  setIntro(info.bootOffset !== undefined);
 
   const links = document.getElementById('board-links');
   links.innerHTML = '';
@@ -776,6 +898,16 @@ function renderBoardCard(boardId) {
   }
 }
 
+function renderInstall(boardId) {
+  const version = effectiveVersion(boardId);
+  if (version) {
+    renderInstallButton(boardId, version);
+  } else {
+    document.getElementById('install-slot').textContent =
+      'The first beta for this board is not published yet.';
+  }
+}
+
 function renderInstallButton(boardId, version) {
   // ESP Web Tools caches the manifest the first time the button is rendered.
   // Recreate the element on every board switch so the new manifest is picked up.
@@ -797,6 +929,12 @@ function renderInstallButton(boardId, version) {
     'Web Serial requires a secure context (HTTPS). Open this page from https://.';
   btn.appendChild(notAllowed);
   slot.appendChild(btn);
+}
+
+function setIntro(keepsSettings) {
+  document.getElementById('flash-intro').textContent = keepsSettings
+    ? 'The bootloader and the app are written. Settings already on the device stay, unless you tick "Erase device" during the install.'
+    : 'The full image is written - bootloader, partitions, and app. Existing settings on the device are erased on a fresh install.';
 }
 
 function showStatus(message, kind) {
@@ -841,7 +979,10 @@ async function init() {
   wireMonitor();
 
   try {
+    // The page works without a beta, so a missing VERSION_BETA is no error.
+    const beta = loadVersion('VERSION_BETA').catch(() => null);
     _version = await loadVersion();
+    _betaVersion = await beta;
   } catch (err) {
     showVersionError(err);
     return;
@@ -851,7 +992,7 @@ async function init() {
   showVersion(_version);
   if (_selected) {
     renderBoardCard(_selected);
-    renderInstallButton(_selected, effectiveVersion(_selected));
+    renderInstall(_selected);
   }
 }
 
