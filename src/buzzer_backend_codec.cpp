@@ -252,11 +252,9 @@ void shutdownAudio() {
     while (gTaskStarted && (millis() - waitStart < 100)) {
       vTaskDelay(pdMS_TO_TICKS(5));
     }
-    // Forceful delete as fallback
-    if (gTaskStarted) {
-      vTaskDelete(gAudioTask);
-      gTaskStarted = false;
-    }
+    // Still inside an I2S write: never delete it there, or while it deletes itself.
+    // It ends on its own, and the next idle check comes back here.
+    if (gTaskStarted) return;
     gAudioTask = nullptr;
   }
 

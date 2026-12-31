@@ -1,10 +1,10 @@
 #pragma once
 // The codec chip behind buzzer_backend_codec.cpp, one audio_codec_<chip>.cpp each.
-// The bit clock already runs when these are called: 16 kHz, 16-bit stereo I2S.
 #include <Arduino.h>
 #include "config.h"
 
 #if AUDIO_HAS_I2C_CODEC
+// Called with the bit clock running: 16 kHz, 16-bit stereo I2S.
 bool audioCodecStart();      // reset, clocks, DAC on; false = a write was not answered
 void audioCodecStandby();    // DAC and analog part off
 
