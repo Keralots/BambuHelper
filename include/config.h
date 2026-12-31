@@ -698,6 +698,13 @@
 #define BUZZER_DEFAULT_PIN    5       // S3: GPIO 5
 #endif
 
+// Sound through a codec chip on I2C: src/buzzer_backend_codec.cpp + audio_codec_*.cpp.
+#if defined(BOARD_HAS_ES8311_AUDIO) || defined(BOARD_HAS_ES8389_AUDIO)
+#define AUDIO_HAS_I2C_CODEC  1
+#else
+#define AUDIO_HAS_I2C_CODEC  0
+#endif
+
 // Codecs and amps scale the samples, a buzzer pin its PWM duty. An IO-expander
 // output knows only on and off.
 #if BUZZER_BACKEND_TCA9554

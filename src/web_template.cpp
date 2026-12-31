@@ -821,7 +821,7 @@ static bool resolvePlaceholder(const char* name, String& out) {
   if (strcmp(name, "FIXED_AUDIO") == 0) {
     // "1" when the sound hardware is wired, not chosen: an I2S codec/amp, or
     // an IO-expander bit. Either way the portal must not ask for a GPIO.
-#if defined(BOARD_HAS_ES8311_AUDIO) || defined(BOARD_HAS_NS4168_AUDIO) || \
+#if AUDIO_HAS_I2C_CODEC || defined(BOARD_HAS_NS4168_AUDIO) || \
     BUZZER_BACKEND_TCA9554
     out = "1";
 #else

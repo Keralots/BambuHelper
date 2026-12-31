@@ -1,34 +1,16 @@
+// Tones over I2S through a codec on I2C (ES8311, ES8389) and an amplifier with an
+// enable pin. The codec registers live behind audio_codec.h.
 #include "buzzer_backend.h"
 #include "settings.h"
 
-#if defined(BOARD_HAS_ES8311_AUDIO)
+#if AUDIO_HAS_I2C_CODEC
 
 #include <Wire.h>
+#include "audio_codec.h"
 #include "audio_i2s_tx.h"
 #include <math.h>
 
 namespace {
-
-// ES8311 register addresses
-constexpr uint8_t ES_REG_RESET  = 0x00;
-constexpr uint8_t ES_REG_CLK1   = 0x01;
-constexpr uint8_t ES_REG_CLK2   = 0x02;
-constexpr uint8_t ES_REG_CLK3   = 0x03;
-constexpr uint8_t ES_REG_CLK4   = 0x04;
-constexpr uint8_t ES_REG_CLK5   = 0x05;
-constexpr uint8_t ES_REG_CLK6   = 0x06;
-constexpr uint8_t ES_REG_CLK7   = 0x07;
-constexpr uint8_t ES_REG_CLK8   = 0x08;
-constexpr uint8_t ES_REG_SDP_IN = 0x09;
-constexpr uint8_t ES_REG_SDP_OUT = 0x0A;
-constexpr uint8_t ES_REG_SYS_0D = 0x0D;
-constexpr uint8_t ES_REG_SYS_0E = 0x0E;
-constexpr uint8_t ES_REG_SYS_12 = 0x12;
-constexpr uint8_t ES_REG_SYS_13 = 0x13;
-constexpr uint8_t ES_REG_ADC_1C = 0x1C;
-constexpr uint8_t ES_REG_DAC_31 = 0x31;
-constexpr uint8_t ES_REG_DAC_32 = 0x32;
-constexpr uint8_t ES_REG_DAC_37 = 0x37;
 
 // Audio parameters
 constexpr uint32_t kSampleRate     = 16000;
@@ -37,14 +19,10 @@ constexpr size_t   kChunkSamples   = kFramesPerChunk * 2;  // stereo
 #ifndef AUDIO_TONE_PEAK
 #define AUDIO_TONE_PEAK  9000
 #endif
-#ifndef AUDIO_CODEC_VOLUME
-#define AUDIO_CODEC_VOLUME  75
-#endif
 #ifndef AUDIO_PA_SETTLE_MS
 #define AUDIO_PA_SETTLE_MS  100
 #endif
 constexpr int16_t  kToneAmplitude  = AUDIO_TONE_PEAK;
-constexpr uint8_t  kCodecVolume    = AUDIO_CODEC_VOLUME;   // percent
 
 // Envelope for click-free transitions between tones
 constexpr uint16_t kEnvMax  = 256;
@@ -101,26 +79,6 @@ void ensureWire() {
   gWireReady = true;
 }
 
-bool esWrite(uint8_t reg, uint8_t val) {
-  Wire.beginTransmission(AUDIO_I2C_ADDR);
-  Wire.write(reg);
-  Wire.write(val);
-  return Wire.endTransmission(true) == 0;
-}
-
-bool esRead(uint8_t reg, uint8_t& val) {
-  Wire.beginTransmission(AUDIO_I2C_ADDR);
-  Wire.write(reg);
-  if (Wire.endTransmission(false) != 0) {
-    Wire.beginTransmission(AUDIO_I2C_ADDR);
-    Wire.write(reg);
-    if (Wire.endTransmission(true) != 0) return false;
-  }
-  if (Wire.requestFrom((uint8_t)AUDIO_I2C_ADDR, (uint8_t)1, (uint8_t)true) != 1) return false;
-  val = Wire.read();
-  return true;
-}
-
 // ----- I2S -----
 
 bool initI2s() {
@@ -136,14 +94,12 @@ bool initI2s() {
   cfg.dmaBufCount  = 6;
   cfg.dmaBufFrames = kFramesPerChunk;
   if (!i2sTxBegin(cfg)) {
-    Serial.println("ES8311: I2S init failed");
+    Serial.println("Audio: I2S init failed");
     return false;
   }
   gI2sReady = true;
   return true;
 }
-
-// ----- ES8311 codec -----
 
 bool initCodec() {
   if (gCodecReady) return true;
@@ -151,60 +107,15 @@ bool initCodec() {
 
   Wire.beginTransmission(AUDIO_I2C_ADDR);
   if (Wire.endTransmission(true) != 0) {
-    Serial.printf("ES8311: not found on I2C 0x%02X\n", AUDIO_I2C_ADDR);
+    Serial.printf("Audio: codec not found on I2C 0x%02X\n", AUDIO_I2C_ADDR);
     return false;
   }
-
-  // Reset (20 ms settling required)
-  if (!esWrite(ES_REG_RESET, 0x1F)) return false;
-  delay(20);
-  if (!esWrite(ES_REG_RESET, 0x00)) return false;
-  if (!esWrite(ES_REG_RESET, 0x80)) return false;
-
-  // Clock registers - tuned for ESP32 I2S master providing 4.096 MHz MCLK
-  if (!esWrite(ES_REG_CLK1, 0x3F)) return false;
-  if (!esWrite(ES_REG_CLK2, 0x00)) return false;
-  if (!esWrite(ES_REG_CLK3, 0x10)) return false;
-  if (!esWrite(ES_REG_CLK4, 0x10)) return false;
-  if (!esWrite(ES_REG_CLK5, 0x00)) return false;
-
-  uint8_t reg06 = 0;
-  esRead(ES_REG_CLK6, reg06);
-  reg06 = (reg06 & 0xE0) | 0x03;
-  if (!esWrite(ES_REG_CLK6, reg06)) return false;
-
-  if (!esWrite(ES_REG_CLK7, 0x00)) return false;
-  if (!esWrite(ES_REG_CLK8, 0xFF)) return false;
-
-  // I2S slave mode
-  uint8_t reg00 = 0;
-  if (!esRead(ES_REG_RESET, reg00)) return false;
-  reg00 &= 0xBF;
-  if (!esWrite(ES_REG_RESET, reg00)) return false;
-
-  // 16-bit I2S format
-  if (!esWrite(ES_REG_SDP_IN,  0x0C)) return false;
-  if (!esWrite(ES_REG_SDP_OUT, 0x0C)) return false;
-
-  // System power-up
-  if (!esWrite(ES_REG_SYS_0D, 0x01)) return false;
-  if (!esWrite(ES_REG_SYS_0E, 0x02)) return false;
-  if (!esWrite(ES_REG_SYS_12, 0x00)) return false;
-  if (!esWrite(ES_REG_SYS_13, 0x10)) return false;
-
-  if (!esWrite(ES_REG_ADC_1C, 0x6A)) return false;
-  if (!esWrite(ES_REG_DAC_37, 0x08)) return false;
-
-  uint8_t vol = (kCodecVolume == 0) ? 0 : (uint8_t)(((kCodecVolume * 256) / 100) - 1);
-  if (!esWrite(ES_REG_DAC_32, vol)) return false;
-
-  uint8_t reg31 = 0;
-  esRead(ES_REG_DAC_31, reg31);
-  reg31 &= ~0x60;
-  if (!esWrite(ES_REG_DAC_31, reg31)) return false;
-
+  if (!audioCodecStart()) {
+    Serial.println("Audio: codec init failed");
+    return false;
+  }
   gCodecReady = true;
-  Serial.println("ES8311: codec initialized");
+  Serial.println("Audio: codec initialized");
   return true;
 }
 
@@ -266,11 +177,11 @@ void ensureTaskStarted() {
   if (gTaskStarted) return;
   gShutdownRequested = false;
   BaseType_t ok = xTaskCreatePinnedToCore(
-      audioTask, "buzzer_es8311", 4096, nullptr, 1, (TaskHandle_t*)&gAudioTask, tskNO_AFFINITY);
+      audioTask, "buzzer_codec", 4096, nullptr, 1, (TaskHandle_t*)&gAudioTask, tskNO_AFFINITY);
   if (ok == pdPASS) {
     gTaskStarted = true;
   } else {
-    Serial.println("ES8311: failed to start audio task");
+    Serial.println("Audio: failed to start audio task");
   }
 }
 
@@ -298,7 +209,7 @@ bool ensureAudioRunning() {
 
   gAudioState = AUDIO_RUNNING;
   gIdleStartMs = 0;
-  Serial.println("ES8311: audio activated");
+  Serial.println("Audio: audio activated");
   return true;
 }
 
@@ -332,10 +243,9 @@ void shutdownAudio() {
   }
 
   // Put codec in standby for real power savings
-  // Do NOT call Wire.end() - shared with CST816D touch controller
+  // Do NOT call Wire.end() - shared with the touch controller
   if (gCodecReady) {
-    esWrite(ES_REG_SYS_0D, 0x00);  // power down DAC
-    esWrite(ES_REG_SYS_0E, 0x00);  // power down analog
+    audioCodecStandby();
     gCodecReady = false;
   }
 
@@ -348,10 +258,32 @@ void shutdownAudio() {
   gShutdownRequested = false;
 
   gAudioState = AUDIO_OFF;
-  Serial.println("ES8311: audio shutdown");
+  Serial.println("Audio: audio shutdown");
 }
 
 }  // namespace
+
+// ----- for the codec drivers -----
+
+bool audioCodecWrite(uint8_t reg, uint8_t val) {
+  Wire.beginTransmission(AUDIO_I2C_ADDR);
+  Wire.write(reg);
+  Wire.write(val);
+  return Wire.endTransmission(true) == 0;
+}
+
+bool audioCodecRead(uint8_t reg, uint8_t& val) {
+  Wire.beginTransmission(AUDIO_I2C_ADDR);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) {
+    Wire.beginTransmission(AUDIO_I2C_ADDR);
+    Wire.write(reg);
+    if (Wire.endTransmission(true) != 0) return false;
+  }
+  if (Wire.requestFrom((uint8_t)AUDIO_I2C_ADDR, (uint8_t)1, (uint8_t)true) != 1) return false;
+  val = Wire.read();
+  return true;
+}
 
 // ----- public API -----
 
@@ -416,4 +348,4 @@ void buzzerBackendShutdown() {
   shutdownAudio();
 }
 
-#endif // BOARD_HAS_ES8311_AUDIO
+#endif // AUDIO_HAS_I2C_CODEC

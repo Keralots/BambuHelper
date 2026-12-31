@@ -1,7 +1,8 @@
 // I2S TX on the IDF 5 channel driver. See audio_i2s_tx.h.
+#include "config.h"
 #include "core_compat.h"
 
-#if defined(BOARD_HAS_ES8311_AUDIO) || defined(BOARD_HAS_NS4168_AUDIO)
+#if AUDIO_HAS_I2C_CODEC || defined(BOARD_HAS_NS4168_AUDIO)
 
 #include "audio_i2s_tx.h"
 #include <driver/i2s_std.h>

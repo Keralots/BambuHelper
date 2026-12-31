@@ -5,8 +5,8 @@
 #include "core_compat.h"
 
 // Boards whose buzzer is not a plain GPIO have their own backends: the I2S
-// audio boards (ES8311 codec, NS4168 amp) and the IO-expander one.
-#if !defined(BOARD_HAS_ES8311_AUDIO) && !defined(BOARD_HAS_NS4168_AUDIO) && \
+// audio boards (codec, NS4168 amp) and the IO-expander one.
+#if !AUDIO_HAS_I2C_CODEC && !defined(BOARD_HAS_NS4168_AUDIO) && \
     !BUZZER_BACKEND_TCA9554
 
 // CYD ESP32-32E clone: the speaker amp (FM8002E) is gated by a control pin on
@@ -80,4 +80,4 @@ void buzzerBackendShutdown() {
   cyd32eAmpEnable(false);
 }
 
-#endif // !BOARD_HAS_ES8311_AUDIO && !BOARD_HAS_NS4168_AUDIO
+#endif // !AUDIO_HAS_I2C_CODEC && !BOARD_HAS_NS4168_AUDIO
