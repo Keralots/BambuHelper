@@ -62,6 +62,7 @@ WEB_FLASHER_BOARDS = [
     "m5_stopwatch",
     "wt32_sc01_plus",
     "jc3248w535",
+    "viewe_lcd_350",
     "ws_p4_7b",
     "cyd",
     "tzt_2432",

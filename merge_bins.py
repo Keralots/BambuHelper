@@ -19,7 +19,7 @@ Usage:
     python merge_bins.py --board ws_lcd_128_nt # build Waveshare LCD 1.28 round firmware (community)
     python merge_bins.py --board ws_amoled_175 # build Waveshare AMOLED 1.75 firmware (experimental)
     python merge_bins.py --board viewe_amoled_175 # build VIEWE AMOLED 1.75 firmware (untested)
-    python merge_bins.py --board viewe_lcd_350 # build VIEWE 3.5 firmware (untested)
+    python merge_bins.py --board viewe_lcd_350 # build VIEWE 3.5 firmware
     python merge_bins.py --board ws_p4_7b  # build Waveshare 7" ESP32-P4 firmware
     python merge_bins.py --board m5_stopwatch  # build M5Stack StopWatch firmware (community)
     python merge_bins.py --board fysetc_c3_128 # build FYSETC C3 1.28 round firmware (community)
@@ -176,7 +176,7 @@ BOARDS = {
         'build_env': 'viewe_amoled_175',
         'board_id': 'viewe_amoled_175',
     },
-    'viewe_lcd_350': {                # community, untested
+    'viewe_lcd_350': {
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
         'firmware_offset': 0x10000,
