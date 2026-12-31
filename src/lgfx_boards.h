@@ -733,14 +733,13 @@ public:
     };
 #else
     static constexpr uint8_t list0[] = {
+      // LovyanGFX waits 64 ms after the reset, VIEWE 150. On their board anything
+      // sent earlier is dropped, 0xC4 included, and the screen stays black.
+      0x00, 0 | CMD_INIT_DELAY, 100,         // NOP
 #if defined(BOARD_IS_AMOLED175)
       0xFE, 1, 0x20,                         // page 0x20: Waveshare panel tuning
       0x19, 1, 0x10,
       0x1C, 1, 0xA0,
-#else
-      // LovyanGFX waits 64 ms after the reset, the vendor 150: anything sent
-      // earlier is dropped, 0xC4 included, and the screen stays black.
-      0x00, 0 | CMD_INIT_DELAY, 100,         // NOP
 #endif
       0xFE, 1, 0x00,                         // page 0
       0xC4, 1, 0x80,                         // QSPI mode
