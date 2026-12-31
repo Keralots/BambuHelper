@@ -3,11 +3,14 @@
 // the install button in sync with the board selection, and renders the
 // selected board's photo/specs/description card.
 
-// Order: DIY builds grouped at the top (the "you wired this yourself" path),
-// then all-in-one boards, then the two CYD-style boards differentiated by
-// their display driver so users don't pick the wrong one.
+// The picker groups the tiles by `group` and sorts each group by screen size, so
+// the order in this map does not matter. Size, resolution, "round" and "touch" on
+// a tile are read from `display` and `touch`: keep `display` starting with the
+// size in inches, and `touch` starting with "none" when there is no touch.
 //
 // Optional per-board fields:
+//   keywords - extra words the search should find, not shown anywhere.
+//   beta    - shows a BETA badge on the tile and the board card.
 //   version - pins this board to a firmware version ahead of the global
 //             VERSION file (interim releases); remove once release.py
 //             publishes that version for every board.
@@ -15,7 +18,9 @@
 const BOARDS = {
   esp32s3: {
     chipFamily: 'ESP32-S3',
-    label: 'DIY - ESP32-S3 SuperMini + 1.54" ST7789',
+    group: 'diy',
+    brand: 'ESP32-S3 SuperMini',
+    model: '1.54" ST7789',
     name: 'ESP32-S3 Super Mini + 1.54" ST7789',
     badge: 'diy',
     display: '1.54" ST7789, 240x240, SPI',
@@ -30,7 +35,9 @@ const BOARDS = {
   },
   esp32s3_round: {
     chipFamily: 'ESP32-S3',
-    label: 'DIY - ESP32-S3 SuperMini + 1.28" GC9A01 round',
+    group: 'diy',
+    brand: 'ESP32-S3 SuperMini',
+    model: '1.28" round GC9A01',
     name: 'ESP32-S3 Super Mini + 1.28" GC9A01 round',
     badge: 'diy',
     display: '1.28" GC9A01, 240x240 round, SPI',
@@ -48,7 +55,9 @@ const BOARDS = {
   },
   esp32s3_zero: {
     chipFamily: 'ESP32-S3',
-    label: 'DIY - Waveshare ESP32-S3-Zero + 1.54" ST7789',
+    group: 'diy',
+    brand: 'Waveshare S3-Zero',
+    model: '1.54" ST7789',
     name: 'Waveshare ESP32-S3-Zero + 1.54" ST7789',
     badge: 'diy',
     display: '1.54" ST7789, 240x240, SPI',
@@ -64,7 +73,9 @@ const BOARDS = {
   },
   esp32s3_zero_320: {
     chipFamily: 'ESP32-S3',
-    label: 'DIY - Waveshare ESP32-S3-Zero + 2.0" ST7789 (240x320)',
+    group: 'diy',
+    brand: 'Waveshare S3-Zero',
+    model: '2.0" ST7789',
     name: 'Waveshare ESP32-S3-Zero + 2.0" ST7789V',
     badge: 'diy',
     display: '2.0" ST7789V, 240x320, SPI',
@@ -80,7 +91,9 @@ const BOARDS = {
   },
   esp32c3: {
     chipFamily: 'ESP32-C3',
-    label: 'DIY - ESP32-C3 SuperMini + 1.54" ST7789',
+    group: 'diy',
+    brand: 'ESP32-C3 SuperMini',
+    model: '1.54" ST7789',
     name: 'ESP32-C3 Super Mini + 1.54" ST7789',
     badge: 'diy',
     display: '1.54" ST7789, 240x240, SPI',
@@ -94,7 +107,9 @@ const BOARDS = {
   },
   esp32c3_round: {
     chipFamily: 'ESP32-C3',
-    label: 'DIY - ESP32-C3 SuperMini + 1.28" GC9A01 round',
+    group: 'diy',
+    brand: 'ESP32-C3 SuperMini',
+    model: '1.28" round GC9A01',
     name: 'ESP32-C3 Super Mini + 1.28" GC9A01 round',
     badge: 'diy',
     display: '1.28" GC9A01, 240x240 round, SPI',
@@ -113,7 +128,9 @@ const BOARDS = {
   },
   ws_lcd_200: {
     chipFamily: 'ESP32-S3',
-    label: 'Waveshare ESP32-S3-Touch-LCD-2 (240x320)',
+    group: 'waveshare',
+    brand: 'Waveshare',
+    model: 'Touch-LCD-2',
     name: 'Waveshare ESP32-S3-Touch-LCD-2',
     display: '2.0" ST7789, 240x320, SPI',
     touch: 'CST816D capacitive',
@@ -128,7 +145,9 @@ const BOARDS = {
   },
   ws_lcd_154: {
     chipFamily: 'ESP32-S3',
-    label: 'Waveshare ESP32-S3-Touch-LCD-1.54 (240x240)',
+    group: 'waveshare',
+    brand: 'Waveshare',
+    model: 'Touch-LCD-1.54',
     name: 'Waveshare ESP32-S3-Touch-LCD-1.54',
     display: '1.54" ST7789, 240x240, SPI',
     touch: 'CST816T capacitive + 3 buttons',
@@ -143,7 +162,9 @@ const BOARDS = {
   },
   ws_lcd_280: {
     chipFamily: 'ESP32-S3',
-    label: 'Waveshare ESP32-S3-Touch-LCD-2.8 (240x320) - community (not owned by maintainer)',
+    group: 'waveshare',
+    brand: 'Waveshare',
+    model: 'Touch-LCD-2.8',
     name: 'Waveshare ESP32-S3-Touch-LCD-2.8',
     badge: 'community',
     display: '2.8" ST7789, 240x320, SPI',
@@ -160,7 +181,10 @@ const BOARDS = {
   },
   es3n28p: {
     chipFamily: 'ESP32-S3',
-    label: 'QD ES3N28P 2.8" (240x320, ILI9341V) - community (not owned by maintainer)',
+    group: 'other',
+    brand: 'QD electronic',
+    model: 'ES3N28P',
+    keywords: 'es3c28p',
     name: 'QD ES3N28P 2.8"',
     badge: 'community',
     display: '2.8" ILI9341V IPS, 240x320, SPI',
@@ -176,7 +200,9 @@ const BOARDS = {
   },
   sc05_x: {
     chipFamily: 'ESP32-S3',
-    label: 'Panlee SC05_X / ZX2D80CE02S 2.8" (240x320, ST7789 8080) - experimental',
+    group: 'other',
+    brand: 'Panlee',
+    model: 'SC05_X',
     name: 'Panlee SC05_X / ZX2D80CE02S 2.8"',
     badge: 'community',
     display: '2.8" ST7789 IPS, 240x320, 8-bit parallel',
@@ -193,7 +219,9 @@ const BOARDS = {
   },
   ws_lcd_350: {
     chipFamily: 'ESP32-S3',
-    label: 'Waveshare ESP32-S3-Touch-LCD-3.5 (320x480) - community (not owned by maintainer)',
+    group: 'waveshare',
+    brand: 'Waveshare',
+    model: 'Touch-LCD-3.5',
     name: 'Waveshare ESP32-S3-Touch-LCD-3.5',
     badge: 'community',
     display: '3.5" ST7796 IPS, 320x480, SPI',
@@ -208,7 +236,9 @@ const BOARDS = {
   },
   freenove_fnk0104s: {
     chipFamily: 'ESP32-S3',
-    label: 'Freenove FNK0104S 4.0" (320x480) - community (not owned by maintainer)',
+    group: 'other',
+    brand: 'Freenove',
+    model: 'FNK0104S',
     name: 'Freenove FNK0104S 4.0"',
     badge: 'community',
     display: '4.0" ST7796 IPS, 320x480, SPI',
@@ -225,7 +255,9 @@ const BOARDS = {
   },
   ws_lcd_128_nt: {
     chipFamily: 'ESP32-S3',
-    label: 'Waveshare ESP32-S3-LCD-1.28 (240x240 round, no touch) - community (not owned by maintainer)',
+    group: 'waveshare',
+    brand: 'Waveshare',
+    model: 'LCD-1.28',
     name: 'Waveshare ESP32-S3-LCD-1.28',
     badge: 'community',
     display: '1.28" GC9A01 IPS, 240x240 round, SPI',
@@ -243,7 +275,9 @@ const BOARDS = {
   },
   ws_lcd_28c: {
     chipFamily: 'ESP32-S3',
-    label: 'Waveshare ESP32-S3-Touch-LCD-2.8C (480x480 round) - community (not owned by maintainer)',
+    group: 'waveshare',
+    brand: 'Waveshare',
+    model: 'Touch-LCD-2.8C',
     name: 'Waveshare ESP32-S3-Touch-LCD-2.8C',
     badge: 'community',
     display: '2.8" ST7701 IPS, 480x480 round, RGB',
@@ -260,7 +294,9 @@ const BOARDS = {
   },
   ws_amoled_175: {
     chipFamily: 'ESP32-S3',
-    label: 'Waveshare ESP32-S3-Touch-AMOLED-1.75 (466x466 round) - community (not owned by maintainer)',
+    group: 'waveshare',
+    brand: 'Waveshare',
+    model: 'Touch-AMOLED-1.75',
     name: 'Waveshare ESP32-S3-Touch-AMOLED-1.75',
     badge: 'community',
     display: '1.75" CO5300 AMOLED, 466x466 round, QSPI',
@@ -277,7 +313,9 @@ const BOARDS = {
   },
   m5_stopwatch: {
     chipFamily: 'ESP32-S3',
-    label: 'M5Stack StopWatch (466x466 round) - community (not owned by maintainer)',
+    group: 'other',
+    brand: 'M5Stack',
+    model: 'StopWatch',
     name: 'M5Stack StopWatch',
     badge: 'community',
     display: '1.75" CO5300 AMOLED, 466x466 round, QSPI',
@@ -296,7 +334,9 @@ const BOARDS = {
   },
   fysetc_c3_128: {
     chipFamily: 'ESP32-C3',
-    label: 'FYSETC ESP32-C3-Touch-LCD-1.28-16 (240x240 round) - community (not owned by maintainer)',
+    group: 'other',
+    brand: 'FYSETC',
+    model: 'C3 Touch-LCD-1.28',
     name: 'FYSETC ESP32-C3-Touch-LCD-1.28-16',
     badge: 'community',
     display: '1.28" GC9A01, 240x240 round, SPI',
@@ -314,7 +354,9 @@ const BOARDS = {
   },
   wt32_sc01_plus: {
     chipFamily: 'ESP32-S3',
-    label: 'Panlee WT32-SC01 Plus 3.5" (320x480) - community (not owned by maintainer)',
+    group: 'other',
+    brand: 'Panlee',
+    model: 'WT32-SC01 Plus',
     name: 'Panlee WT32-SC01 Plus 3.5"',
     badge: 'community',
     display: '3.5" ST7796 IPS, 320x480, 8-bit parallel',
@@ -331,7 +373,9 @@ const BOARDS = {
   },
   jc3248w535: {
     chipFamily: 'ESP32-S3',
-    label: 'Guition JC3248W535 (320x480, AXS15231B QSPI)',
+    group: 'other',
+    brand: 'Guition',
+    model: 'JC3248W535',
     name: 'Guition JC3248W535',
     display: '3.5" IPS AXS15231B, 320x480, QSPI',
     touch: 'capacitive (in display IC)',
@@ -347,7 +391,9 @@ const BOARDS = {
   },
   viewe_lcd_350: {
     chipFamily: 'ESP32-S3',
-    label: 'VIEWE UEDX32480035E-WB-A 3.5" (320x480)',
+    group: 'viewe',
+    brand: 'VIEWE',
+    model: 'S3 3.5"',
     name: 'VIEWE UEDX32480035E-WB-A',
     display: '3.5" ST7365P IPS, 320x480, SPI',
     touch: 'CHSC6540 capacitive',
@@ -361,7 +407,9 @@ const BOARDS = {
   },
   viewe_knob_150: {
     chipFamily: 'ESP32-S3',
-    label: 'VIEWE UEDX46460015-MD50E 1.5" knob (466x466 round)',
+    group: 'viewe',
+    brand: 'VIEWE',
+    model: 'Knob 1.5"',
     name: 'VIEWE UEDX46460015-MD50E',
     display: '1.5" CO5300 AMOLED, 466x466 round, QSPI',
     touch: 'CST820 capacitive + rotary ring',
@@ -376,7 +424,10 @@ const BOARDS = {
   },
   ws_p4_7b: {
     chipFamily: 'ESP32-P4',
-    label: 'Waveshare ESP32-P4-WIFI6-Touch-LCD-7B (7", 1024x600)',
+    group: 'waveshare',
+    brand: 'Waveshare',
+    model: 'P4 Touch-LCD-7B',
+    beta: true,
     name: 'Waveshare ESP32-P4-WIFI6-Touch-LCD-7B',
     display: '7" EK79007 IPS, 1024x600, MIPI-DSI',
     touch: 'GT911 capacitive',
@@ -393,7 +444,10 @@ const BOARDS = {
   },
   cyd: {
     chipFamily: 'ESP32',
-    label: 'CYD / ESP32-2432S028 (ILI9341, 240x320)',
+    group: 'cyd',
+    brand: 'CYD',
+    model: 'ESP32-2432S028',
+    keywords: 'cheap yellow display',
     name: 'CYD / ESP32-2432S028',
     display: '2.8" ILI9341, 240x320, SPI',
     touch: 'XPT2046 resistive',
@@ -407,7 +461,10 @@ const BOARDS = {
   },
   tzt_2432: {
     chipFamily: 'ESP32',
-    label: 'CYD / TZT L1435-2.4 (ST7789, 240x320) - community (not owned by maintainer)',
+    group: 'cyd',
+    brand: 'CYD / TZT',
+    model: 'L1435-2.4',
+    keywords: 'cheap yellow display',
     name: 'CYD / TZT L1435-2.4',
     badge: 'community',
     display: '2.4" ST7789V, 240x320, SPI',
@@ -421,7 +478,10 @@ const BOARDS = {
   },
   cyd_2432s024: {
     chipFamily: 'ESP32',
-    label: 'CYD 2.4" / ESP32-2432S024 (ILI9341, 240x320) - community (not owned by maintainer)',
+    group: 'cyd',
+    brand: 'CYD',
+    model: 'ESP32-2432S024',
+    keywords: 'cheap yellow display',
     name: 'CYD 2.4" / ESP32-2432S024',
     badge: 'community',
     display: '2.4" ILI9341, 240x320, SPI',
@@ -437,9 +497,18 @@ const BOARDS = {
   },
 };
 
-const DEFAULT_BOARD = 'esp32s3';
+// [id, name, note]. A maker gets a group of its own from about three boards on.
+const GROUPS = [
+  ['waveshare', 'Waveshare', ''],
+  ['viewe', 'VIEWE', ''],
+  ['cyd', 'CYD', 'Cheap Yellow Display, ESP32-2432S0xx'],
+  ['other', 'Other brands', ''],
+  ['diy', 'DIY', 'You wire the display to the board yourself'],
+];
 
 let _version = null;
+let _selected = null;   // board id, null while the picker is open
+let _filter = 'all';    // group id or 'all'
 let _currentManifestUrl = null;
 
 // Boards may pin their own version (interim release ahead of the full set);
@@ -496,15 +565,154 @@ function manifestBlobUrl(boardId, version) {
   return _currentManifestUrl;
 }
 
-function populateBoardSelect() {
-  const sel = document.getElementById('board-select');
-  for (const [id, info] of Object.entries(BOARDS)) {
-    const opt = document.createElement('option');
-    opt.value = id;
-    opt.textContent = info.label;
-    sel.appendChild(opt);
+// ────────── board picker ──────────
+
+function screenInches(boardId) {
+  return parseFloat(BOARDS[boardId].display);
+}
+
+function boardIds(group) {
+  return Object.keys(BOARDS)
+    .filter((id) => group === 'all' || BOARDS[id].group === group)
+    .sort((a, b) => screenInches(a) - screenInches(b));
+}
+
+function searchText(boardId) {
+  const b = BOARDS[boardId];
+  return [boardId, b.brand, b.model, b.name, b.chipFamily, b.display, b.touch, b.keywords]
+    .filter(Boolean).join(' ').toLowerCase();
+}
+
+function make(tag, className, text) {
+  const n = document.createElement(tag);
+  if (className) n.className = className;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+function makeButton(className, text, onClick) {
+  const b = make('button', className, text);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function setFilter(group) {
+  _filter = group;
+  for (const chip of document.querySelectorAll('#board-filters .chip')) {
+    chip.setAttribute('aria-pressed', String(chip.dataset.group === group));
   }
-  sel.value = DEFAULT_BOARD;
+  renderTiles();
+}
+
+function renderFilters() {
+  const box = document.getElementById('board-filters');
+  for (const [group, name] of [['all', 'All'], ...GROUPS]) {
+    const chip = makeButton('chip', name, () => setFilter(group));
+    chip.dataset.group = group;
+    chip.appendChild(make('span', 'chip-count', boardIds(group).length));
+    box.appendChild(chip);
+  }
+}
+
+function makeTile(boardId) {
+  const info = BOARDS[boardId];
+  const tile = makeButton('tile', undefined, () => selectBoard(boardId, true));
+  tile.title = info.name;
+
+  const photo = make('span', 'tile-photo');
+  const img = make('img');
+  img.src = `img/boards/${boardId}.jpg`;
+  img.alt = '';
+  photo.appendChild(img);
+  if (info.beta) photo.appendChild(make('span', 'badge badge-beta', 'beta'));
+
+  const resolution = (info.display.match(/\d+x\d+/) || [''])[0];
+  const traits = [
+    /\bround\b/.test(info.display) && 'round',
+    info.touch.startsWith('none') ? 'no touch' : 'touch',
+    /rotary/.test(info.touch) && 'knob',
+  ].filter(Boolean).join(', ');
+
+  tile.append(
+    photo,
+    make('span', 'tile-brand', info.brand),
+    make('span', 'tile-model', info.model),
+    make('span', 'tile-spec', `${info.display.split(' ')[0]} · ${resolution}`),
+    make('span', 'tile-spec', traits),
+  );
+  return tile;
+}
+
+function renderTiles() {
+  const words = document.getElementById('board-search').value
+    .toLowerCase().split(/\s+/).filter(Boolean);
+  const box = document.getElementById('board-tiles');
+  box.innerHTML = '';
+  let hits = 0;
+  for (const [group, name, note] of GROUPS) {
+    if (_filter !== 'all' && _filter !== group) continue;
+    const ids = boardIds(group)
+      .filter((id) => words.every((w) => searchText(id).includes(w)));
+    if (!ids.length) continue;
+    hits += ids.length;
+    const head = make('h4', 'group-head', name);
+    if (note) head.appendChild(make('span', '', note));
+    const grid = make('div', 'tile-grid');
+    grid.append(...ids.map(makeTile));
+    box.append(head, grid);
+  }
+  if (!hits) {
+    const p = make('p', 'no-hit', 'No board matches. ');
+    p.appendChild(makeButton('link-btn', 'Show all boards', () => {
+      document.getElementById('board-search').value = '';
+      setFilter('all');
+    }));
+    box.appendChild(p);
+  }
+}
+
+// `byUser` is false when the board comes from the address (?board=<id>, back button).
+function selectBoard(boardId, byUser) {
+  _selected = boardId;
+  renderBoardCard(boardId);
+  document.getElementById('install-slot').innerHTML = '';
+  if (_version) renderInstallButton(boardId, effectiveVersion(boardId));
+  document.getElementById('board-picker').hidden = true;
+  document.getElementById('board-chosen').hidden = false;
+  if (byUser) {
+    history.pushState(null, '', `?board=${boardId}`);
+    document.getElementById('flash-head').scrollIntoView({ block: 'start' });
+    document.getElementById('change-board').focus({ preventScroll: true });
+  }
+}
+
+function openPicker(byUser) {
+  _selected = null;
+  document.getElementById('install-slot').innerHTML = '';
+  document.getElementById('board-chosen').hidden = true;
+  document.getElementById('board-picker').hidden = false;
+  if (byUser) {
+    history.pushState(null, '', location.pathname);
+    document.getElementById('board-search').focus();
+  }
+}
+
+function applyAddress() {
+  const id = new URLSearchParams(location.search).get('board');
+  if (id && id === _selected) return;  // a #section link, the board did not change
+  if (id && Object.hasOwn(BOARDS, id)) selectBoard(id, false);
+  else openPicker(false);
+}
+
+function wirePicker() {
+  renderFilters();
+  setFilter('all');
+  // A search always looks through every board, whatever filter was on.
+  document.getElementById('board-search').addEventListener('input', () => setFilter('all'));
+  document.getElementById('change-board').addEventListener('click', () => openPicker(true));
+  window.addEventListener('popstate', applyAddress);
+  applyAddress();
 }
 
 function renderBoardCard(boardId) {
@@ -530,6 +738,7 @@ function renderBoardCard(boardId) {
   } else {
     badge.hidden = true;
   }
+  document.getElementById('board-beta').hidden = !info.beta;
 
   document.getElementById('board-desc').textContent = info.desc;
   document.getElementById('spec-chip').textContent = info.chipFamily;
@@ -626,17 +835,8 @@ function checkBrowserSupport() {
 
 async function init() {
   checkBrowserSupport();
-  populateBoardSelect();
-  const sel = document.getElementById('board-select');
-  renderBoardCard(sel.value);
+  wirePicker();
   wireMonitor();
-
-  // Listen before the VERSION fetch: a pick made while it is in flight must
-  // still reach the install button, or it would flash the default board.
-  sel.addEventListener('change', () => {
-    renderBoardCard(sel.value);
-    if (_version) renderInstallButton(sel.value, effectiveVersion(sel.value));
-  });
 
   try {
     _version = await loadVersion();
@@ -645,11 +845,12 @@ async function init() {
     return;
   }
 
-  // Always the select's current value, never DEFAULT_BOARD - it may have
-  // changed (or been restored by the browser) while VERSION was loading.
+  // A board picked while VERSION was loading has no install button yet.
   showVersion(_version);
-  renderBoardCard(sel.value);
-  renderInstallButton(sel.value, effectiveVersion(sel.value));
+  if (_selected) {
+    renderBoardCard(_selected);
+    renderInstallButton(_selected, effectiveVersion(_selected));
+  }
 }
 
 // ────────── serial monitor ──────────

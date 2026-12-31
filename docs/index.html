@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#FAF8F6">
 
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="picker.css?v=1">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function() {
@@ -116,58 +117,69 @@
           </div>
         </div>
 
-        <div class="field">
-          <label for="board-select">Board</label>
-          <div class="select-wrap">
-            <select id="board-select" aria-label="Board" autocomplete="off"></select>
-          </div>
-        </div>
-
-        <div class="board-card" id="board-card">
-          <div class="board-photo">
-            <img id="board-img" src="" alt="" loading="lazy">
-          </div>
-          <div class="board-info">
-            <div class="board-title-row">
-              <h4 id="board-name">…</h4>
-              <span class="badge" id="board-badge" hidden>community</span>
-            </div>
-            <p class="board-desc" id="board-desc"></p>
-            <dl class="specs" aria-label="Selected board specs">
-              <div class="spec-row">
-                <dt>chip</dt>
-                <dd id="spec-chip">ESP32</dd>
-              </div>
-              <div class="spec-row">
-                <dt>display</dt>
-                <dd id="spec-display">…</dd>
-              </div>
-              <div class="spec-row">
-                <dt>touch</dt>
-                <dd id="spec-touch">…</dd>
-              </div>
-              <div class="spec-row">
-                <dt>printers</dt>
-                <dd id="spec-printers">…</dd>
-              </div>
-              <div class="spec-row">
-                <dt>board id</dt>
-                <dd id="spec-id" class="mono">esp32s3</dd>
-              </div>
-              <div class="spec-row">
-                <dt>firmware</dt>
-                <dd id="spec-version" class="mono">…</dd>
-              </div>
-            </dl>
-            <div class="board-links" id="board-links"></div>
-          </div>
-        </div>
-
         <p class="status-line" id="status-line" role="status"></p>
 
-        <div class="install-row">
-          <div id="install-slot"></div>
-          <p class="hint">A dialog will ask which serial port to use. Pick the one that appears when you plug the board in.</p>
+        <div id="board-picker">
+          <div class="board-search">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>
+            </svg>
+            <input id="board-search" type="search" autocomplete="off" aria-label="Search boards" placeholder="Search by name, model number or size">
+          </div>
+          <div class="chips" id="board-filters" role="group" aria-label="Filter boards"></div>
+          <div id="board-tiles"></div>
+        </div>
+
+        <div id="board-chosen" hidden>
+          <div class="chosen-head">
+            <span>Selected board</span>
+            <button class="link-btn" id="change-board" type="button">Change board</button>
+          </div>
+          <div class="board-card" id="board-card">
+            <div class="board-photo">
+              <img id="board-img" src="" alt="" loading="lazy">
+            </div>
+            <div class="board-info">
+              <div class="board-title-row">
+                <h4 id="board-name">…</h4>
+                <span class="badge" id="board-badge" hidden>community</span>
+                <span class="badge badge-beta" id="board-beta" hidden>beta</span>
+              </div>
+              <p class="board-desc" id="board-desc"></p>
+              <dl class="specs" aria-label="Selected board specs">
+                <div class="spec-row">
+                  <dt>chip</dt>
+                  <dd id="spec-chip">ESP32</dd>
+                </div>
+                <div class="spec-row">
+                  <dt>display</dt>
+                  <dd id="spec-display">…</dd>
+                </div>
+                <div class="spec-row">
+                  <dt>touch</dt>
+                  <dd id="spec-touch">…</dd>
+                </div>
+                <div class="spec-row">
+                  <dt>printers</dt>
+                  <dd id="spec-printers">…</dd>
+                </div>
+                <div class="spec-row">
+                  <dt>board id</dt>
+                  <dd id="spec-id" class="mono">esp32s3</dd>
+                </div>
+                <div class="spec-row">
+                  <dt>firmware</dt>
+                  <dd id="spec-version" class="mono">…</dd>
+                </div>
+              </dl>
+              <div class="board-links" id="board-links"></div>
+            </div>
+          </div>
+
+          <div class="install-row">
+            <div id="install-slot"></div>
+            <p class="hint">A dialog will ask which serial port to use. Pick the one that appears when you plug the board in.</p>
+          </div>
         </div>
       </section>
 
@@ -307,7 +319,7 @@
     </main>
   </div>
 
-  <script src="flasher.js"></script>
+  <script src="flasher.js?v=2"></script>
   <script>
     // ── Theme toggle (mirrors the device web UI's data-theme mechanism) ──
     (function() {

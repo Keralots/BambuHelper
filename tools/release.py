@@ -39,7 +39,7 @@ from pathlib import Path
 
 import toolchain
 
-# Boards published by the web flasher. Order matches docs/flasher.js
+# Boards published by the web flasher, the same set as BOARDS in docs/flasher.js
 # (DIY builds first, then all-in-one boards, CYD-style at the end).
 WEB_FLASHER_BOARDS = [
     "esp32s3",
