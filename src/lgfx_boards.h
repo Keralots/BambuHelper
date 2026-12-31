@@ -692,7 +692,8 @@ public:
   lgfx::Panel_AXS15231B_AGFX* framePanel() { return &_panel; }
 };
 static LGFX_JC3248W535 _tft_instance;
-#elif defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH)
+#elif defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH) || \
+    defined(BOARD_IS_VIEWE_KNOB150)
 // --- CO5300 466x466 round AMOLED over QSPI -----------------------------------
 // Used by Waveshare ESP32-S3-Touch-AMOLED-1.75 (BOARD_IS_AMOLED175) and
 // M5Stack StopWatch SKU C152 (BOARD_IS_M5_STOPWATCH).
@@ -702,6 +703,9 @@ static LGFX_JC3248W535 _tft_instance;
 // stride up to 468 px while flushing with a 466 px stride (sheared image). So
 // display_ui renders into a 466x466 PSRAM sprite (PANEL_CO5300_FRAME_SPRITE) and
 // pushFrame() streams it here at rotation 0. Rotation is applied to the sprite.
+//
+// The VIEWE UEDX46460015-MD50E (1.5" with a knob) carries the same panel type on
+// other pins, with its own init list.
 #include <lgfx/v1/panel/Panel_CO5300.hpp>
 
 class Panel_CO5300_466 : public lgfx::Panel_CO5300 {
@@ -729,16 +733,28 @@ public:
     };
 #else
     static constexpr uint8_t list0[] = {
+      // LovyanGFX waits 64 ms after the reset, VIEWE 150. On their board anything
+      // sent earlier is dropped, 0xC4 included, and the screen stays black.
+      0x00, 0 | CMD_INIT_DELAY, 100,         // NOP
+#if defined(BOARD_IS_AMOLED175)
       0xFE, 1, 0x20,                         // page 0x20: Waveshare panel tuning
       0x19, 1, 0x10,
       0x1C, 1, 0xA0,
+#endif
       0xFE, 1, 0x00,                         // page 0
       0xC4, 1, 0x80,                         // QSPI mode
       0x3A, 1, 0x55,                         // RGB565
+#if defined(BOARD_IS_AMOLED175)
       0x35, 1, 0x00,                         // TE on
       0x53, 1, 0x20,
       0x51, 1, 0xC8,                         // brightness (setBacklight takes over)
       0x63, 1, 0xFF,
+#else                                        // the VIEWE list waits 10 ms after each
+      0x35, 1 | CMD_INIT_DELAY, 0x00, 10,
+      0x53, 1 | CMD_INIT_DELAY, 0x20, 10,
+      0x51, 1 | CMD_INIT_DELAY, 0xC8, 10,
+      0x63, 1 | CMD_INIT_DELAY, 0xFF, 10,
+#endif
       0x2A, 4, 0x00, 0x06, 0x01, 0xD7,       // CASET 6..471
       0x2B, 4 | CMD_INIT_DELAY, 0x00, 0x00, 0x01, 0xD1, 120,  // RASET 0..465
       0x11, CMD_INIT_DELAY, 255,             // sleep out, 500 ms
@@ -777,6 +793,7 @@ public:
   }
 };
 
+#if !defined(BOARD_IS_VIEWE_KNOB150)
 class LGFX_AMOLED175 : public lgfx::LGFX_Device {
   Panel_CO5300_466 _panel;
   lgfx::Bus_SPI    _bus;
@@ -831,6 +848,54 @@ public:
   }
 };
 static LGFX_AMOLED175 _tft_instance;
+#else
+class LGFX_VIEWE_KNOB150 : public lgfx::LGFX_Device {
+  Panel_CO5300_466 _panel;
+  lgfx::Bus_SPI    _bus;
+protected:
+  bool init_impl(bool use_reset, bool use_clear) override {
+    lgfx::gpio_hi(17);        // panel supply
+    lgfx::pinMode(17, lgfx::pin_mode_t::output);
+    return lgfx::LGFX_Device::init_impl(use_reset, use_clear);
+  }
+public:
+  LGFX_VIEWE_KNOB150() {
+    {
+      auto cfg = _bus.config();
+      cfg.spi_host    = SPI2_HOST;
+      cfg.spi_mode    = 0;
+      cfg.freq_write  = 40000000;
+      cfg.freq_read   = 16000000;
+      cfg.pin_sclk    = 10;
+      cfg.pin_io0     = 13;
+      cfg.pin_io1     = 11;
+      cfg.pin_io2     = 14;
+      cfg.pin_io3     = 9;
+      cfg.dma_channel = SPI_DMA_CH_AUTO;
+      _bus.config(cfg);
+      _panel.setBus(&_bus);
+    }
+    {
+      auto cfg = _panel.config();
+      cfg.pin_cs       = 12;
+      cfg.pin_rst      = 8;
+      cfg.panel_width  = 466;
+      cfg.panel_height = 466;
+      cfg.memory_width  = 466;
+      cfg.memory_height = 466;
+      cfg.offset_x     = 6;   // column gap, as in the vendor's CASET
+      cfg.offset_y     = 0;
+      cfg.readable     = false;
+      _panel.config(cfg);
+    }
+    setPanel(&_panel);
+  }
+  bool pushFrame(const void* src) {
+    return _panel.pushFrame(static_cast<const uint8_t*>(src));
+  }
+};
+static LGFX_VIEWE_KNOB150 _tft_instance;
+#endif
 #elif defined(BOARD_IS_ES3C35P)
 // --- LCDwiki ES3C35P + ST77922 320x480 QSPI ----------------------------------
 // Panel_ST77922_QSPI owns its SPI device (registers on 1 line, pixels on 4 - a
@@ -1338,6 +1403,93 @@ public:
   }
 };
 static LGFX_FNK0104S _tft_instance;
+
+#elif defined(BOARD_IS_VIEWE350)
+// --- VIEWE UEDX32480035E-WB-A + 3.5" ST7365P SPI 320x480 ---------------------
+// The ST7365P takes the ST7796 command set. Panel tuning values are the vendor's
+// (ESP32_Display_Panel, BOARD_VIEWE_UEDX32480035E_WB_A), except C1/C5 and the gamma
+// (E0/E1): the vendor curve crushes the mid greys, which makes smooth fonts look
+// jagged. Those four are the stock ST7796 values, compared on the real panel.
+class Panel_VIEWE_ST7365P : public lgfx::Panel_ST7796 {
+protected:
+  const uint8_t* getInitCommands(uint8_t listno) const override {
+    static constexpr uint8_t list0[] = {
+      0x11, 0 + CMD_INIT_DELAY, 120,    // sleep out
+      0xF0, 1, 0xC3,                    // unlock extension commands
+      0xF0, 1, 0x96,
+      0xB4, 1, 0x01,
+      0xB7, 1, 0xC6,
+      0xC0, 2, 0x80, 0x04,
+      0xC1, 1, 0x06,
+      0xC5, 1, 0x18,
+      0xE8, 8, 0x40, 0x8A, 0x00, 0x00, 0x29, 0x19, 0xA5, 0x33,
+      0xE0, 14, 0xF0, 0x09, 0x0B, 0x06, 0x04, 0x15, 0x2F, 0x54, 0x42, 0x3C, 0x17, 0x14, 0x18, 0x1B,
+      0xE1, 14, 0xE0, 0x09, 0x0B, 0x06, 0x04, 0x03, 0x2B, 0x43, 0x42, 0x3B, 0x16, 0x14, 0x17, 0x1B,
+      0xF0, 1, 0x3C,                    // lock again
+      0xF0, 1, 0x69,
+      0x29, 0 + CMD_INIT_DELAY, 50,     // display on
+      0xFF, 0xFF
+    };
+    return (listno == 0) ? list0 : nullptr;
+  }
+
+  // The stock list reverses the source scan (0xB6 = 80 22 3B) and its MADCTL
+  // table relies on that. The vendor list leaves 0xB6 alone and sets MX instead,
+  // so flip MX in every rotation or the picture comes out mirrored.
+  uint8_t getMadCtl(uint8_t r) const override {
+    return lgfx::Panel_ST7796::getMadCtl(r) ^ MAD_MX;
+  }
+};
+
+class LGFX_VIEWE350 : public lgfx::LGFX_Device {
+  Panel_VIEWE_ST7365P _panel;
+  lgfx::Bus_SPI       _bus;
+protected:
+  // IM0/IM1 strap the panel interface and are sampled at reset: both HIGH (IM2
+  // is tied high) = 4-wire SPI.
+  bool init_impl(bool use_reset, bool use_clear) override {
+    for (int pin : {47, 48}) {
+      lgfx::gpio_hi(pin);
+      lgfx::pinMode(pin, lgfx::pin_mode_t::output);
+    }
+    return lgfx::LGFX_Device::init_impl(use_reset, use_clear);
+  }
+public:
+  LGFX_VIEWE350() {
+    {
+      auto cfg = _bus.config();
+      cfg.spi_host   = SPI2_HOST;
+      cfg.spi_mode   = 0;
+      cfg.freq_write = 80000000;  // as the vendor
+      cfg.freq_read  = 16000000;
+      cfg.pin_sclk   = 40;
+      cfg.pin_mosi   = 45;
+      cfg.pin_miso   = -1;
+      cfg.pin_dc     = 41;
+      cfg.use_lock   = true;
+      _bus.config(cfg);
+      _panel.setBus(&_bus);
+    }
+    {
+      auto cfg = _panel.config();
+      cfg.pin_cs   = 42;
+      cfg.pin_rst  = 39;
+      cfg.pin_busy = -1;
+      cfg.memory_width  = 320;
+      cfg.memory_height = 480;
+      cfg.panel_width   = 320;
+      cfg.panel_height  = 480;
+      cfg.offset_x      = 0;
+      cfg.offset_y      = 0;
+      cfg.invert        = true;   // vendor list ends with INVON
+      cfg.rgb_order     = false;  // BGR (vendor MADCTL 0x48)
+      cfg.readable      = false;
+      _panel.config(cfg);
+    }
+    setPanel(&_panel);
+  }
+};
+static LGFX_VIEWE350 _tft_instance;
 
 #elif HAS_UI_LVGL
 // No panel behind this one: the classic screens draw into a PSRAM canvas that

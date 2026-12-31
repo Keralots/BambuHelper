@@ -1,7 +1,7 @@
 #include "led.h"
 #include "settings.h"
 #include "config.h"
-#include "panel_dsi_boards.h"
+#include "panel_fb_boards.h"
 #include "core_compat.h"
 #include <Arduino.h>
 #if HAS_LED_PIXEL
@@ -237,8 +237,8 @@ bool isBoardPinFree(uint8_t pin) {
   if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM
   if (pin > 48) return false;
 
-#elif PANEL_IS_MIPI_DSI
-  if (dsiBoardPinReserved(pin)) return false;
+#elif HAS_UI_LVGL
+  if (panelBoardPinReserved(pin)) return false;
 
 #elif defined(BOARD_IS_WS350)
   // Waveshare ESP32-S3-Touch-LCD-3.5 (ST7796 SPI + FT6336/TCA9554 I2C)
@@ -258,6 +258,11 @@ bool isBoardPinFree(uint8_t pin) {
   if (pin == 19 || pin == 20) return false;                                        // USB CDC D-/D+
   if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM (qio_opi)
   if (pin > 48) return false;
+
+#elif defined(BOARD_IS_VIEWE350)
+  // VIEWE UEDX32480035E-WB-A: everything else is wired to something on the board
+  // (display, touch, buzzer, microSD, RS485, USB, flash/PSRAM).
+  if (pin < 5 || pin > 12) return false;
 
 #elif defined(BOARD_IS_SC01PLUS)
   // Panlee WT32-SC01 Plus (ST7796 8-bit 8080 parallel + FT6336 I2C)
@@ -304,6 +309,10 @@ bool isBoardPinFree(uint8_t pin) {
   if (pin == 19 || pin == 20) return false;                                        // USB CDC D-/D+
   if (pin >= 26 && pin <= 37) return false;                                        // SPI flash + PSRAM (qio_opi)
   if (pin > 48) return false;
+
+#elif defined(BOARD_IS_VIEWE_KNOB150)
+  // VIEWE UEDX46460015-MD50E: the FPC pins, and GPIO21 (LED strip in the vendor demo).
+  if (pin != 21 && pin != 39 && pin != 40 && pin != 43 && pin != 44) return false;
 
 #elif defined(BOARD_IS_ES3C35P)
   // LCDwiki ES3C35P (ST77922 QSPI 320x480, touch inside the display IC)

@@ -3,15 +3,27 @@
 
 #include "screen_clock.h"
 #include "clock_face.h"
+#include "panel_fb.h"
+#include <initializer_list>
 #include <string.h>
 
+LV_FONT_DECLARE(ui_font_16)
 LV_FONT_DECLARE(ui_font_20)
 LV_FONT_DECLARE(ui_font_22b)
 LV_FONT_DECLARE(ui_font_32)
 LV_FONT_DECLARE(ui_font_44)
+LV_FONT_DECLARE(ui_font_clock_l)
 LV_FONT_DECLARE(ui_font_clock_xl)
 
-static const int W = 1024, H = 600, PAD = 24, GAP = 16, CARD_H = 104, CARD_MAX = 480;
+static const int W = PANEL_W, H = PANEL_H, CARD_H = 104;
+#if UI_1024x600
+static const int PAD = 24, GAP = 16, CARD_MAX = 480, CARD_PAD = 20;
+#define F_TIME ui_font_clock_xl
+#else
+static const int PAD = 16, GAP = 10, CARD_MAX = 378, CARD_PAD = 14;
+#define F_TIME ui_font_clock_l
+#endif
+static const int CARD_NARROW = 200;      // below: the time left gets a line of its own
 
 struct Card { lv_obj_t *box, *name, *state, *left, *bar, *fill; };
 static struct {
@@ -19,6 +31,7 @@ static struct {
   ClockFace face;
   Card card[UI_CLOCK_PRINTERS];
   int  count;
+  bool narrow;
 } ui;
 
 static lv_obj_t* box(lv_obj_t* parent, int w, int h) {
@@ -68,7 +81,7 @@ lv_obj_t* clockCreate() {
   lv_obj_t* line = box(ui.body, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(line, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-  clockFaceCreate(ui.face, line, &ui_font_clock_xl);
+  clockFaceCreate(ui.face, line, &F_TIME);
   ui.ampm = text(line, &ui_font_44);
   lv_obj_set_style_margin_left(ui.ampm, 20, 0);
   ui.date = text(ui.body, &ui_font_32);
@@ -82,15 +95,15 @@ lv_obj_t* clockCreate() {
     c.box = box(ui.row, 100, CARD_H);
     lv_obj_set_style_radius(c.box, 14, 0);
     c.name = text(c.box, &ui_font_22b);
-    lv_obj_set_pos(c.name, 20, 14);
+    lv_obj_set_pos(c.name, CARD_PAD, 14);
     lv_obj_set_height(c.name, lv_font_get_line_height(&ui_font_22b));
     lv_label_set_long_mode(c.name, LV_LABEL_LONG_MODE_DOTS);
     c.state = text(c.box, &ui_font_20);
-    lv_obj_set_pos(c.state, 20, 48);
+    lv_obj_set_pos(c.state, CARD_PAD, 48);
     c.left = text(c.box, &ui_font_20);
-    lv_obj_align(c.left, LV_ALIGN_TOP_RIGHT, -20, 16);
+    lv_obj_align(c.left, LV_ALIGN_TOP_RIGHT, -CARD_PAD, 16);
     c.bar = box(c.box, 10, 6);
-    lv_obj_set_pos(c.bar, 20, 82);
+    lv_obj_set_pos(c.bar, CARD_PAD, 82);
     lv_obj_set_style_radius(c.bar, 3, 0);
     c.fill = box(c.bar, 0, 6);
     lv_obj_set_style_radius(c.fill, 3, 0);
@@ -110,20 +123,30 @@ void clockUpdate(const UiClock& m) {
   const int n = m.count > UI_CLOCK_PRINTERS ? UI_CLOCK_PRINTERS : m.count;
   int w = n ? (W - 2 * PAD - GAP * (n - 1)) / n : 0;
   if (w > CARD_MAX) w = CARD_MAX;
+  const bool narrow = n && w < CARD_NARROW;
   if (n != ui.count) {
     ui.count = n;
     lv_obj_set_height(ui.body, n ? H - CARD_H - PAD : H);
     for (int i = 0; i < UI_CLOCK_PRINTERS; i++) {
       show(ui.card[i].box, i < n);
       lv_obj_set_width(ui.card[i].box, w);
-      lv_obj_set_width(ui.card[i].bar, w - 40);
+      lv_obj_set_width(ui.card[i].bar, w - 2 * CARD_PAD);
+      if (narrow == ui.narrow) continue;
+      const Card& c = ui.card[i];
+      for (lv_obj_t* l : {c.state, c.left}) lv_obj_set_style_text_font(l, narrow ? &ui_font_16 : &ui_font_20, 0);
+      lv_obj_set_y(c.name, narrow ? 8 : 14);
+      lv_obj_set_y(c.state, narrow ? 40 : 48);
+      if (narrow) lv_obj_align(c.left, LV_ALIGN_TOP_LEFT, CARD_PAD, 62);
+      else lv_obj_align(c.left, LV_ALIGN_TOP_RIGHT, -CARD_PAD, 16);
+      lv_obj_set_y(c.bar, narrow ? 88 : 82);
     }
+    ui.narrow = narrow;
   }
   for (int i = 0; i < n; i++) {
     const UiClockPrinter& p = m.printer[i];
     Card& c = ui.card[i];
     setFill(c.box, m.panel);
-    const int nw = w - 40 - (p.left[0] ? 90 : 0);     // the time left shares its line
+    const int nw = w - 2 * CARD_PAD - (p.left[0] && !narrow ? 90 : 0);     // the time left shares its line
     if (lv_obj_get_style_width(c.name, LV_PART_MAIN) != nw) lv_obj_set_width(c.name, nw);
     setText(c.name, p.name, m.text);
     setText(c.state, p.state, p.stateColor);
@@ -131,7 +154,7 @@ void clockUpdate(const UiClock& m) {
     show(c.bar, p.printing);
     setFill(c.bar, m.track);
     setFill(c.fill, p.stateColor);
-    const int fw = (int)((w - 40) * p.progress + 0.5f);
+    const int fw = (int)((w - 2 * CARD_PAD) * p.progress + 0.5f);
     if (lv_obj_get_style_width(c.fill, LV_PART_MAIN) != fw) lv_obj_set_width(c.fill, fw);
   }
 }

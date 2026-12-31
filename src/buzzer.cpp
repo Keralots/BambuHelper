@@ -2,7 +2,8 @@
 #include "buzzer_backend.h"
 #include "settings.h"
 #include "config.h"
-#include "panel_dsi_boards.h"
+#include "led.h"   // isBoardPinFree()
+#include "panel_fb_boards.h"
 #include <time.h>
 
 void sanitizeBuzzerPin() {
@@ -17,8 +18,8 @@ void sanitizeBuzzerPin() {
     buzzerSettings.pin = 0;
     return;
   }
-#if PANEL_IS_MIPI_DSI
-  if (dsiBoardPinReserved(buzzerSettings.pin)) {
+#if HAS_UI_LVGL
+  if (panelBoardPinReserved(buzzerSettings.pin)) {
     Serial.printf("Buzzer: pin %d is used by the board, disabling\n", buzzerSettings.pin);
     buzzerSettings.pin = 0;
     return;
@@ -52,6 +53,14 @@ void sanitizeBuzzerPin() {
       buzzerSettings.pin = 0;
       return;
     }
+  }
+#endif
+#if defined(BOARD_IS_VIEWE350) || defined(BOARD_IS_VIEWE_KNOB150)
+  // Onboard buzzer or a free header pin, nothing else.
+  if (buzzerSettings.pin != BUZZER_DEFAULT_PIN && !isBoardPinFree(buzzerSettings.pin)) {
+    Serial.printf("Buzzer: pin %d reserved on this board, disabling\n", buzzerSettings.pin);
+    buzzerSettings.pin = 0;
+    return;
   }
 #endif
 #if defined(BOARD_IS_WS200)

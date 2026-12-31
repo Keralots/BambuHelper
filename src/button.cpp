@@ -3,7 +3,8 @@
 #include "buzzer.h"
 #include "button_touch_backend.h"
 #include "config.h"
-#include "panel_dsi_boards.h"
+#include "led.h"   // isBoardPinFree()
+#include "panel_fb_boards.h"
 #include "ui_lvgl/ui_lvgl.h"
 
 // Touch-driver specifics live in button_touch_<driver>.cpp behind the
@@ -211,6 +212,10 @@ void sanitizeButtonPin() {
   if (buttonPin == CST92XX_INT) { clash("CST92xx touch INT"); return; }
   if (buttonPin == CST92XX_RST) { clash("CST92xx touch RST"); return; }
 #endif
+#if defined(USE_CHSC6540)
+  if (buttonPin == CHSC6540_SDA) { clash("CHSC6540 touch SDA"); return; }
+  if (buttonPin == CHSC6540_SCL) { clash("CHSC6540 touch SCL"); return; }
+#endif
 #if defined(BOARD_IS_M5_STOPWATCH)
   {
     const uint8_t p = buttonPin;
@@ -238,8 +243,8 @@ void sanitizeButtonPin() {
     if (reserved) { clash("AMOLED175 onboard peripheral"); return; }
   }
 #endif
-#if PANEL_IS_MIPI_DSI
-  if (dsiBoardPinReserved(buttonPin)) { clash("board peripheral"); return; }
+#if HAS_UI_LVGL
+  if (panelBoardPinReserved(buttonPin)) { clash("board peripheral"); return; }
 #endif
 #if defined(BOARD_IS_WS28C)
   {
@@ -255,6 +260,9 @@ void sanitizeButtonPin() {
       (p >= 26 && p <= 37);                      // flash/PSRAM
     if (reserved) { clash("WS28C reserved peripheral"); return; }
   }
+#endif
+#if defined(BOARD_IS_VIEWE350) || defined(BOARD_IS_VIEWE_KNOB150)
+  if (!isBoardPinFree(buttonPin)) { clash("onboard peripheral"); return; }
 #endif
 #if defined(USE_XPT2046)
   if (buttonPin == TOUCH_CS)   { clash("XPT2046 CS");   return; }

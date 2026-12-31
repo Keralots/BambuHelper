@@ -218,24 +218,36 @@
 #define PANEL_REQUIRES_AXS_FRAME_SPRITE  0
 #endif
 
-#if defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH)
+#if defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH) || \
+    defined(BOARD_IS_VIEWE_KNOB150)
 #define PANEL_CO5300_FRAME_SPRITE  1
 #else
 #define PANEL_CO5300_FRAME_SPRITE  0
 #endif
 
-// MIPI-DSI panel (ESP32-P4), driven by src/panel_dsi.cpp instead of a LovyanGFX
-// panel. HAS_UI_LVGL: those boards run the LVGL frontend in src/ui_lvgl/, and the
-// classic screens draw into a PSRAM canvas it shows.
+// Panels scanned from two PSRAM framebuffers (src/panel_fb.h) instead of driven by
+// LovyanGFX: MIPI-DSI on the ESP32-P4 (panel_dsi.cpp), parallel RGB on the
+// ESP32-S31 (panel_rgb.cpp; LovyanGFX's own RGB driver is for the S3).
+// HAS_UI_LVGL: those boards run the LVGL frontend in src/ui_lvgl/, and the classic
+// screens draw into a PSRAM canvas it shows.
 #if defined(BOARD_IS_WS_P4_7B) || defined(BOARD_IS_VIEWE_P4_7)
 #define PANEL_IS_MIPI_DSI  1
-#define HAS_UI_LVGL        1
 #else
 #define PANEL_IS_MIPI_DSI  0
+#endif
+#if defined(BOARD_IS_VIEWE_S31_43)
+#define PANEL_IS_ESP_LCD_RGB  1
+#else
+#define PANEL_IS_ESP_LCD_RGB  0
+#endif
+#if PANEL_IS_MIPI_DSI || PANEL_IS_ESP_LCD_RGB
+#define HAS_UI_LVGL        1
+#else
 #define HAS_UI_LVGL        0
 #endif
 
-// WiFi runs on an ESP32-C6 next to the main chip (ESP-Hosted over SDIO).
+// WiFi runs on an ESP32-C6 next to the main chip (ESP-Hosted over SDIO): the P4
+// has none of its own, the S31 does.
 #define WIFI_VIA_COPROCESSOR  PANEL_IS_MIPI_DSI
 
 // The device downloads something and installs it itself: a release of this
@@ -267,7 +279,8 @@
 #endif
 
 // Brightness is a panel DCS register (AMOLED), not a PWM backlight GPIO.
-#if defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH)
+#if defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH) || \
+    defined(BOARD_IS_VIEWE_KNOB150)
 #define PANEL_BRIGHTNESS_DCS  1
 #else
 #define PANEL_BRIGHTNESS_DCS  0
@@ -310,7 +323,8 @@
 // region. Enabled per board once its orientation is verified on the touch test
 // screen; every other board keeps the whole-screen gestures.
 #if defined(BOARD_IS_WS200) || defined(BOARD_IS_WS154) || defined(BOARD_IS_JC3248W535) || \
-    defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_M5_STOPWATCH)
+    defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_M5_STOPWATCH) || defined(BOARD_IS_VIEWE350) || \
+    defined(BOARD_IS_VIEWE_KNOB150)
 #define HAS_TOUCH_ZONES  1
 #else
 #define HAS_TOUCH_ZONES  0
@@ -322,6 +336,13 @@
 #define BOARD_HAS_CLOCK_KEY  1
 #else
 #define BOARD_HAS_CLOCK_KEY  0
+#endif
+
+// Rotary encoder (src/knob.cpp). What turning it does is a portal setting.
+#if defined(KNOB_PIN_A) && defined(KNOB_PIN_B)
+#define HAS_KNOB  1
+#else
+#define HAS_KNOB  0
 #endif
 
 // Raw touch -> panel native frame fixups (applied before the display rotation).
@@ -471,7 +492,8 @@
 // Fielded 16 MB devices never reflashed since v3.7.4 still carry the old
 // 1.75 MB OTA slot and will be told to repartition by the portal's update
 // checker; that is a known, accepted one-time migration.
-#if defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_WS154) || defined(BOARD_IS_WS200) || \
+#if defined(BOARD_IS_VIEWE350) || defined(BOARD_IS_VIEWE_KNOB150) || \
+    defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_WS154) || defined(BOARD_IS_WS200) || \
     defined(BOARD_IS_WS280) || defined(BOARD_IS_WS350) || \
     defined(BOARD_IS_JC3248W535) || defined(BOARD_IS_SC01PLUS) || \
     defined(BOARD_IS_ES3N28P) || defined(BOARD_IS_SC05X) || \
@@ -549,14 +571,14 @@
 // =============================================================================
 //  Physical button
 // =============================================================================
-#if defined(BOARD_IS_DIY) || defined(BOARD_IS_FNK0104S)
+#if defined(BOARD_IS_DIY) || defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_VIEWE350)
 #define BUTTON_DEFAULT_PIN    0       // no physical button assumed; user configures in web UI
 #elif defined(DISPLAY_240x320)
 #define BUTTON_DEFAULT_PIN    0       // CYD: GPIO4 is RGB LED, not usable
 #elif defined(BOARD_IS_WS28C)
 #define BUTTON_DEFAULT_PIN    0       // 2.8C: touch is the input; GPIO4 is the battery ADC
-#elif HAS_UI_LVGL
-#define BUTTON_DEFAULT_PIN    0       // touch is the input
+#elif HAS_UI_LVGL || defined(BOARD_IS_VIEWE_KNOB150)
+#define BUTTON_DEFAULT_PIN    0       // touch (+ the knob) is the input
 #elif defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH)
 #define BUTTON_DEFAULT_PIN    0       // AMOLED 1.75 / StopWatch: touch (+ onboard buttons) is the input
 #elif defined(BOARD_IS_SENSECAP)
@@ -613,6 +635,8 @@
 // No buzzer assumed on this board profile; GPIO assignments remain available
 // for the display, touch controller and future peripherals.
 #define BUZZER_DEFAULT_PIN    0
+#elif defined(BOARD_IS_VIEWE_S31_43)
+#define BUZZER_DEFAULT_PIN    0       // VIEWE 4.3": GPIO46 has the pads, but no buzzer is fitted
 #elif defined(BOARD_IS_C3)
 #define BUZZER_DEFAULT_PIN    3       // C3: GPIO 3 (GPIO 5 is backlight)
 #elif defined(BOARD_IS_SENSECAP)
@@ -661,6 +685,12 @@
 #elif defined(BOARD_IS_AMOLED175) || defined(BOARD_IS_M5_STOPWATCH)
 // Waveshare AMOLED 1.75 / M5Stack StopWatch: no GPIO buzzer.
 #define BUZZER_DEFAULT_PIN    0
+#elif defined(BOARD_IS_VIEWE_KNOB150)
+// VIEWE 1.5" knob: no buzzer; the generic S3 default (GPIO 5) is the encoder.
+#define BUZZER_DEFAULT_PIN    0
+#elif defined(BOARD_IS_VIEWE350)
+// VIEWE UEDX32480035E: onboard passive buzzer behind a transistor.
+#define BUZZER_DEFAULT_PIN    38
 #elif defined(BOARD_IS_ES3C35P)
 // LCDwiki ES3C35P: no buzzer; audio is an ES8311 codec + amp, which has no GPIO
 // backend here. The generic S3 default (GPIO 5) is this board's SD CLK. Disable (0).
@@ -681,15 +711,27 @@
 #define BUZZER_DEFAULT_PIN    5       // S3: GPIO 5
 #endif
 
-// Codec / I2S amp boards play at a set volume; a buzzer pin knows only on and off.
-#if defined(BOARD_HAS_ES8311_AUDIO) || defined(BOARD_HAS_NS4168_AUDIO)
-#define AUDIO_HAS_VOLUME  1
+// Sound through a codec chip on I2C: src/buzzer_backend_codec.cpp + audio_codec_*.cpp.
+#if defined(BOARD_HAS_ES8311_AUDIO) || defined(BOARD_HAS_ES8389_AUDIO)
+#define AUDIO_HAS_I2C_CODEC  1
 #else
+#define AUDIO_HAS_I2C_CODEC  0
+#endif
+
+// Codecs and amps scale the samples, a buzzer pin its PWM duty. An IO-expander
+// output knows only on and off.
+#if BUZZER_BACKEND_TCA9554
 #define AUDIO_HAS_VOLUME  0
+#else
+#define AUDIO_HAS_VOLUME  1
 #endif
 // Percent. The 7B's kit speaker is loud: 100 there is far past comfortable.
+// A buzzer pin at 100 is as loud as before it had a volume.
 #if defined(BOARD_IS_WS_P4_7B)
 #define AUDIO_VOLUME_DEFAULT  15
+#elif defined(BOARD_IS_VIEWE350) || defined(BOARD_IS_VIEWE_P4_7) || \
+    defined(BOARD_IS_VIEWE_S31_43)
+#define AUDIO_VOLUME_DEFAULT  50
 #else
 #define AUDIO_VOLUME_DEFAULT  100
 #endif
@@ -711,7 +753,7 @@
 //  Status LED (optional: single PWM channel, 3-pin RGB, or one WS2812)
 // =============================================================================
 // LEDC channel budget. analogWrite() (the backlight) allocates downward from the
-// top of the channel bank - 15 on ESP32, 7 on S3, 5 on C3 - and tone() sits on
+// top of the channel bank - 15 on ESP32, 7 on S3, 5 on C3 - and the buzzer sits on
 // channel 0, so 2/3/4 are free on every target this firmware builds for.
 #define LED_PWM_CH      2     // LEDC channel (single mode; RGB mode: red)
 #define LED_PWM_CH_G    3     // RGB mode: green

@@ -5,6 +5,7 @@
 #include "display_ui.h"
 #include "config.h"
 #include "improv_setup.h"
+#include "web_server.h"
 #include <WiFi.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
@@ -429,6 +430,7 @@ static unsigned long reconnectInterval() {
 void handleWiFi() {
   if (apMode) {
     if (dnsServer) dnsServer->processNextRequest();
+    if (isOtaAutoInProgress()) return;   // the WiFi chip is being updated: leave it alone
 
     // Pump the Improv-Serial listener if its setup window is still open.
     // On success the library has already saved credentials AND established

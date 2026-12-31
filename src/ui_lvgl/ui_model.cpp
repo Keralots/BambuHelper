@@ -9,6 +9,7 @@
 #include "bambu_mqtt.h"
 #include "bambu_state.h"
 #include "clock_mode.h"
+#include "coproc_update.h"
 #include "display_gauges.h"
 #include "display_ui.h"
 #include "hms_lookup.h"
@@ -619,7 +620,7 @@ static void powerConfirm(UiMessage& m) {
 }
 
 bool uiIsMessage() {
-  if (otaUploadProgress() >= 0) return true;
+  if (otaUploadProgress() >= 0 || isOtaAutoInProgress()) return true;
   switch (getScreenState()) {
     case SCREEN_SPLASH:
     case SCREEN_AP_MODE:
@@ -651,6 +652,19 @@ bool uiMessageFill(UiMessage& m) {
     m.value = upload / 100.0f;
     m.accent = rgb888(d.progressBarColor);
     lineOf(m, upload < 100 ? "Do not turn the power off" : "Restarting...", upload < 100 ? rgb888(CLR_ORANGE) : m.text);
+    return true;
+  }
+
+  // Not a case of the switch below: in setup mode the screen state stays SCREEN_AP_MODE.
+  const char* job = getOtaAutoStatus();
+  if (isOtaAutoInProgress() || !strcmp(job, "done")) {
+    const bool done = !strcmp(job, "done");
+    strlcpy(m.title, isWifiChipUpdate() ? "Updating the WiFi chip" : "Updating the firmware", sizeof(m.title));
+    m.art = UI_ART_BAR;
+    m.value = getOtaAutoProgress() / 100.0f;
+    m.accent = rgb888(d.progressBarColor);
+    if (!done && !isWifiChipUpdate()) lineOf(m, job, m.dim);
+    lineOf(m, done ? "Restarting..." : "Do not turn the power off", done ? m.text : rgb888(CLR_ORANGE));
     return true;
   }
 
@@ -688,6 +702,29 @@ bool uiMessageFill(UiMessage& m) {
       return true;
     case SCREEN_AP_MODE: {
       char why[32], b[72];
+#if WIFI_VIA_COPROCESSOR
+      if (coprocOfferPending()) {
+        char have[24], want[24];
+        coprocVersions(have, want, sizeof(have));
+        const bool failed = isWifiChipUpdate() && !strncmp(job, "failed", 6);
+        strlcpy(m.title, failed ? "The update did not work" : "The WiFi chip needs an update", sizeof(m.title));
+        m.titleColor = rgb888(CLR_ORANGE);
+        if (failed) lineOf(m, job, m.text);
+        else {
+          snprintf(b, sizeof(b), "Its firmware (%s) is too old to join your WiFi network.", strcmp(have, "0.0.0") ? have : "unknown");
+          lineOf(m, b, m.text);
+        }
+        snprintf(b, sizeof(b), "Version %s is built in. It takes about 15 seconds.", want);
+        lineOf(m, b, m.text);
+        lineOf(m, "Keep the power connected until the restart.", m.dim);
+#if COPROC_DRY_RUN
+        lineOf(m, "TEST RUN: nothing is written to the chip.", rgb888(CLR_GREEN));
+#endif
+        strlcpy(m.button[0], failed ? "Try again" : "Update", sizeof(m.button[0]));
+        strlcpy(m.button[1], "Later", sizeof(m.button[1]));
+        return true;
+      }
+#endif
       wifiFailText(why, sizeof(why));
       strlcpy(m.title, why[0] ? why : "WiFi setup", sizeof(m.title));
       m.titleColor = rgb888(why[0] ? CLR_RED : CLR_GREEN);
@@ -720,13 +757,9 @@ bool uiMessageFill(UiMessage& m) {
     case SCREEN_CONNECTING_MQTT:
       connectingPrinter(m, c, (millis() - since) / 1000);
       return true;
-    case SCREEN_OTA_UPDATE:
-      strlcpy(m.title, "Updating the firmware", sizeof(m.title));
-      m.art = UI_ART_BAR;
-      m.value = getOtaAutoProgress() / 100.0f;
-      m.accent = rgb888(d.progressBarColor);
-      lineOf(m, getOtaAutoStatus(), m.dim);
-      lineOf(m, "Do not turn the power off", rgb888(CLR_ORANGE));
+    case SCREEN_OTA_UPDATE:                     // failed, and loop() has not moved on yet
+      strlcpy(m.title, isWifiChipUpdate() ? "Updating the WiFi chip" : "Updating the firmware", sizeof(m.title));
+      lineOf(m, job, m.text);
       return true;
     case SCREEN_PORTAL_PIN: {
       const char* pin = portalAuthScreenPin();

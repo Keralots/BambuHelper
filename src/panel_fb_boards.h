@@ -1,9 +1,9 @@
-#ifndef PANEL_DSI_BOARDS_H
-#define PANEL_DSI_BOARDS_H
+#ifndef PANEL_FB_BOARDS_H
+#define PANEL_FB_BOARDS_H
 
-// Per-board facts of the MIPI-DSI boards (ESP32-P4): panel supplies, reset,
-// lane rate, video timing, init commands and the pins the board already uses.
-// Included by panel_dsi.cpp and by the pin resolvers (button / buzzer / LED).
+// Per-board facts of the panels behind panel_fb.h: supplies, reset, video timing,
+// init commands and the pins the board already uses. Included by panel_dsi.cpp,
+// panel_rgb.cpp and the pin resolvers (button / buzzer / LED).
 
 #include <stdint.h>
 #include "config.h"
@@ -35,7 +35,7 @@ struct DsiInitCmd {
 #define DSI_VFP              12
 // The glass is mounted upside down: MADCTL 0x02 turns the scan by 180 in the
 // panel, the touch coordinates are turned to match.
-#define DSI_TOUCH_FLIP       1
+#define PANEL_TOUCH_FLIP       1
 static constexpr DsiInitCmd DSI_INIT[] = {
   {0xB2, {0x10}, 1, 0}, {0x80, {0x8B}, 1, 0}, {0x81, {0x78}, 1, 0},
   {0x82, {0x84}, 1, 0}, {0x83, {0x88}, 1, 0}, {0x84, {0xA8}, 1, 0},
@@ -43,7 +43,7 @@ static constexpr DsiInitCmd DSI_INIT[] = {
   {0x11, {}, 0, 120},
 };
 
-inline bool dsiBoardPinReserved(uint8_t p) {
+inline bool panelBoardPinReserved(uint8_t p) {
   return (p >= 7 && p <= 19) ||              // I2C, I2S, C6 SDIO
          p == 21 || p == 22 ||               // CAN
          (p >= 24 && p <= 27) ||             // USB, RS485
@@ -53,7 +53,7 @@ inline bool dsiBoardPinReserved(uint8_t p) {
 
 #elif defined(BOARD_IS_VIEWE_P4_7)
 // VIEWE UEP4S070H1024V600C-WBA: JD9165BA. Values from the vendor BSP
-// (VIEWESMART/7-1024X600-ESP32-P4-C6-TOUCH-DISPLAY) and schematic, not run on
+// (VIEWESMART/7-1024X600-ESP32-P4-C6-TOUCH-DISPLAY) and schematic, run on
 // hardware here. The panel stays dark until both supply enables are high.
 #define DSI_PIN_EN_1V8       4
 #define DSI_PIN_EN_3V3       5
@@ -68,7 +68,7 @@ inline bool dsiBoardPinReserved(uint8_t p) {
 #define DSI_VSYNC            2
 #define DSI_VBP              12
 #define DSI_VFP              20
-#define DSI_TOUCH_FLIP       0
+#define PANEL_TOUCH_FLIP       0
 static constexpr DsiInitCmd DSI_INIT[] = {   // 0x30 picks the register page
   {0x36, {0x00}, 1, 0},
   {0x30, {0x00}, 1, 0}, {0xF7, {0x49, 0x61, 0x02, 0x00}, 4, 0},
@@ -102,7 +102,7 @@ static constexpr DsiInitCmd DSI_INIT[] = {   // 0x30 picks the register page
   {0x30, {0x00}, 1, 0}, {0x11, {}, 0, 120}, {0x29, {}, 0, 20},
 };
 
-inline bool dsiBoardPinReserved(uint8_t p) {
+inline bool panelBoardPinReserved(uint8_t p) {
   return p <= 1 ||                           // 32 kHz crystal
          (p >= 4 && p <= 8) ||               // panel supplies, C6, I2C
          (p >= 11 && p <= 27) ||             // RS485, TE, C6 SDIO, touch, LCD, USB, mic
@@ -111,8 +111,38 @@ inline bool dsiBoardPinReserved(uint8_t p) {
 }
 
 #else
-#error "MIPI-DSI board without an entry in panel_dsi_boards.h"
+#error "MIPI-DSI board without an entry in panel_fb_boards.h"
 #endif
 
+#elif PANEL_IS_ESP_LCD_RGB
+// VIEWE UES31S043H800V480C-U: ST7262, no init commands. Pins and timing from the
+// vendor BSP (VIEWESMART/Viewe-esp32-components, bsp_ues31s043h800v480c_u 1.0.2);
+// the factory firmware runs the same 22 MHz.
+#define RGB_PIN_PCLK         40
+#define RGB_PIN_HSYNC        44
+#define RGB_PIN_VSYNC        45
+#define RGB_PIN_DE           43
+// B0..B7, G0..G7, R0..R7; the two low bits of each colour are not wired.
+static constexpr int8_t RGB_PIN_DATA[24] = {
+  -1, -1, 14, 15, 16, 17, 18, 19,
+  -1, -1,  8,  9, 10, 11, 12, 13,
+  -1, -1,  2,  3,  4,  5,  6,  7,
+};
+#define RGB_PCLK_HZ          22000000    // ~54 Hz
+#define RGB_PCLK_ACTIVE_NEG  1
+#define RGB_HSYNC            4
+#define RGB_HBP              8
+#define RGB_HFP              8
+#define RGB_VSYNC            4
+#define RGB_VBP              8
+#define RGB_VFP              8
+#define PANEL_TOUCH_FLIP     0
+
+// Free on the header: 33, 34, 55, 56. GPIO46 drives a buzzer the board is sold
+// without. Everything else is wired on the board.
+inline bool panelBoardPinReserved(uint8_t p) {
+  return !(p == 33 || p == 34 || p == 46 || p == 55 || p == 56);
+}
+
 #endif  // PANEL_IS_MIPI_DSI
-#endif  // PANEL_DSI_BOARDS_H
+#endif  // PANEL_FB_BOARDS_H

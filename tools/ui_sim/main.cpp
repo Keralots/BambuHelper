@@ -6,6 +6,7 @@
 #include <string.h>
 #include <string>
 #include <vector>
+#include "panel_fb.h"
 #include "ui_lvgl/screen_breakout.h"
 #include "ui_lvgl/screen_clock.h"
 #include "ui_lvgl/screen_errors.h"
@@ -13,7 +14,7 @@
 #include "ui_lvgl/screen_gauges.h"
 #include "ui_lvgl/screen_message.h"
 
-static const int W = 1024, H = 600;
+static const int W = PANEL_W, H = PANEL_H;
 static uint16_t fb[2][W * H];
 static uint16_t* shown = fb[0];
 static uint32_t now = 1;
@@ -258,7 +259,7 @@ int main(int argc, char** argv) {
 
   auto msg = []() { UiMessage x; memset(&x, 0, sizeof(x)); x.track = 0x202C35; x.text = x.titleColor = x.bigColor = 0xFFFFFF; x.dim = 0xC6C3C6; x.accent = 0x319AFF; return x; };
   auto line = [](UiMessage& x, const char* t, uint32_t c) { for (int i = 0; i < UI_MESSAGE_LINES; i++) if (!x.line[i][0]) { strcpy(x.line[i], t); x.lineColor[i] = c; return; } };
-  lv_screen_load(messageCreate());
+  lv_screen_load(messageCreate([](int) {}));
   UiMessage x = msg();
   strcpy(x.title, "WiFi setup"); x.titleColor = 0x00FF00; strcpy(x.big, "BambuHelper-F6E8");
   line(x, "Join this network with your phone or computer.", x.text); line(x, "Password: bambu1234", x.text); line(x, "Then open 192.168.4.1 in a browser.", x.dim);
@@ -329,5 +330,12 @@ int main(int argc, char** argv) {
   glowRun({true, 1, true, 0, 255}, 1000); save(out, "p_glow_pulse_rainbow");
   glowRun({true, 2, false, 0xFF0000, 255}, 1000); save(out, "q_glow_storm_red");
   glowRun({false, 0, false, 0, 0}, 100); save(out, "r_glow_gone");
+
+  UiModel cf = h;
+  strcpy(cf.ams[0].tray[0].type, "PLA-CF"); strcpy(cf.ams[0].tray[2].type, "PETG-CF"); strcpy(cf.ams[0].tray[3].type, "PA6-GF Black");
+  gaugesUpdate(cf, nullptr); run(1500); save(out, "c2_long_types");
+  UiModel nf = h3;
+  strcpy(nf.ams[0].tray[1].type, "PETG-CF"); strcpy(nf.ams[0].tray[4].type, "PLA-CF"); nf.plateGen = 0;
+  gaugesUpdate(nf, nullptr); run(1500); save(out, "c3_long_types_nine_slots");
   return 0;
 }

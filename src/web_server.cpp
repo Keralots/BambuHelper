@@ -991,6 +991,9 @@ static void handleToggleSetting() {
     dispSettings.buttonPowerControl = (dispSettings.gestDouble == GD_PLUG);
   }
   else if (key == "ghold")   dispSettings.gestHold = (uint8_t)constrain(server.arg("val").toInt(), 0, GH_NONE);
+#if HAS_KNOB
+  else if (key == "gknob")   dispSettings.gestKnob = (uint8_t)constrain(server.arg("val").toInt(), 0, GK_NONE);
+#endif
   else if (key == "glowm") {
     dispSettings.glowMode = (uint8_t)constrain(server.arg("val").toInt(), 0, 2);
     if (dispSettings.glowMode == 0) glowDismiss();  // switched off mid-animation
@@ -1913,6 +1916,9 @@ static void handleSettingsExport() {
   disp["gestTap"] = dispSettings.gestTap;
   disp["gestDouble"] = dispSettings.gestDouble;
   disp["gestHold"] = dispSettings.gestHold;
+#if HAS_KNOB
+  disp["gestKnob"] = dispSettings.gestKnob;
+#endif
   disp["animatedBar"] = dispSettings.animatedBar;
   disp["pongClock"] = dispSettings.pongClock;
   disp["smallLabels"] = dispSettings.smallLabels;
@@ -2129,6 +2135,7 @@ static volatile bool otaMqttReinitPending = false;
 // Online update (the device downloads a GitHub release itself, fw_install.cpp)
 #if HAS_ONLINE_INSTALL
 static volatile bool otaAutoInProgress = false;
+static volatile bool otaAutoWifiChip = false;
 static volatile int  otaAutoProgress   = 0;
 
 // Written by the update task, read by the loop: copied under a lock, a String
@@ -2309,6 +2316,9 @@ static void handleSettingsImportFinish() {
     if (disp["gestTap"].is<int>())    { int v = disp["gestTap"].as<int>();    dispSettings.gestTap    = (v >= 0 && v <= GT_WAKE) ? (uint8_t)v : GT_SMART; }
     if (disp["gestDouble"].is<int>()) { int v = disp["gestDouble"].as<int>(); dispSettings.gestDouble = (v >= 0 && v <= GD_NEXT) ? (uint8_t)v : GD_OFF; }
     if (disp["gestHold"].is<int>())   { int v = disp["gestHold"].as<int>();   dispSettings.gestHold   = (v >= 0 && v <= GH_NONE) ? (uint8_t)v : GH_LED; }
+#if HAS_KNOB
+    if (disp["gestKnob"].is<int>())   { int v = disp["gestKnob"].as<int>();   dispSettings.gestKnob   = (v >= 0 && v <= GK_NONE) ? (uint8_t)v : GK_BRIGHT; }
+#endif
     dispSettings.buttonPowerControl = (dispSettings.gestDouble == GD_PLUG);
     if (disp["animatedBar"].is<bool>())       dispSettings.animatedBar = disp["animatedBar"].as<bool>();
     if (disp["pongClock"].is<bool>())           dispSettings.pongClock = disp["pongClock"].as<bool>();
@@ -2626,7 +2636,7 @@ struct OtaJob { bool wifiChip; String tag, sha256; };   // the WiFi chip has no 
 
 // Returns normally: vTaskDelete() never unwinds, so everything must be gone before it.
 static void otaAutoRun(OtaJob* job) {
-  setOtaAutoStatus("downloading");
+  setOtaAutoStatus(job->wifiChip ? "installing" : "downloading");
 
   // Pause IDLE0 watchdog: a sustained TLS download keeps the WiFi task on
   // core 0 hot enough that IDLE0 can be starved past the 5 s TWDT window,
@@ -2675,9 +2685,10 @@ static void otaAutoTaskFn(void* param) {
   vTaskDelete(nullptr);
 }
 
-static void startOtaJob(bool wifiChip, const String& tag, const String& sha) {
+static bool beginOtaJob(bool wifiChip, const String& tag, const String& sha) {
   disconnectBambuMqtt();
 
+  otaAutoWifiChip   = wifiChip;
   otaAutoInProgress = true;
   otaAutoProgress   = 0;
   setOtaAutoStatus("starting");
@@ -2692,11 +2703,14 @@ static void startOtaJob(bool wifiChip, const String& tag, const String& sha) {
     setOtaAutoStatus("failed: out of memory");
     otaAutoInProgress = false;
     otaMqttReinitPending = true;  // no reboot coming - restore MQTT
-    server.send(500, "application/json", "{\"error\":\"Out of memory\"}");
-    return;
+    return false;
   }
+  return true;
+}
 
-  server.send(200, "application/json", "{\"status\":\"started\"}");
+static void startOtaJob(bool wifiChip, const String& tag, const String& sha) {
+  if (beginOtaJob(wifiChip, tag, sha)) server.send(200, "application/json", "{\"status\":\"started\"}");
+  else server.send(500, "application/json", "{\"error\":\"Out of memory\"}");
 }
 
 static bool otaRefuseWhileBusy() {
@@ -2714,12 +2728,11 @@ static void handleWifiChip() {
 
 static void handleWifiChipUpdate() {
   if (otaRefuseWhileBusy()) return;
-  if (!isWiFiConnected() || isAPMode()) {
-    server.send(409, "application/json", "{\"error\":\"The download needs a WiFi connection\"}");
-    return;
-  }
   startOtaJob(true, "", "");
 }
+
+// From the screen, where there is nobody to answer.
+bool startWifiChipUpdate() { return !otaBusy() && beginOtaJob(true, "", ""); }
 #endif
 
 #ifdef ENABLE_OTA_AUTO
@@ -2742,6 +2755,7 @@ static void handleOtaAuto() {
 #endif // ENABLE_OTA_AUTO
 
 bool        isOtaAutoInProgress() { return otaAutoInProgress; }
+bool        isWifiChipUpdate()    { return otaAutoWifiChip; }
 int         getOtaAutoProgress()  { return otaAutoProgress; }
 const char* getOtaAutoStatus() {       // loop task only: the copy is shared
   static char copy[sizeof(otaAutoStatus)];

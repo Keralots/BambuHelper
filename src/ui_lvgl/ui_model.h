@@ -143,7 +143,7 @@ struct UiClock {
 };
 
 enum UiArt : uint8_t { UI_ART_NONE, UI_ART_SPINNER, UI_ART_BAR, UI_ART_RING };
-static const int UI_MESSAGE_LINES = 4;
+static const int UI_MESSAGE_LINES = 4, UI_MESSAGE_BUTTONS = 2;
 
 struct UiMessage {
   uint32_t bg, track, text, dim, accent;
@@ -156,6 +156,7 @@ struct UiMessage {
   float    value;           // 0..1 for bar and ring
   bool     sending;         // the plug command waits until this frame is on the glass
   char     qr[160], qrHint[48];
+  char     button[UI_MESSAGE_BUTTONS][16];   // first = the main one
 };
 
 #endif  // UI_MODEL_H

@@ -2,21 +2,33 @@
 #if HAS_UI_LVGL
 
 #include "screen_message.h"
+#include "panel_fb.h"
 #include <initializer_list>
 #include <stdio.h>
 #include <string.h>
 
 LV_FONT_DECLARE(ui_font_16)
+LV_FONT_DECLARE(ui_font_20)
 LV_FONT_DECLARE(ui_font_22)
 LV_FONT_DECLARE(ui_font_32)
 LV_FONT_DECLARE(ui_font_44)
 LV_FONT_DECLARE(ui_font_clock)
 
-static const int W = 1024, H = 600, QR = 280, QUIET = 24, SIDE = QR + 2 * QUIET, BAR_W = 560;
+static const int W = PANEL_W, H = PANEL_H;
+#if UI_1024x600
+static const int QR = 280, QUIET = 24, SIDE_PAD = 72, BAR_W = 560, RING = 190;
+#define F_LINE ui_font_22
+#else
+static const int QR = 222, QUIET = 18, SIDE_PAD = 28, BAR_W = 460, RING = 164;
+#define F_LINE ui_font_20
+#endif
+static const int SIDE = QR + 2 * QUIET;
 
 static struct {
   lv_obj_t *screen, *body, *title, *big, *digits, *art, *spinner, *bar, *fill, *ring, *pct;
   lv_obj_t *line[UI_MESSAGE_LINES], *side, *qr, *hint;
+  lv_obj_t *buttons, *button[UI_MESSAGE_BUTTONS], *caption[UI_MESSAGE_BUTTONS];
+  void    (*onButton)(int);
   char      code[160];
 } ui;
 
@@ -62,8 +74,11 @@ static void setArcColor(lv_obj_t* arc, uint32_t color, lv_part_t part) {
 
 static void spinCb(void* arc, int32_t deg) { lv_arc_set_rotation((lv_obj_t*)arc, deg); }
 
-lv_obj_t* messageCreate() {
+static void buttonTapped(lv_event_t* e) { ui.onButton((int)(intptr_t)lv_event_get_user_data(e)); }
+
+lv_obj_t* messageCreate(void (*onButton)(int)) {
   memset(&ui, 0, sizeof(ui));
+  ui.onButton = onButton;
   ui.screen = lv_obj_create(nullptr);
   lv_obj_remove_flag(ui.screen, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -96,7 +111,7 @@ lv_obj_t* messageCreate() {
   ui.ring = lv_arc_create(ui.art);
   lv_obj_remove_style_all(ui.ring);
   lv_obj_remove_flag(ui.ring, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_size(ui.ring, 190, 190);
+  lv_obj_set_size(ui.ring, RING, RING);
   lv_arc_set_bg_angles(ui.ring, 0, 360);
   lv_arc_set_rotation(ui.ring, 270);
   for (lv_obj_t* a : {ui.spinner, ui.ring})
@@ -105,13 +120,27 @@ lv_obj_t* messageCreate() {
       lv_obj_set_style_arc_opa(a, LV_OPA_COVER, p);
     }
   ui.pct = text(ui.body, &ui_font_44);
-  for (lv_obj_t*& l : ui.line) l = text(ui.body, &ui_font_22);
+  for (lv_obj_t*& l : ui.line) l = text(ui.body, &F_LINE);
   for (lv_obj_t* l : {ui.big, ui.digits, ui.art, ui.pct}) lv_obj_set_style_margin_top(l, 20, 0);
   lv_obj_set_style_margin_top(ui.line[0], 26, 0);
   for (int i = 1; i < UI_MESSAGE_LINES; i++) lv_obj_set_style_margin_top(ui.line[i], 8, 0);
+  ui.buttons = box(ui.body, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(ui.buttons, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(ui.buttons, 24, 0);
+  lv_obj_set_style_margin_top(ui.buttons, 40, 0);
+  for (int i = 0; i < UI_MESSAGE_BUTTONS; i++) {
+    lv_obj_t* b = ui.button[i] = lv_button_create(ui.buttons);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, 260, 76);
+    lv_obj_set_style_radius(b, 14, 0);
+    lv_obj_set_style_opa(b, LV_OPA_60, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(b, buttonTapped, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    ui.caption[i] = text(b, &ui_font_22);
+    lv_obj_center(ui.caption[i]);
+  }
 
   ui.side = box(ui.screen, SIDE, LV_SIZE_CONTENT);
-  lv_obj_align(ui.side, LV_ALIGN_RIGHT_MID, -72, 0);
+  lv_obj_align(ui.side, LV_ALIGN_RIGHT_MID, -SIDE_PAD, 0);
   lv_obj_set_flex_flow(ui.side, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(ui.side, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(ui.side, 16, 0);
@@ -151,8 +180,17 @@ void messageUpdate(const UiMessage& m) {
   if (m.art == UI_ART_BAR) snprintf(b, sizeof(b), "%d%%", (int)(v * 100 + 0.5f));
   setText(ui.pct, b, m.text);
 
+  bool any = false;
+  for (int i = 0; i < UI_MESSAGE_BUTTONS; i++) {
+    any = any || m.button[i][0];
+    show(ui.button[i], m.button[i][0]);
+    setBg(ui.button[i], i ? m.track : m.accent);
+    setText(ui.caption[i], m.button[i], i ? m.text : 0xFFFFFF);
+  }
+  show(ui.buttons, any);
+
   // With a code the text moves to the left of it.
-  const int bodyW = m.qr[0] ? W - SIDE - 72 : W;
+  const int bodyW = m.qr[0] ? W - SIDE - SIDE_PAD : W;
   if (lv_obj_get_style_width(ui.body, LV_PART_MAIN) != bodyW) lv_obj_set_width(ui.body, bodyW);
   show(ui.side, m.qr[0]);
   setText(ui.hint, m.qrHint, m.dim);
@@ -160,6 +198,16 @@ void messageUpdate(const UiMessage& m) {
     snprintf(ui.code, sizeof(ui.code), "%s", m.qr);
     lv_qrcode_update(ui.qr, m.qr, (uint32_t)strlen(m.qr));
   }
+}
+
+bool messageOwnsTouch(int16_t x, int16_t y) {
+  if (lv_obj_has_flag(ui.buttons, LV_OBJ_FLAG_HIDDEN)) return false;
+  for (lv_obj_t* b : ui.button) {
+    lv_area_t a;
+    lv_obj_get_coords(b, &a);
+    if (!lv_obj_has_flag(b, LV_OBJ_FLAG_HIDDEN) && x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2) return true;
+  }
+  return false;
 }
 
 #endif  // HAS_UI_LVGL

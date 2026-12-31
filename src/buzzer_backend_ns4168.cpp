@@ -3,13 +3,13 @@
 
 #if defined(BOARD_HAS_NS4168_AUDIO)
 
-// NS4168 I2S class-D mono amplifier backend (Guition JC3248W535).
+// NS4168 I2S class-D mono amplifier backend (Guition JC3248W535, VIEWE 7" P4).
 // Unlike the ES8311 codec (ws_lcd_154) the NS4168 is a "dumb" amp: no I2C
 // control interface, no MCLK input, no register setup. It derives its clocks
-// from BCLK/LRCLK and plays whatever arrives on SDATA. There is also no
-// software-controllable enable pin wired on this board, so power saving is
-// achieved by tearing down the I2S driver after an idle timeout - without
-// BCLK the amplifier produces no output.
+// from BCLK/LRCLK and plays whatever arrives on SDATA. Power saving is achieved by
+// tearing down the I2S driver after an idle timeout - without BCLK the
+// amplifier produces no output. Boards that wire the amp's CTRL pin to a GPIO
+// define AUDIO_PA_CTRL: LOW = shutdown, HIGH = left channel (both carry the tone).
 
 #include "audio_i2s_tx.h"
 #include <math.h>
@@ -50,7 +50,6 @@ uint32_t gLastTonePhaseStep = 0;
 
 int16_t  gWaveTable[256];
 bool     gWaveReady = false;
-volatile TaskHandle_t gAudioTask = nullptr;
 
 // ----- helpers -----
 
@@ -59,6 +58,14 @@ void buildWaveTable() {
   for (int i = 0; i < 256; i++)
     gWaveTable[i] = (int16_t)lroundf(sinf(2.0f * PI * i / 256.0f) * 32767.0f);
   gWaveReady = true;
+}
+
+void setAmpEnabled(bool on) {
+#if defined(AUDIO_PA_CTRL)
+  digitalWrite(AUDIO_PA_CTRL, on ? HIGH : LOW);
+#else
+  (void)on;
+#endif
 }
 
 // ----- I2S -----
@@ -131,9 +138,7 @@ void audioTask(void*) {
     i2sTxWrite(chunk, sizeof(chunk), 50);
   }
 
-  // Clean self-exit
-  gTaskStarted = false;
-  gAudioTask = nullptr;
+  gTaskStarted = false;    // the last thing it touches
   vTaskDelete(nullptr);
 }
 
@@ -141,7 +146,7 @@ void ensureTaskStarted() {
   if (gTaskStarted) return;
   gShutdownRequested = false;
   BaseType_t ok = xTaskCreatePinnedToCore(
-      audioTask, "buzzer_ns4168", 4096, nullptr, 1, (TaskHandle_t*)&gAudioTask, tskNO_AFFINITY);
+      audioTask, "buzzer_ns4168", 4096, nullptr, 1, nullptr, tskNO_AFFINITY);
   if (ok == pdPASS) {
     gTaskStarted = true;
   } else {
@@ -156,11 +161,21 @@ void ensureTaskStarted() {
 // silence before the first tone or the attack gets clipped.
 constexpr uint32_t kAmpSettleMs = 30;
 
+void shutdownAudio();
+
 bool ensureAudioRunning() {
+  if (gShutdownRequested) shutdownAudio();    // still pending: finish it first
+  if (gShutdownRequested) return false;
   if (gAudioState == AUDIO_RUNNING) return true;
 
   if (!initI2s()) return false;
   ensureTaskStarted();
+  if (!gTaskStarted) {           // nothing feeds the amp; the next sound tries again
+    i2sTxEnd();
+    gI2sReady = false;
+    return false;
+  }
+  setAmpEnabled(true);
 
   // Let the amp settle while the task streams silence through DMA.
   delay(kAmpSettleMs);
@@ -178,18 +193,17 @@ void shutdownAudio() {
   gShutdownRequested = true;
 
   // Wait for task to finish current I2S write and self-exit
-  if (gTaskStarted && gAudioTask != nullptr) {
+  if (gTaskStarted) {
     uint32_t waitStart = millis();
     while (gTaskStarted && (millis() - waitStart < 100)) {
       vTaskDelay(pdMS_TO_TICKS(5));
     }
-    // Forceful delete as fallback
-    if (gTaskStarted) {
-      vTaskDelete(gAudioTask);
-      gTaskStarted = false;
-    }
-    gAudioTask = nullptr;
+    // Still inside an I2S write: never delete it there, or while it deletes itself.
+    // It ends on its own, and the next tick comes back here.
+    if (gTaskStarted) return;
   }
+
+  setAmpEnabled(false);
 
   // Tear down I2S - stopping BCLK puts the NS4168 into low-power mode
   if (gI2sReady) {
@@ -214,6 +228,11 @@ void shutdownAudio() {
 // ----- public API -----
 
 void buzzerBackendInit() {
+  if (gAudioState == AUDIO_RUNNING) return;   // set up already; it switches itself off when idle
+#if defined(AUDIO_PA_CTRL)
+  pinMode(AUDIO_PA_CTRL, OUTPUT);
+  setAmpEnabled(false);
+#endif
   buildWaveTable();
   gCurrentFreq = 0;
   gPhaseStep = 0;
@@ -249,6 +268,7 @@ void buzzerBackendStop() {
 
 void buzzerBackendTick() {
   if (gAudioState != AUDIO_RUNNING) return;
+  if (gShutdownRequested) { shutdownAudio(); return; }   // the task was still busy last time
 
   // Check if audio pipeline is idle (silence + envelope fully decayed)
   if (gTargetGain == 0 && gCurrentGain == 0) {

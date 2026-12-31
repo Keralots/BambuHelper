@@ -30,6 +30,16 @@ static bool     lastDown    = false;
 static uint32_t lastFrameMs = 0;
 static const uint32_t DOWN_STALE_MS = 1000;
 
+// A failed read is ignored by the debouncer, so a controller that dies under a
+// finger would hold the press forever: report a release once the last good
+// read is stale.
+static TouchPoll readFailed() {
+  if (!seen || (lastDown && (millis() - lastFrameMs) <= DOWN_STALE_MS))
+    return {TouchEvent::Unavailable, false};
+  lastDown = false;
+  return {TouchEvent::None, false};
+}
+
 static bool cst92xxProbe(uint8_t a) {
   Wire.beginTransmission(a);
   return Wire.endTransmission(true) == 0;
@@ -98,7 +108,9 @@ void touchInit() {
 TouchPoll touchPoll() {
   if (!busReady) return {TouchEvent::Unavailable, false};
   bool valid = false, down = false;
-  if (!cst92xxRead(valid, down)) return {TouchEvent::Unavailable, false};
+  if (!cst92xxRead(valid, down)) {
+    return readFailed();
+  }
   if (!seen) {
     Serial.printf("CST92xx touch became responsive at runtime (addr 0x%02X)\n", CST92XX_ADDR);
     seen = true;

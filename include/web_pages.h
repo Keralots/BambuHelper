@@ -1349,7 +1349,7 @@ R"rawliteral(
       <dt>Installed</dt><dd id="wcInstalled">-</dd>
       <dt>Made for this version</dt><dd id="wcExpected">-</dd>
     </dl>
-    <div class="hint">Update it when WiFi is unreliable or the two versions differ. The file comes directly from Espressif, the maker of the chip, and takes about a minute. The device restarts by itself.</div>
+    <div class="hint">Update it when WiFi is unreliable or the two versions differ. The file is made by Espressif, the maker of the chip, and is part of this firmware. It takes about 15 seconds, then the device restarts by itself.</div>
     <div class="action-bar">
       <button type="button" class="btn btn-primary" id="wcBtn" style="display:none" onclick="wifiChipUpdate()">Update WiFi chip</button>
     </div>

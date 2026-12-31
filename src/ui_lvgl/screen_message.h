@@ -7,7 +7,9 @@
 #include <lvgl.h>
 #include "ui_model.h"
 
-lv_obj_t* messageCreate();
+// onButton gets the index into UiMessage::button.
+lv_obj_t* messageCreate(void (*onButton)(int));
 void messageUpdate(const UiMessage& m);
+bool messageOwnsTouch(int16_t x, int16_t y);   // on one of its buttons
 
 #endif  // SCREEN_MESSAGE_H

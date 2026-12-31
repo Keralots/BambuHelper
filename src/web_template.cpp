@@ -373,6 +373,14 @@ static bool resolvePlaceholder(const char* name, String& out) {
     out += "<span class=\"text-dim small\">This touchscreen often reads a wake touch as a hold.</span>";
 #endif
     out += "</div>";
+#if HAS_KNOB
+    out += "<div class=\"field\"><label for=\"gknob\">Turn the knob</label>";
+    out += "<select id=\"gknob\" onchange=\"toggleSetting('gknob',this.value)\">";
+    opt(dispSettings.gestKnob, GK_BRIGHT, "Screen brightness");
+    opt(dispSettings.gestKnob, GK_NEXT,   "Previous / next printer");
+    opt(dispSettings.gestKnob, GK_NONE,   "Nothing");
+    out += "</select><span class=\"text-dim small\">Turning it also wakes the screen. Pressing it is a tap.</span></div>";
+#endif
 #if HAS_TOUCH_ZONES
     if (buttonType == BTN_TOUCHSCREEN)
       out += "<div class=\"help-text\">Touchscreen swipes: sideways = next printer, up = AMS, "
@@ -813,7 +821,7 @@ static bool resolvePlaceholder(const char* name, String& out) {
   if (strcmp(name, "FIXED_AUDIO") == 0) {
     // "1" when the sound hardware is wired, not chosen: an I2S codec/amp, or
     // an IO-expander bit. Either way the portal must not ask for a GPIO.
-#if defined(BOARD_HAS_ES8311_AUDIO) || defined(BOARD_HAS_NS4168_AUDIO) || \
+#if AUDIO_HAS_I2C_CODEC || defined(BOARD_HAS_NS4168_AUDIO) || \
     BUZZER_BACKEND_TCA9554
     out = "1";
 #else

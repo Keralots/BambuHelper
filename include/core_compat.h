@@ -44,12 +44,12 @@ inline const esp_app_desc_t* compatAppDesc() {
 
 // --- Restart. On the ESP32-P4 esp_restart() resets the CPUs only: the display and
 // SDIO DMA run on into the next boot, which now and then died of a store access
-// fault. There the whole chip is reset. ---
-#if defined(CONFIG_IDF_TARGET_ESP32P4)
+// fault. There the whole chip is reset; the ESP32-S31 scans its panel the same way. ---
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(CONFIG_IDF_TARGET_ESP32S31)
 #include <esp_rom_sys.h>
-void panelDsiPrepareRestart();
+void panelFbPrepareRestart();
 [[noreturn]] inline void compatRestart() {
-  panelDsiPrepareRestart();
+  panelFbPrepareRestart();
   Serial.flush();
   esp_rom_software_reset_system();
   for (;;) {}
@@ -89,6 +89,28 @@ inline void compatLedcWrite(uint8_t ch, uint32_t duty) {
   ledcWriteChannel(ch, duty);
 #else
   ledcWrite(ch, duty);
+#endif
+}
+
+// Buzzer tone with a free duty (tone() is fixed at 50 %). core2: channel 0, the
+// one its tone() uses; core4 picks a free channel on the first call.
+inline void compatPwmTone(uint8_t pin, uint32_t freq, uint8_t res, uint32_t duty) {
+#if CORE_IS_V3
+  if (!ledcChangeFrequency(pin, freq, res) && !ledcAttach(pin, freq, res)) return;
+  ledcWrite(pin, duty);
+#else
+  ledcSetup(0, freq, res);
+  ledcAttachPin(pin, 0);
+  ledcWrite(0, duty);
+#endif
+}
+
+inline void compatPwmToneStop(uint8_t pin) {
+#if CORE_IS_V3
+  ledcDetach(pin);
+#else
+  ledcWrite(0, 0);
+  ledcDetachPin(pin);
 #endif
 }
 

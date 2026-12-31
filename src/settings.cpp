@@ -212,6 +212,7 @@ void defaultDisplaySettings(DisplaySettings& ds) {
   ds.gestTap = GT_SMART;
   ds.gestDouble = GD_OFF;
   ds.gestHold = GH_LED;
+  ds.gestKnob = GK_BRIGHT;
   ds.showBatteryIndicator = false;  // default OFF on all boards; enable per device
   ds.glowMode = 0;             // edge glow off
   ds.glowColor = CLR_GREEN;
@@ -646,6 +647,10 @@ void loadSettings() {
   dispSettings.buttonPowerControl = (dispSettings.gestDouble == GD_PLUG);
   dispSettings.gestHold = prefs.getUChar("dsp_ghold", def.gestHold);
   if (dispSettings.gestHold > GH_NONE) dispSettings.gestHold = GH_LED;
+#if HAS_KNOB
+  dispSettings.gestKnob = prefs.getUChar("dsp_gknob", def.gestKnob);
+  if (dispSettings.gestKnob > GK_NONE) dispSettings.gestKnob = GK_BRIGHT;
+#endif
   dispSettings.showBatteryIndicator = prefs.getBool("dsp_bat", def.showBatteryIndicator);
   dispSettings.hideStatusReadout = prefs.getBool("dsp_hidlp", def.hideStatusReadout);
   {
@@ -813,7 +818,7 @@ void loadSettings() {
   rotState.lastRotateMs = 0;
 
   // Button settings
-#if defined(USE_CST816) || defined(USE_CST328) || defined(USE_XPT2046) || defined(USE_FT5X06) || defined(USE_FT6336) || defined(USE_AXS_TOUCH) || defined(USE_ST77922_TOUCH) || defined(USE_GT911) || defined(USE_CST92XX) || defined(USE_STOPWATCH_TOUCH) || defined(TOUCH_CS)
+#if defined(USE_CST816) || defined(USE_CST328) || defined(USE_XPT2046) || defined(USE_FT5X06) || defined(USE_FT6336) || defined(USE_AXS_TOUCH) || defined(USE_ST77922_TOUCH) || defined(USE_GT911) || defined(USE_CST92XX) || defined(USE_STOPWATCH_TOUCH) || defined(USE_CHSC6540) || defined(TOUCH_CS)
   buttonType = (ButtonType)prefs.getUChar("btn_type", BTN_TOUCHSCREEN);
 #else
   buttonType = (ButtonType)prefs.getUChar("btn_type", BTN_DISABLED);
@@ -1027,6 +1032,9 @@ void saveSettings() {
   prefs.putUChar("dsp_gtap", dispSettings.gestTap);
   prefs.putUChar("dsp_gdbl", dispSettings.gestDouble);
   prefs.putUChar("dsp_ghold", dispSettings.gestHold);
+#if HAS_KNOB
+  prefs.putUChar("dsp_gknob", dispSettings.gestKnob);
+#endif
   prefs.putBool("dsp_bat", dispSettings.showBatteryIndicator);
   prefs.putBool("dsp_hidlp", dispSettings.hideStatusReadout);
   prefs.putUShort("dsp_nozmx", dispSettings.nozzleScaleMax);
@@ -1282,6 +1290,13 @@ void saveRotationSettings() {
   prefs.putULong("rot_intv", rotState.intervalMs);
   prefs.putBool("rot_split", rotState.splitEnabled);
   prefs.putBool("rot_splitf", rotState.splitForce);
+  prefs.end();
+}
+
+void saveBrightness() {
+  prefs.begin(NVS_NAMESPACE, false);
+  prefs.putUChar("bright", brightness);
+  prefs.putUChar("dp_nbright", dpSettings.nightBrightness);
   prefs.end();
 }
 

@@ -3,18 +3,26 @@
 
 #include "screen_breakout.h"
 #include "clock_face.h"
+#include "panel_fb.h"
 #include <math.h>
 #include <string.h>
 
 LV_FONT_DECLARE(ui_font_32)
 LV_FONT_DECLARE(ui_font_clock)
 
-static const int W = 1024, H = 600;
-static const int ROWS = 5, COLS = 14, BRICK_W = 66, BRICK_H = 24, GAP = 6;
-static const int BRICK_X = (W - COLS * BRICK_W - (COLS - 1) * GAP) / 2, BRICK_Y = 20;
-static const int PADDLE_W = 140, PADDLE_H = 12, PADDLE_Y = 562, BALL = 16, HOP = 34;
-static const uint32_t STEP_MS = 10, REFILL_MS = 700;
+static const int W = PANEL_W, H = PANEL_H;
+static const int ROWS = 5, COLS = 14, GAP = 6, HOP = 34;
+#if UI_1024x600
+static const int BRICK_W = 66, BRICK_H = 24, BRICK_Y = 20, TIME_Y = 250, DATE_Y = 420;
+static const int PADDLE_W = 140, PADDLE_H = 12, PADDLE_Y = 562, BALL = 16;
 static const float BALL_STEP = 3.6f, PADDLE_STEP = 9.0f;      // px per step
+#else
+static const int BRICK_W = 50, BRICK_H = 20, BRICK_Y = 14, TIME_Y = 194, DATE_Y = 338;
+static const int PADDLE_W = 112, PADDLE_H = 10, PADDLE_Y = 450, BALL = 14;
+static const float BALL_STEP = 2.9f, PADDLE_STEP = 7.0f;
+#endif
+static const int BRICK_X = (W - COLS * BRICK_W - (COLS - 1) * GAP) / 2;
+static const uint32_t STEP_MS = 10, REFILL_MS = 700;
 static const uint32_t COLORS[ROWS] = {0xE5484D, 0xF5852A, 0xF5D90A, 0x46A758, 0x3E7BFA};
 
 static struct {
@@ -147,7 +155,7 @@ lv_obj_t* breakoutCreate() {
   lv_obj_set_size(line, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(line, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-  lv_obj_align(line, LV_ALIGN_TOP_MID, 0, 250 - HOP);
+  lv_obj_align(line, LV_ALIGN_TOP_MID, 0, TIME_Y - HOP);
   clockFaceCreate(ui.face, line, &ui_font_clock);
   lv_obj_set_style_pad_top(ui.face.row, HOP, 0);      // room to hop, or the digits get cut
   ui.ampm = lv_label_create(line);
@@ -157,7 +165,7 @@ lv_obj_t* breakoutCreate() {
   ui.date = lv_label_create(ui.screen);
   lv_obj_set_style_text_font(ui.date, &ui_font_32, 0);
   lv_label_set_text(ui.date, "");
-  lv_obj_align(ui.date, LV_ALIGN_TOP_MID, 0, 420);
+  lv_obj_align(ui.date, LV_ALIGN_TOP_MID, 0, DATE_Y);
 
   ui.px = W / 2;
   refill();
