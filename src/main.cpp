@@ -589,7 +589,8 @@ static void doTapActions() {
 
   // Idle drying screen with several units (#203): each tap shows the next one.
   // Same rotation reset as closeDryPeek(), so the printer stays put meanwhile.
-  if (cur == SCREEN_IDLE && dryingTapNextUnit()) {
+  // The large screen shows them all at once.
+  if (!HAS_UI_LVGL && cur == SCREEN_IDLE && dryingTapNextUnit()) {
     rotState.lastRotateMs = millis();
     return;
   }

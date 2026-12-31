@@ -16,6 +16,7 @@ static const int16_t UI_NO_SAMPLE = INT16_MIN;
 
 struct UiGauge {
   bool     used;
+  bool     plate;           // a picture tile; the values are its stand-in
   float    frac;            // 0..1
   uint32_t arc, labelColor, valueColor;
   char     value[12], sub[12], label[24];
@@ -42,7 +43,16 @@ struct UiAms {
   UiTray   tray[UI_TRAYS];
 };
 
-enum UiMode : uint8_t { UI_PRINT, UI_READY, UI_DONE };
+// One AMS unit that is drying.
+struct UiDryUnit {
+  char     title[24], left[16], total[16], at[32];   // "" = not known
+  char     temp[8], humidity[8];
+  uint32_t humidityColor;
+  uint16_t minutes;
+  float    progress;        // 0..1, -1 = unknown
+};
+
+enum UiMode : uint8_t { UI_PRINT, UI_READY, UI_DONE, UI_DRY };
 
 struct UiModel {
   UiMode   mode;
@@ -58,11 +68,16 @@ struct UiModel {
   float    progress;        // 0..1
   uint32_t progressColor;
   UiGauge  gauge[UI_GAUGES];   // ready / done: only the lower row, 3..5
-  char     clock[8], ampm[4], date[40];        // ready
+  char     clock[8], ampm[4], date[40];        // ready; drying: in the header
   char     headline[32], details[64];          // done
   uint32_t headlineColor;
   char     info[48];        // finish time, stage or alert
   uint32_t infoColor;
+
+  uint8_t  dryCount;        // drying: one card per unit, in place of the gauges
+  UiDryUnit dry[UI_AMS_UNITS];
+  float    dryProgress;     // of the unit that ends first
+  char     resting[24];     // drying: what the printer itself is up to
 
   uint8_t  amsCount;
   UiAms    ams[UI_AMS_UNITS];
@@ -125,23 +140,6 @@ struct UiClock {
   char     time[8], ampm[4], date[40];
   uint8_t  count;           // 0 = no printer cards
   UiClockPrinter printer[UI_CLOCK_PRINTERS];
-};
-
-struct UiDryUnit {
-  char     title[24], left[16], at[32];
-  char     temp[8], humidity[20];
-  uint32_t humidityColor;
-  float    progress;        // 0..1, -1 = unknown
-  uint8_t  spools;
-  uint32_t spool[UI_TRAYS];
-};
-
-struct UiDrying {
-  uint32_t  bg, panel, track, text, dim;
-  char      printer[24];
-  uint32_t  printerColor;
-  uint8_t   count;
-  UiDryUnit unit[UI_AMS_UNITS];
 };
 
 enum UiArt : uint8_t { UI_ART_NONE, UI_ART_SPINNER, UI_ART_BAR, UI_ART_RING };

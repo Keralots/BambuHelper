@@ -20,6 +20,7 @@ static const size_t   PNG_CAP        = 256 * 1024;   // downloaded PNG, PSRAM
 static const uint32_t MIN_HEAP       = 90000;        // internal free before a fetch
 static const uint32_t MIN_BLOCK      = 40000;        // largest internal block (TLS)
 static const uint8_t  MAX_FAILS      = 5;
+static const uint32_t PLATE_WAIT_MS  = 10000;        // how long a job may take to name its plate
 static const uint32_t WORKER_STACK   = 12288;
 
 // ---------------------------------------------------------------------------
@@ -75,6 +76,7 @@ struct ThumbSlot {
   char     task[24];                     // job key ("" = unused)
   uint16_t plate;
   uint8_t  fails;
+  unsigned long since;                   // when this job was first seen
   unsigned long failAt, backoff;
   uint8_t* png;
   size_t   pngLen;
@@ -139,7 +141,9 @@ static bool fetchDue(uint8_t i) {
   const ThumbSlot& t = g_slots[i];
   if (!t.task[0] || t.png || t.fails >= MAX_FAILS) return false;
   if (t.backoff && millis() - t.failAt < t.backoff) return false;
-  return t.plate != 0;                      // 0 = pushall not in yet
+  // 0 = pushall not in yet, or a P1S that only sends "<job>.3mf": then the
+  // cloud task decides, if it has a single plate.
+  return t.plate != 0 || millis() - t.since > PLATE_WAIT_MS;
 }
 
 void thumbService() {
@@ -160,6 +164,7 @@ void thumbService() {
       resetSlot(t);
       strlcpy(t.task, s.taskId, sizeof(t.task));
       t.plate = s.plateIdx;
+      t.since = millis();
     }
   }
   if (g_running) return;
@@ -213,6 +218,29 @@ static uint32_t be32(const uint8_t* p) {
   return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
+static const uint32_t DARK_BELOW = 90;       // mean brightness that needs no help
+
+static int luma565(uint16_t c) {
+  return ((c >> 11) * 8 * 299 + (c >> 5 & 0x3F) * 4 * 587 + (c & 0x1F) * 8 * 114) / 1000;
+}
+
+// A dark model on a dark background: brighten it, the darker the more, and
+// widen its shading. Colours keep their hue, black turns grey.
+static void liftDark(uint16_t* px, uint32_t count, uint16_t bgRaw, int bgLuma, int mean) {
+  const int k = ((int)DARK_BELOW - mean) * 256 / (int)DARK_BELOW;
+  uint8_t l5[32], l6[64];
+  const int up = 55 + bgLuma;              // clear of the background, whatever its shade
+  auto lift = [k, up](int c) { return std::min(255, c + (c * 6 / 5 + up) * k / 256); };
+  for (int i = 0; i < 32; i++) l5[i] = lift(i * 255 / 31) >> 3;
+  for (int i = 0; i < 64; i++) l6[i] = lift(i * 255 / 63) >> 2;
+  for (; count; count--, px++) {
+    if (*px == bgRaw) continue;
+    const uint16_t c = (uint16_t)(*px >> 8 | *px << 8);
+    const uint16_t o = (uint16_t)(l5[c >> 11] << 11 | l6[c >> 5 & 0x3F] << 5 | l5[c & 0x1F]);
+    *px = (uint16_t)(o >> 8 | o << 8);
+  }
+}
+
 static bool render(ThumbSlot& t, int16_t size, uint16_t bg) {
   const uint32_t w = be32(t.png + 16), h = be32(t.png + 20);     // IHDR
   if (w == 0 || h == 0 || w > 1024 || h > 1024) return false;
@@ -227,9 +255,10 @@ static bool render(ThumbSlot& t, int16_t size, uint16_t bg) {
   if (!ok) { big.deleteSprite(); return false; }
 
   // Object bounds: every pixel the transparent plate render left non-bg.
-  const uint16_t* px = (const uint16_t*)big.getBuffer();
+  uint16_t* px = (uint16_t*)big.getBuffer();
   const uint16_t bgRaw = (uint16_t)((bg >> 8) | (bg << 8));      // sprite stores swapped RGB565
   int32_t x0 = (int32_t)w, y0 = (int32_t)h, x1 = -1, y1 = -1;
+  uint32_t lit = 0, lumaSum = 0;
   for (uint32_t y = 0; y < h; y++) {
     const uint16_t* row = px + y * w;
     for (uint32_t x = 0; x < w; x++) {
@@ -238,8 +267,11 @@ static bool render(ThumbSlot& t, int16_t size, uint16_t bg) {
       if ((int32_t)x > x1) x1 = x;
       if ((int32_t)y < y0) y0 = y;
       y1 = y;
+      lumaSum += luma565((uint16_t)(row[x] >> 8 | row[x] << 8));
+      lit++;
     }
   }
+  if (lit && lumaSum / lit < DARK_BELOW && luma565(bg) < (int)DARK_BELOW) liftDark(px, w * h, bgRaw, luma565(bg), lumaSum / lit);
   if (x1 < 0) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; }       // nothing found: whole image
 
   const float side = (float)std::max(x1 - x0 + 1, y1 - y0 + 1) * 1.08f + 2.0f;

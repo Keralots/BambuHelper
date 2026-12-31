@@ -238,6 +238,14 @@
 // WiFi runs on an ESP32-C6 next to the main chip (ESP-Hosted over SDIO).
 #define WIFI_VIA_COPROCESSOR  PANEL_IS_MIPI_DSI
 
+// The device downloads something and installs it itself: a release of this
+// firmware (ENABLE_OTA_AUTO), or the firmware of the WiFi chip.
+#if defined(ENABLE_OTA_AUTO) || WIFI_VIA_COPROCESSOR
+#define HAS_ONLINE_INSTALL  1
+#else
+#define HAS_ONLINE_INSTALL  0
+#endif
+
 // Backlight PWM input is inverted (low = full brightness).
 #if defined(BOARD_IS_WS_P4_7B)
 #define BACKLIGHT_ACTIVE_LOW  1

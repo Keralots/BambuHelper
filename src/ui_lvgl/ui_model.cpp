@@ -121,7 +121,9 @@ static void fillGauge(UiGauge& g, uint8_t type, const BambuState& s, uint8_t slo
     case GAUGE_CHAMBER_FAN:  fan(g, s.chamberFanPct, d.chamberFan, gaugeLabelOr(gaugeLabels.chamberFan, chamberFanDefaultLabel(s))); return;
     case GAUGE_EXHAUST_FAN:  fan(g, s.exhaustFanPct, d.exhaustFan, gaugeLabelOr(gaugeLabels.exhaustFan, "Exhaust")); return;
     case GAUGE_HEATBREAK:    fan(g, s.heatbreakFanPct, d.heatbreak, gaugeLabelOr(gaugeLabels.heatbreak, "HBreak")); return;
-    case GAUGE_PLATE:        // the picture has its own panel here
+    case GAUGE_PLATE:        // layers, unless the picture has no panel of its own
+      g.plate = true;
+      // fall through
     case GAUGE_LAYER:
       put(g, s.totalLayers ? (float)s.layerNum / s.totalLayers : 0, rgb888(d.layer.arc), rgb888(d.layer.label),
           rgb888(d.layer.value), gaugeLabelOr(gaugeLabels.layer, "Layer"));
@@ -337,6 +339,53 @@ static void donePart(UiModel& m, const BambuState& s, uint8_t slot) {
   if (kwh > 0 && n < sizeof(m.details)) snprintf(m.details + n, sizeof(m.details) - n, "%s%.2f kWh", n ? " \xC2\xB7 " : "", kwh);
 }
 
+// Every unit that dries, from the AMS cards already filled in.
+static void dryPart(UiModel& m, const BambuState& s) {
+  const time_t now = time(nullptr);
+  uint16_t first = UINT16_MAX;
+  for (int i = 0; i < m.amsCount; i++) {
+    const UiAms& a = m.ams[i];
+    if (!a.drying) continue;
+    UiDryUnit& u = m.dry[m.dryCount++];
+    strlcpy(u.title, a.title, sizeof(u.title));
+    duration(a.dryRemain, u.left, sizeof(u.left));
+    if (now >= (time_t)NTP_SYNCED_EPOCH) {
+      const time_t end = now + a.dryRemain * 60;
+      struct tm today, e;
+      localtime_r(&now, &today);
+      localtime_r(&end, &e);
+      char t[8];
+      clockText(end, t, sizeof(t));
+      snprintf(u.at, sizeof(u.at), "Ends %s%s%s", t, netSettings.use24h ? "" : e.tm_hour < 12 ? " AM" : " PM",
+               e.tm_yday != today.tm_yday ? " tomorrow" : "");
+    }
+    if (a.dryTemp > 0) snprintf(u.temp, sizeof(u.temp), "%.0f\xC2\xB0""C", a.dryTemp);
+    strlcpy(u.humidity, a.humidity, sizeof(u.humidity));
+    u.humidityColor = a.humidityColor;
+    const bool known = a.dryTotal && a.dryRemain <= a.dryTotal;
+    u.progress = known ? 1.0f - (float)a.dryRemain / a.dryTotal : -1;
+    if (known) {
+      char t[12];
+      if (a.dryTotal % 60) duration(a.dryTotal, t, sizeof(t));
+      else snprintf(t, sizeof(t), "%uh", a.dryTotal / 60);
+      snprintf(u.total, sizeof(u.total), "of %s", t);
+    }
+    if (a.dryRemain < first) {
+      first = a.dryRemain;
+      m.dryProgress = known ? u.progress : 0;
+    }
+  }
+  if (m.dryCount == 1) strlcpy(m.info, m.dry[0].at, sizeof(m.info));
+  m.infoColor = m.progressColor = m.stateColor = 0xFFB020;
+  strlcpy(m.state, "DRYING", sizeof(m.state));
+  char date[40];
+  wallClock(m.clock, sizeof(m.clock), m.ampm, sizeof(m.ampm), date, sizeof(date));
+  if (s.gcodeStateId == GCODE_PAUSE) snprintf(m.resting, sizeof(m.resting), "Paused at %u%%", s.progress);
+  else if (s.printing) snprintf(m.resting, sizeof(m.resting), "Printing %u%%", s.progress);
+  else strlcpy(m.resting, printerWasCanceled(s) ? "Print canceled" : s.gcodeStateId == GCODE_FAILED ? "Print failed"
+                        : s.gcodeStateId == GCODE_FINISH ? "Print complete" : "Printer idle", sizeof(m.resting));
+}
+
 void uiModelFill(UiModel& m, uint8_t slot, UiMode mode) {
   memset(&m, 0, sizeof(m));
   m.mode = mode;
@@ -370,7 +419,7 @@ void uiModelFill(UiModel& m, uint8_t slot, UiMode mode) {
   if (mode == UI_PRINT) {
     for (int i = 0; i < UI_GAUGES; i++) fillGauge(m.gauge[i], p.config.gaugeSlots[i], s, slot, m);
     infoLine(m, s);
-  } else {
+  } else if (mode != UI_DRY) {
     // The two tiles picked for these screens, and the chamber where it is known.
     const uint8_t* pick = p.config.idleSlots;
     fillGauge(m.gauge[3], pick[0], s, slot, m);
@@ -388,6 +437,7 @@ void uiModelFill(UiModel& m, uint8_t slot, UiMode mode) {
     }
   }
   if (s.ams.present) m.amsCount = fillAms(m.ams, s.ams);
+  if (mode == UI_DRY) dryPart(m, s);
   feeding(m, s.ams);
 
   m.layer = s.layerNum;
@@ -399,7 +449,7 @@ void uiModelFill(UiModel& m, uint8_t slot, UiMode mode) {
     m.doorColor = rgb888(s.doorOpen ? d.doorOpenColor : d.doorClosedColor);
   }
   static const char* const SPEED[5] = {"", "Silent", "Standard", "Sport", "Ludicrous"};
-  if (s.speedLevel < 5) strlcpy(m.speed, SPEED[s.speedLevel], sizeof(m.speed));
+  if (s.speedLevel < 5 && (mode != UI_DRY || s.printing)) strlcpy(m.speed, SPEED[s.speedLevel], sizeof(m.speed));
   m.speedColor = rgb888(speedLevelColor(s.speedLevel));
   m.rssi = s.wifiSignal;
 
@@ -416,8 +466,9 @@ void uiModelFill(UiModel& m, uint8_t slot, UiMode mode) {
 
   m.chartFirst = d.uiPanel == 1;
   m.easing = d.gaugeSmoothing;
-  m.shimmer = d.animatedBar && mode == UI_PRINT && s.printing;
-  m.gaugeShine = d.gaugeShine && mode == UI_PRINT && s.printing;
+  const bool busy = mode == UI_DRY || (mode == UI_PRINT && s.printing);
+  m.shimmer = d.animatedBar && busy;
+  m.gaugeShine = d.gaugeShine && busy;
   m.tempMax = d.nozzleScaleMax ? d.nozzleScaleMax : GAUGE_NOZZLE_SCALE_DEFAULT;
   m.historyColor[0] = rgb888(d.nozzle.arc);
   m.historyColor[1] = rgb888(d.bed.arc);
@@ -490,49 +541,6 @@ void uiClockFill(UiClock& m) {
     } else {
       restingState(s, p.state, sizeof(p.state), &p.stateColor);
     }
-  }
-}
-
-// --- Drying -----------------------------------------------------------------
-void uiDryingFill(UiDrying& m, uint8_t slot) {
-  memset(&m, 0, sizeof(m));
-  const DisplaySettings& d = dispSettings;
-  m.bg = rgb888(d.bgColor);
-  m.panel = over(0x93C8F3, m.bg, 11);
-  m.track = rgb888(d.trackColor);
-  m.text = rgb888(d.textColor);
-  m.dim = rgb888(d.textDimColor);
-  strlcpy(m.printer, printers[slot].config.name[0] ? printers[slot].config.name : "Printer", sizeof(m.printer));
-  utf8TrimPartial(m.printer);
-  m.printerColor = rgb888(d.printerNameColor);
-
-  UiAms ams[UI_AMS_UNITS] = {};
-  const int n = fillAms(ams, printers[slot].state.ams);
-  const time_t now = time(nullptr);
-  for (int i = 0; i < n; i++) {
-    const UiAms& a = ams[i];
-    if (!a.drying) continue;
-    UiDryUnit& u = m.unit[m.count++];
-    strlcpy(u.title, a.title, sizeof(u.title));
-    duration(a.dryRemain, u.left, sizeof(u.left));
-    if (now >= (time_t)NTP_SYNCED_EPOCH) {
-      const time_t end = now + a.dryRemain * 60;
-      struct tm today, e;
-      localtime_r(&now, &today);
-      localtime_r(&end, &e);
-      char t[8];
-      clockText(end, t, sizeof(t));
-      snprintf(u.at, sizeof(u.at), "Ends %s%s%s", t, netSettings.use24h ? "" : e.tm_hour < 12 ? " AM" : " PM",
-               e.tm_yday != today.tm_yday ? " tomorrow" : "");
-    }
-    if (a.dryTemp > 0) snprintf(u.temp, sizeof(u.temp), "%.0f \xC2\xB0""C", a.dryTemp);
-    if (a.humidity[0]) snprintf(u.humidity, sizeof(u.humidity), "Humidity %s", a.humidity);
-    u.humidityColor = a.humidityColor;
-    u.progress = a.dryTotal && a.dryRemain <= a.dryTotal ? 1.0f - (float)a.dryRemain / a.dryTotal : -1;
-    bool some = false;               // a split unit heats some of its slots only
-    for (const UiTray& t : a.tray) some |= t.drying;
-    for (int t = 0; t < a.trays; t++)
-      if (a.tray[t].present && (!some || a.tray[t].drying)) u.spool[u.spools++] = a.tray[t].color;
   }
 }
 

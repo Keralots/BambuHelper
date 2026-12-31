@@ -691,8 +691,11 @@ static uint8_t amsTrayGroups(JsonObject unit, uint8_t uid, const AmsUnit* prev) 
   return had > groups ? had : groups;
 }
 
-static void amsSetDryTime(AmsUnit& u, uint16_t dt) {
-  if (dt > 0 && (u.dryRemainMin == 0 || dt > u.dryTotalMin)) u.dryTotalMin = dt;
+// hours = what was set on the printer, 0 = not reported: then the longest time
+// seen stands in for it.
+static void amsSetDryTime(AmsUnit& u, uint16_t dt, int hours) {
+  if (dt > 0 && hours > 0 && hours <= 99 && hours * 60 >= dt) u.dryTotalMin = hours * 60;
+  else if (dt > 0 && (u.dryRemainMin == 0 || dt > u.dryTotalMin)) u.dryTotalMin = dt;
   if (dt == 0) u.dryTotalMin = 0;
   u.dryRemainMin = dt;
 }
@@ -1076,7 +1079,7 @@ static void parseMqttPayload(byte* payload, unsigned int length, BambuState& s,
                 if (g[i].zone == 0) { dg = i; break; }
               for (uint8_t i = 0; i < groups; i++)
                 if (i != dg) { g[i].dryRemainMin = 0; g[i].dryTotalMin = 0; }
-              if (dry >= 0) amsSetDryTime(g[dg], dry);
+              if (dry >= 0) amsSetDryTime(g[dg], dry, unit["dry_setting"]["dry_duration"] | 0);
               if (g[dg].dryRemainMin > 0) s.ams.anyDrying = true;
 
               s.ams.unitCount += groups;

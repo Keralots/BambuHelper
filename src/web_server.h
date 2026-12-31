@@ -2,6 +2,7 @@
 #define WEB_SERVER_H
 
 #include <esp_system.h>
+#include "config.h"
 
 void initWebServer();
 void handleWebServer();
@@ -11,7 +12,7 @@ const char* resetReasonText(esp_reset_reason_t r);
 // -1 = none.
 int otaUploadProgress();
 
-#ifdef ENABLE_OTA_AUTO
+#if HAS_ONLINE_INSTALL
 bool        isOtaAutoInProgress();
 int         getOtaAutoProgress();
 const char* getOtaAutoStatus();

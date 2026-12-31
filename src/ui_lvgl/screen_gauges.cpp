@@ -3,6 +3,8 @@
 #if HAS_UI_LVGL
 
 #include "screen_gauges.h"
+#include "screen_drying.h"
+#include "ring.h"
 #include "clock_face.h"
 #include <initializer_list>
 #include <math.h>
@@ -30,6 +32,7 @@ static const int GAUGE_R = 86, GAUGE_T = 14;
 static const int GAUGE_X[3] = {116, 318, 520};
 static const int GAUGE_Y[2] = {164, 366};
 static const int INFO_Y = 480, INFO_H = 60, INFO_W = 636;
+static const int TILE = 160, TILE_PAD = 6;      // plate preview in a gauge's place
 static const int COL_X = 640, COL_W = 368, COL_Y = 74, COL_H = 462, GAP = 8;
 static const int FOOT_Y = 548;
 
@@ -103,14 +106,17 @@ static int textW(const char* t, const lv_font_t* f) {
 
 // --- Objects ----------------------------------------------------------------
 struct GaugeUi {
-  lv_obj_t *arc, *value, *sub, *label;
-  lv_draw_buf_t* buf;               // the ring, drawn by paintRing()
-  uint32_t bg, track, color;
+  Ring ring;
+  lv_obj_t *value, *sub, *label;
   float cur, target;
-  int   deg;                        // filled part, 0..240
-  int   lightAt, light;             // 1/64 degree from the start; strength 0..255
 };
 struct AmsUi { lv_obj_t* panel; lv_obj_t *heat, *title, *humidity, *temp; lv_obj_t* card[UI_TRAYS]; };
+
+// The picture twice, each in a box that clips it: solid below the progress
+// line, faint above it.
+struct PlateUi { lv_obj_t *left, *done, *imgLeft, *imgDone; int x, y, side; uint32_t gen; };
+
+static const int UI_LIGHTS = UI_GAUGES + DRYING_RINGS;
 
 enum TopView : uint8_t { TOP_PLATE, TOP_CHART, TOP_VIEWS };
 
@@ -124,13 +130,15 @@ static struct {
   lv_obj_t *headline, *details;      // done
   lv_obj_t* column;                 // rebuilt when the AMS set changes
   AmsUi ams[UI_AMS_UNITS];
-  lv_obj_t *top, *plateBox, *plateDone, *plateLeft, *plateImgDone, *plateImgLeft, *layerNow, *layerOf, *plateFil;
+  lv_obj_t *top, *plateBox, *layerNow, *layerOf, *plateFil;
+  PlateUi  plateTop, plateTile;
+  lv_obj_t* tile;                   // instead of a gauge when the column has no top panel
   lv_obj_t *chartBox, *chart, *chartMax, *chartMid;
   lv_chart_series_t* series[3];
   lv_obj_t *foot, *filDot, *filament, *layer, *powerIcon, *power, *door, *speed, *rssiIcon, *rssi;
   lv_obj_t *alert, *alertText, *alertCode;   // over the foot while an error is active
   lv_image_dsc_t plate;
-  uint32_t signature, plateGen, historyGen;
+  uint32_t signature, historyGen;
   bool     built, viewPicked, chartFirst;
   char     jobSeen[128];            // a tap on the panel lasts for one job
   TopView  view;
@@ -140,6 +148,8 @@ static struct {
   bool     shimmer, gaugeShine;
   lv_draw_buf_t* shineBuf;
   uint32_t sweepAt;                 // start of the current sweep
+  uint32_t sweepRest;               // pause after it
+  uint32_t lightAt[UI_LIGHTS];      // when each ring gets its light in this sweep
 } ui;
 
 // --- Right column layout ----------------------------------------------------
@@ -161,9 +171,16 @@ static Column columnFor(const UiModel& m) {
   return c;
 }
 
+// The gauge that shows the picture, -1 = none: only without the top panel.
+static int plateGauge(const UiModel& m) {
+  if (columnFor(m).topH > 0) return -1;
+  for (int i = 0; i < UI_GAUGES; i++) if (m.gauge[i].used && m.gauge[i].plate) return i;
+  return -1;
+}
+
 int16_t gaugesPlateSize(const UiModel& m) {
   const int h = columnFor(m).topH;
-  if (h <= 0) return 0;
+  if (h <= 0) return plateGauge(m) >= 0 ? TILE : 0;
   return (int16_t)(h - 20 > 300 ? 300 : h - 20);
 }
 
@@ -258,6 +275,8 @@ static void updateCard(lv_obj_t* card, const UiTray& t, int number, bool active,
 }
 
 static void updateAms(AmsUi& a, const UiAms& u, const UiModel& m) {
+  const int frame = m.mode == UI_DRY && u.drying ? 2 : 0;
+  if (lv_obj_get_style_outline_width(a.panel, LV_PART_MAIN) != frame) lv_obj_set_style_outline_width(a.panel, frame, 0);
   const char* title = u.title;
   char dry[56];
   if (u.drying) {
@@ -284,6 +303,8 @@ static void makeAms(AmsUi& a, const UiAms& u, int x, int y, int w, int h, const 
   a.panel = box(ui.column, x, y, w, h);
   lv_obj_set_style_radius(a.panel, 14, 0);
   fill(a.panel, m.panel);
+  lv_obj_set_style_outline_color(a.panel, rgb(HEAT), 0);
+  lv_obj_set_style_outline_pad(a.panel, -2, 0);    // inside: the column would clip it
   const int head = h >= 200 ? 38 : h >= 90 ? 30 : 25;
   lv_obj_t* row = box(a.panel, 12, head - 26, w - 24, 22);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
@@ -311,6 +332,42 @@ static void makeAms(AmsUi& a, const UiAms& u, int x, int y, int w, int h, const 
   for (int i = 0; i < n; i++) a.card[i] = makeCard(a.panel, 12 + i * (cardW + GAP), head, cardW, h - head - 10);
 }
 
+// --- Plate preview ----------------------------------------------------------
+static void makePlate(PlateUi& p, lv_obj_t* parent, int x, int y, int side) {
+  p = {};
+  p.x = x; p.y = y; p.side = side;
+  p.left = box(parent, x, y, side, side);
+  p.imgLeft = lv_image_create(p.left);
+  lv_obj_set_style_image_opa(p.imgLeft, LV_OPA_20, 0);
+  p.done = box(parent, x, y, side, side);
+  p.imgDone = lv_image_create(p.done);
+}
+
+// False = no picture of this size in the model.
+static bool updatePlate(PlateUi& p, const UiModel& m, const uint16_t* plate, float progress) {
+  const bool have = plate && m.plateGen && m.plateSize == p.side;
+  if (have && m.plateGen != p.gen) {
+    ui.plate = {};
+    ui.plate.header.magic = LV_IMAGE_HEADER_MAGIC;
+    ui.plate.header.cf = LV_COLOR_FORMAT_RGB565;
+    ui.plate.header.w = ui.plate.header.h = (uint32_t)p.side;
+    ui.plate.header.stride = (uint32_t)p.side * 2;
+    ui.plate.data_size = (uint32_t)p.side * p.side * 2;
+    ui.plate.data = (const uint8_t*)plate;
+    lv_image_set_src(p.imgDone, &ui.plate);
+    lv_image_set_src(p.imgLeft, &ui.plate);
+    lv_obj_invalidate(p.done);
+    lv_obj_invalidate(p.left);
+  }
+  p.gen = have ? m.plateGen : 0;
+  const int cut = p.side - (int)(p.side * progress + 0.5f);
+  lv_obj_set_size(p.left, p.side, cut);
+  lv_obj_set_pos(p.done, p.x, p.y + cut);
+  lv_obj_set_size(p.done, p.side, p.side - cut);
+  lv_obj_set_pos(p.imgDone, 0, -cut);
+  return have;
+}
+
 // --- Top panel: plate preview / temperature chart ---------------------------
 static void showTopView() {
   if (!ui.top) return;
@@ -320,7 +377,7 @@ static void showTopView() {
 
 static void topTapped(lv_event_t*) {
   ui.view = (TopView)((ui.view + 1) % TOP_VIEWS);
-  if (ui.view == TOP_PLATE && !ui.plateGen) ui.view = TOP_CHART;   // nothing to preview
+  if (ui.view == TOP_PLATE && !ui.plateTop.gen) ui.view = TOP_CHART;   // nothing to preview
   ui.viewPicked = true;
   showTopView();
 }
@@ -343,17 +400,11 @@ static void makeTop(int h, const UiModel& m) {
   lv_obj_add_flag(ui.top, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(ui.top, topTapped, LV_EVENT_CLICKED, nullptr);
 
-  // The picture twice, each in a box that clips it: solid below the progress
-  // line, faint above it.
   const int side = gaugesPlateSize(m);
   const bool stacked = h > 330;       // room for the numbers under the picture
   const int px = stacked ? (COL_W - side) / 2 : 12, py = 10;
   ui.plateBox = box(ui.top, 0, 0, COL_W, h);
-  ui.plateLeft = box(ui.plateBox, px, py, side, side);
-  ui.plateImgLeft = lv_image_create(ui.plateLeft);
-  lv_obj_set_style_image_opa(ui.plateImgLeft, LV_OPA_20, 0);
-  ui.plateDone = box(ui.plateBox, px, py, side, side);
-  ui.plateImgDone = lv_image_create(ui.plateDone);
+  makePlate(ui.plateTop, ui.plateBox, px, py, side);
 
   lv_obj_t* nums = box(ui.plateBox, stacked ? 24 : px + side + 14, stacked ? py + side + 14 : 0,
                        stacked ? COL_W - 48 : COL_W - px - side - 26, stacked ? h - side - 30 : h);
@@ -409,21 +460,7 @@ static void makeTop(int h, const UiModel& m) {
 
 static void updateTop(const UiModel& m, const uint16_t* plate) {
   if (!ui.top) return;
-  const int side = gaugesPlateSize(m);
-  const bool have = plate && m.plateGen && m.plateSize == side;
-  if (have && m.plateGen != ui.plateGen) {
-    ui.plate = {};
-    ui.plate.header.magic = LV_IMAGE_HEADER_MAGIC;
-    ui.plate.header.cf = LV_COLOR_FORMAT_RGB565;
-    ui.plate.header.w = ui.plate.header.h = (uint32_t)side;
-    ui.plate.header.stride = (uint32_t)side * 2;
-    ui.plate.data_size = (uint32_t)side * side * 2;
-    ui.plate.data = (const uint8_t*)plate;
-    lv_image_set_src(ui.plateImgDone, &ui.plate);
-    lv_image_set_src(ui.plateImgLeft, &ui.plate);
-    lv_obj_invalidate(ui.top);
-  }
-  ui.plateGen = have ? m.plateGen : 0;
+  const bool have = updatePlate(ui.plateTop, m, plate, m.progress);
   // Preview while there is a picture, chart otherwise, until someone taps.
   if (m.chartFirst != ui.chartFirst || strcmp(m.job, ui.jobSeen)) {
     ui.chartFirst = m.chartFirst;
@@ -434,12 +471,6 @@ static void updateTop(const UiModel& m, const uint16_t* plate) {
     ui.view = have && !m.chartFirst ? TOP_PLATE : TOP_CHART;
   }
   showTopView();       // also after a rebuild, which leaves both views visible
-  const int px = lv_obj_get_style_x(ui.plateLeft, LV_PART_MAIN), py = 10;
-  const int cut = side - (int)(side * m.progress + 0.5f);
-  lv_obj_set_size(ui.plateLeft, side, cut);
-  lv_obj_set_pos(ui.plateDone, px, py + cut);
-  lv_obj_set_size(ui.plateDone, side, side - cut);
-  lv_obj_set_pos(ui.plateImgDone, 0, -cut);
   char b[24];
   snprintf(b, sizeof(b), "%u", m.layer);
   setText(ui.layerNow, b, m.text);
@@ -462,7 +493,7 @@ static void buildColumn(const UiModel& m) {
   lv_obj_clean(ui.column);
   ui.top = nullptr;
   ui.historyGen = 0;
-  ui.plateGen = 0;
+  ui.plateTop = {};
   memset(ui.ams, 0, sizeof(ui.ams));
   const Column c = columnFor(m);
   ui.topH = (int16_t)c.topH;
@@ -487,123 +518,8 @@ static void buildColumn(const UiModel& m) {
 }
 
 // --- Gauges -----------------------------------------------------------------
-// The ring is a picture of our own: a table lists its pixels by angle, so a step
-// of the fill or of the light repaints a few degrees instead of whole arcs.
-static const int RING_SPILL = 11, RING_CX = GAUGE_R + RING_SPILL + 1;
-static const int RING_W = 2 * RING_CX, RING_H = RING_CX + 60;
-static const int RING_A0 = -20, RING_A1 = 260, LIGHT_HALF = 30;   // degrees from the start of the scale
-struct RingPx { uint16_t x, y; int16_t angle; uint8_t cover, spill; };   // angle in 1/64 degree
-static RingPx*  s_ring;
-static uint16_t s_ringAt[RING_A1 - RING_A0 + 1];
-static uint8_t  s_bell[LIGHT_HALF * 4 + 1];
-
-static bool ringBuild() {
-  if (s_ring) return true;
-  for (int i = 0; i <= LIGHT_HALF * 4; i++) {
-    const float c = cosf(i * (float)M_PI / (LIGHT_HALF * 8));
-    s_bell[i] = (uint8_t)(255 * c * c * c + 0.5f);
-  }
-  for (int pass = 0; pass < 2; pass++) {
-    static uint16_t fillAt[RING_A1 - RING_A0];
-    for (int y = 0; y < RING_H; y++) for (int x = 0; x < RING_W; x++) {
-      const float dx = x + 0.5f - RING_CX, dy = y + 0.5f - RING_CX, r = sqrtf(dx * dx + dy * dy);
-      const float out = r > GAUGE_R ? r - GAUGE_R : GAUGE_R - GAUGE_T - r;      // > 0 outside of the ring
-      if (out >= RING_SPILL) continue;
-      float a = atan2f(dy, dx) * 180 / (float)M_PI - 150;
-      if (a < -60) a += 360;
-      if (a < RING_A0 || a >= RING_A1) continue;
-      const int d = (int)floorf(a) - RING_A0;
-      if (!pass) { s_ringAt[d + 1]++; continue; }
-      const float cover = 0.5f - out, v = out > 0 ? 1 - out / RING_SPILL : 1;
-      s_ring[fillAt[d]++] = {(uint16_t)x, (uint16_t)y, (int16_t)(a * 64),
-                             (uint8_t)(255 * (cover < 0 ? 0 : cover > 1 ? 1 : cover)), (uint8_t)(255 * v * v)};
-    }
-    if (pass) break;
-    for (int d = 0; d < RING_A1 - RING_A0; d++) { s_ringAt[d + 1] += s_ringAt[d]; fillAt[d] = s_ringAt[d]; }
-    s_ring = (RingPx*)lv_malloc(s_ringAt[RING_A1 - RING_A0] * sizeof(RingPx));
-    if (!s_ring) { memset(s_ringAt, 0, sizeof(s_ringAt)); return false; }
-  }
-  return true;
-}
-
-static inline uint32_t blendRgb(uint32_t a, uint32_t b, uint32_t t) {   // t = 0..255
-  t += t >> 7;
-  const uint32_t rb = ((a & 0xFF00FF) * (256 - t) + (b & 0xFF00FF) * t) >> 8 & 0xFF00FF;
-  return rb | (((a & 0x00FF00) * (256 - t) + (b & 0x00FF00) * t) >> 8 & 0x00FF00);
-}
-// How far 1/64 degrees reach over a pixel's edge, 0..255 (1.4 px per degree).
-static inline uint32_t over(int d) { const int v = 128 + d * 11 / 2; return v < 0 ? 0 : v > 255 ? 255 : v; }
-
-// Repaints the ring from degree `from` to `to`.
-static void paintRing(GaugeUi& g, int from, int to) {
-  if (!g.buf) return;
-  if (from < RING_A0) from = RING_A0;
-  if (to > RING_A1) to = RING_A1;
-  if (from >= to) return;
-  int x0 = RING_W, y0 = RING_H, x1 = -1, y1 = -1;
-  const int end = g.deg * 64;
-  uint8_t* const base = g.buf->data;
-  const uint32_t stride = g.buf->header.stride;
-  for (const RingPx *p = s_ring + s_ringAt[from - RING_A0], *e = s_ring + s_ringAt[to - RING_A0]; p < e; p++) {
-    // Only pixels next to an end of the scale or of the fill need the soft edge.
-    const int a = p->angle;
-    const uint32_t inScale = a > 64 && a < 240 * 64 - 64 ? 255 : (over(a) * over(240 * 64 - a)) >> 8;
-    const uint32_t filled = a > 64 && a < end - 64 ? 255 : g.deg > 0 ? (over(end - a) * over(a)) >> 8 : 0;
-    uint32_t light = 0;
-    if (g.light && filled) {
-      const int d = abs(a - g.lightAt) >> 4;
-      if (d <= LIGHT_HALF * 4) light = (s_bell[d] * g.light * filled) >> 16;
-    }
-    uint32_t c = g.bg;
-    if (light && p->cover < 255) c = blendRgb(c, g.color, light * p->spill * 110 >> 16);
-    if (p->cover) {
-      uint32_t ring = filled == 255 ? g.color : filled ? blendRgb(g.track, g.color, filled) : g.track;
-      if (light) ring = blendRgb(ring, 0xFFFFFF, light * 190 >> 8);
-      const uint32_t cover = p->cover * inScale / 255;
-      c = cover == 255 ? ring : blendRgb(c, ring, cover);
-    }
-    ((uint16_t*)(base + p->y * stride))[p->x] = (c >> 8 & 0xF800) | (c >> 5 & 0x07E0) | (c >> 3 & 0x1F);
-    if (p->x < x0) x0 = p->x;
-    if (p->x > x1) x1 = p->x;
-    if (p->y < y0) y0 = p->y;
-    if (p->y > y1) y1 = p->y;
-  }
-  lv_area_t at;
-  lv_obj_get_coords(g.arc, &at);
-  const lv_area_t dirty = {at.x1 + x0, at.y1 + y0, at.x1 + x1, at.y1 + y1};
-  if (x1 >= 0) lv_obj_invalidate_area(g.arc, &dirty);
-}
-
-static void setRingColors(GaugeUi& g, uint32_t bg, uint32_t track, uint32_t color) {
-  if (!g.buf || (g.bg == bg && g.track == track && g.color == color)) return;
-  if (g.bg != bg || lv_image_get_src(g.arc) == nullptr) {
-    const uint16_t c = (bg >> 8 & 0xF800) | (bg >> 5 & 0x07E0) | (bg >> 3 & 0x1F);
-    for (int y = 0; y < RING_H; y++) {
-      uint16_t* row = (uint16_t*)(g.buf->data + y * g.buf->header.stride);
-      for (int x = 0; x < RING_W; x++) row[x] = c;
-    }
-  }
-  g.bg = bg; g.track = track; g.color = color;
-  if (!lv_image_get_src(g.arc)) lv_image_set_src(g.arc, g.buf);
-  paintRing(g, RING_A0, RING_A1);
-}
-
-// Moves the light; strength 0 takes it away.
-static void setLight(GaugeUi& g, int at, int strength) {
-  if (!g.light && !strength) return;
-  int from = 999, to = -999;
-  auto add = [&](int a) { from = LV_MIN(from, a / 64 - LIGHT_HALF - 1); to = LV_MAX(to, a / 64 + LIGHT_HALF + 2); };
-  if (g.light) add(g.lightAt);
-  if (strength) add(at);
-  g.lightAt = at; g.light = strength;
-  paintRing(g, from, LV_MIN(to, g.deg + 2));
-}
-
 static void makeGauge(GaugeUi& g, int cx, int cy) {
-  g.arc = lv_image_create(ui.screen);
-  lv_obj_set_pos(g.arc, cx - RING_CX, cy - RING_CX);
-  if (ringBuild()) g.buf = lv_draw_buf_create(RING_W, RING_H, LV_COLOR_FORMAT_RGB565, 0);
-  g.bg = g.track = g.color = 0xFF000000;         // no colours yet
+  ringCreate(g.ring, ui.screen, cx, cy, GAUGE_R, GAUGE_T);
   const struct { lv_obj_t** l; const lv_font_t* f; int w; } LABELS[] = {
     {&g.value, &ui_font_54, 2 * (GAUGE_R - GAUGE_T) + 4}, {&g.sub, &ui_font_22, 120}, {&g.label, &ui_font_22, 2 * GAUGE_R + 20}};
   for (const auto& d : LABELS) {
@@ -614,24 +530,18 @@ static void makeGauge(GaugeUi& g, int cx, int cy) {
   }
   lv_obj_set_pos(g.label, cx - GAUGE_R - 10, cy + GAUGE_R - 27);
   lv_obj_set_pos(g.sub, cx - 60, cy + 21);
-  g.deg = -1;
 }
 
-static void setArc(GaugeUi& g) {
-  const int deg = (int)(g.cur * 240 + 0.5f);
-  if (deg == g.deg) return;
-  const int was = g.deg < 0 ? 0 : g.deg;
-  g.deg = deg;
-  paintRing(g, LV_MIN(was, deg) - 2, LV_MAX(was, deg) + 2);
-}
+static void setArc(GaugeUi& g) { ringSet(g.ring, (int)(g.cur * 240 + 0.5f)); }
 
-static void updateGauge(GaugeUi& g, const UiGauge& d, int i, const UiModel& m) {
-  show(g.arc, d.used);
-  show(g.value, d.used);
-  show(g.sub, d.used && d.sub[0]);
-  show(g.label, d.used);
+static void updateGauge(GaugeUi& g, const UiGauge& d, int i, const UiModel& m, bool covered) {
+  const bool on = d.used && !covered;
+  show(g.ring.img, on);
+  show(g.value, on);
+  show(g.sub, on && d.sub[0]);
+  show(g.label, on);
   if (!d.used) return;
-  setRingColors(g, m.bg, m.track, d.arc);
+  ringColors(g.ring, m.bg, m.track, d.arc);
   const lv_font_t* f = &ui_font_54;
   if (textW(d.value, f) > 2 * (GAUGE_R - GAUGE_T) - 2) f = &ui_font_44;
   if (textW(d.value, f) > 2 * (GAUGE_R - GAUGE_T) - 2) f = &ui_font_32;
@@ -655,7 +565,7 @@ static void easeTimer(lv_timer_t*) {
     else cur += d * k;
   };
   for (GaugeUi& g : ui.gauge) {
-    if (!g.arc || g.cur == g.target) continue;
+    if (g.cur == g.target) continue;
     step(g.cur, g.target);
     setArc(g);
   }
@@ -692,9 +602,29 @@ static lv_opa_t shineOpa(float p) {
   return (lv_opa_t)(255 * (p < 0.15f ? p / 0.15f : p > 0.75f ? (1.0f - p) / 0.25f : 1.0f));
 }
 
-// One light after the other: the bar, then the gauges in reading order.
+// Every ring that can carry a light: the gauges, then the drying units.
+static Ring& lightRing(int i) { return i < UI_GAUGES ? ui.gauge[i].ring : dryingRing(i - UI_GAUGES); }
+static bool ringLit(const Ring& r) { return ui.gaugeShine && r.buf && r.deg >= 25 && lv_obj_is_visible(r.img); }
+
+// Every sweep gets a new gauge order, uneven gaps and its own pause.
+static void planSweep() {
+  int order[UI_LIGHTS];
+  for (int i = 0; i < UI_LIGHTS; i++) order[i] = i;
+  for (int i = UI_LIGHTS - 1; i > 0; i--) {
+    const int j = (int)lv_rand(0, i), o = order[i];
+    order[i] = order[j]; order[j] = o;
+  }
+  uint32_t at = lv_rand(100, 700);
+  for (int i : order) {
+    ui.lightAt[i] = at;
+    at += ringLit(lightRing(i)) ? lv_rand(80, 520) : 40;   // it may light up during the sweep
+  }
+  ui.sweepRest = lv_rand(900, 2200);
+  ui.sweepAt = lv_tick_get();
+}
+
+// The light on the bar, and one on each gauge at its planned time.
 static void shimmerTimer(lv_timer_t*) {
-  constexpr uint32_t REST_MS = 1500, GAUGES_AT = 350, GAUGE_STEP = 230;
   if (!ui.shineBuf || lv_obj_get_screen(ui.bar) != lv_screen_active()) return;
   const uint32_t t = lv_tick_elaps(ui.sweepAt);
   // Position 0..1 with a soft start and stop, -1 outside of the run.
@@ -710,15 +640,15 @@ static void shimmerTimer(lv_timer_t*) {
     lv_obj_set_x(ui.shine, (int)(p * filled) - SHINE_W / 2);
     lv_obj_set_style_image_opa(ui.shine, shineOpa(p), 0);
   }
-  for (int i = 0; i < UI_GAUGES; i++) {
-    GaugeUi& g = ui.gauge[i];
-    const uint32_t start = GAUGES_AT + i * GAUGE_STEP, len = 500 + g.deg * 4;
-    const bool lit = ui.gaugeShine && g.buf && g.deg >= 25 && !lv_obj_has_flag(g.arc, LV_OBJ_FLAG_HIDDEN);
+  for (int i = 0; i < UI_LIGHTS; i++) {
+    Ring& g = lightRing(i);
+    const uint32_t start = ui.lightAt[i], len = 500 + g.deg * 4;
+    const bool lit = ringLit(g);
     const float q = lit ? at(start, len) : -1;
     if (lit && start + len > end) end = start + len;
-    setLight(g, q < 0 ? 0 : (int)(q * g.deg * 64), q < 0 ? 0 : shineOpa(q));
+    ringLight(g, q < 0 ? 0 : (int)(q * g.deg * 64), q < 0 ? 0 : shineOpa(q));
   }
-  if (t >= end + REST_MS) ui.sweepAt = lv_tick_get();
+  if (t >= end + ui.sweepRest) planSweep();
 }
 
 // --- Screen -----------------------------------------------------------------
@@ -767,6 +697,10 @@ lv_obj_t* gaugesCreate(GaugesTapCb onName) {
   ui.state = text(st, &ui_font_22b);
 
   for (int i = 0; i < UI_GAUGES; i++) makeGauge(ui.gauge[i], GAUGE_X[i % 3], GAUGE_Y[i / 3]);
+  ui.tile = box(ui.screen, 0, 0, TILE + 2 * TILE_PAD, TILE + 2 * TILE_PAD);
+  lv_obj_set_style_radius(ui.tile, 14, 0);
+  makePlate(ui.plateTile, ui.tile, TILE_PAD, TILE_PAD, TILE);
+  show(ui.tile, false);
   ui.info = text(ui.screen, &ui_font_44);
   lv_obj_set_pos(ui.info, 0, INFO_Y);
   lv_obj_set_size(ui.info, INFO_W, INFO_H);
@@ -790,6 +724,7 @@ lv_obj_t* gaugesCreate(GaugesTapCb onName) {
     lv_obj_set_style_text_align(*d.l, LV_TEXT_ALIGN_CENTER, 0);
   }
 
+  dryingCreate(ui.screen, 24, COL_Y, 592, COL_H);
   ui.column = box(ui.screen, COL_X, COL_Y, COL_W, COL_H);
 
   ui.foot = box(ui.screen, 0, FOOT_Y, W, H - FOOT_Y);
@@ -846,9 +781,12 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
 
   if (!lv_color_eq(lv_obj_get_style_bg_color(ui.barFill, LV_PART_MAIN), rgb(m.progressColor)) || first)
     { fill(ui.barFill, m.progressColor); paintShine(m.progressColor); }
-  ui.barTarget = m.progress;
+  const bool dry = m.mode == UI_DRY;
+  ui.barTarget = dry ? m.dryProgress : m.progress;
   setText(ui.name, m.printer, m.printerColor);
-  setText(ui.job, m.job, mix(m.text, m.bg, 87));
+  char head[16];
+  snprintf(head, sizeof(head), m.ampm[0] ? "%s %s" : "%s", m.clock, m.ampm);
+  setText(ui.job, dry ? head : m.job, mix(m.text, m.bg, 87));
   setText(ui.state, m.state, m.stateColor);
   fill(ui.dot, m.stateColor);
   for (int i = 0; i < 4; i++) {
@@ -858,22 +796,33 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
   }
   show(ui.pages, m.printerCount > 1);
 
-  for (int i = 0; i < UI_GAUGES; i++) updateGauge(ui.gauge[i], m.gauge[i], i, m);
+  // Panel and tile never show together, so one picture buffer is enough.
+  const int at = plateGauge(m);
+  const bool tile = at >= 0 && updatePlate(ui.plateTile, m, plate, 1);   // always the whole picture
+  if (at < 0) ui.plateTile.gen = 0;
+  show(ui.tile, tile);
+  for (int i = 0; i < UI_GAUGES; i++) updateGauge(ui.gauge[i], m.gauge[i], i, m, tile && i == at);
   // Two gauges below the clock (no chamber sensor) sit centred under it.
   const bool two = m.mode != UI_PRINT && m.gauge[3].used && m.gauge[4].used && !m.gauge[5].used;
   const int shift = two ? (GAUGE_X[1] - GAUGE_X[0]) / 2 : 0;
   for (int i = 3; i < 5; i++)
-    for (lv_obj_t* o : {ui.gauge[i].arc, ui.gauge[i].value, ui.gauge[i].sub, ui.gauge[i].label})
+    for (lv_obj_t* o : {ui.gauge[i].ring.img, ui.gauge[i].value, ui.gauge[i].sub, ui.gauge[i].label})
       if (lv_obj_get_style_translate_x(o, LV_PART_MAIN) != shift) lv_obj_set_style_translate_x(o, shift, 0);
+  if (tile) {
+    fill(ui.tile, m.panel);
+    place(ui.tile, LV_ALIGN_DEFAULT, GAUGE_X[at % 3] - TILE / 2 - TILE_PAD + (at == 3 || at == 4 ? shift : 0),
+          GAUGE_Y[at / 3] - TILE / 2 - TILE_PAD);
+  }
   if (first) {   // no sweep from zero on the first frame
     for (GaugeUi& g : ui.gauge) { g.cur = g.target; setArc(g); }
     ui.barCur = ui.barTarget;
     lv_obj_set_width(ui.barFill, (int)(W * ui.barCur + 0.5f));
   }
   setText(ui.info, m.info, m.infoColor);
-  clockFaceSet(ui.face, m.clock, m.text);
+  clockFaceSet(ui.face, dry ? "" : m.clock, m.text);
   setText(ui.ampm, m.ampm, m.dim);
-  show(ui.ampm, m.ampm[0]);
+  show(ui.ampm, m.ampm[0] && !dry);
+  dryingUpdate(m);
   setText(ui.date, m.date, m.dim);
   setText(ui.headline, m.headline, m.headlineColor);
   setText(ui.details, m.details, m.dim);
@@ -893,8 +842,8 @@ void gaugesUpdate(const UiModel& m, const uint16_t* plate) {
   fill(ui.filDot, m.filamentColor);
   setText(ui.filament, m.filament, m.text);
   snprintf(b, sizeof(b), "L%u/%u", m.layer, m.layers);
-  setText(ui.layer, b, m.text);
-  show(lv_obj_get_parent(ui.layer), m.mode == UI_PRINT);
+  setText(ui.layer, dry ? m.resting : b, m.text);
+  show(lv_obj_get_parent(ui.layer), m.mode == UI_PRINT || dry);
   show(lv_obj_get_parent(ui.power), m.power[0]);
   setText(ui.powerIcon, LV_SYMBOL_CHARGE, 0xFFD400);
   setText(ui.power, m.power, m.text);

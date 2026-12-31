@@ -1865,9 +1865,9 @@ function startOta(){
 // false so we never reload. A 3s AbortController makes a hang count as offline
 // quickly; no-store + a cache-buster stop the browser serving a cached 200. We
 // reload only after seeing the device drop AND return, never into the old fw.
-function waitForReboot(st){
+function waitForReboot(st, offline){
   st.textContent = 'Waiting for device to restart...';
-  var wentOffline = false, elapsed = 0;
+  var wentOffline = !!offline, elapsed = 0;
   (function poll(){
     if (elapsed >= 90){ st.textContent = 'Reboot timeout - please refresh manually.'; return; }
     var ctrl = new AbortController();
@@ -2051,6 +2051,47 @@ function pollOtaStatus(){
 
 
 
+/* ============ WiFi chip firmware (boards with an ESP32-C6 beside the main chip) ============ */
+function initWifiChip(){
+  if (!document.getElementById('wifiChipCard')) return;
+  fetch('/wifichip').then(function(r){return r.json();}).then(function(d){
+    var same = d.installed === d.expected, st = document.getElementById('wcStatus');
+    document.getElementById('wcInstalled').textContent = d.installed === '0.0.0' ? 'unknown (old)' : d.installed;
+    document.getElementById('wcExpected').textContent = d.expected;
+    document.getElementById('wcBtn').style.display = same ? 'none' : '';
+    st.style.color = same ? 'var(--success)' : 'var(--warn)';
+    st.textContent = same ? 'Up to date.' : 'The versions differ.';
+  }).catch(function(e){console.warn('wifi chip:',e);});
+}
+function wifiChipUpdate(){
+  if (!confirm('Update the WiFi chip? Keep the power on until the device has restarted.')) return;
+  var btn = document.getElementById('wcBtn'), st = document.getElementById('wcStatus'), pct = 0, misses = 0;
+  function fail(t){ btn.disabled = false; st.style.color = 'var(--danger)'; st.textContent = t; }
+  function poll(){
+    var ctrl = new AbortController(), to = setTimeout(function(){ ctrl.abort(); }, 3000);
+    fetch('/ota/status',{signal:ctrl.signal}).then(function(r){return r.json();}).then(function(s){
+      clearTimeout(to); misses = 0;
+      if (s.status === 'done') return waitForReboot(st);
+      if (s.status && s.status.indexOf('failed') === 0) return fail(s.status);
+      if (!s.inProgress) return location.reload();   // it restarted between two questions
+      pct = s.progress || 0;
+      st.textContent = 'Updating the WiFi chip (' + pct + '%)';
+      setTimeout(poll, 1000);
+    }).catch(function(){
+      clearTimeout(to);
+      // The chip that carries this connection restarts: silence near the end is normal.
+      if (++misses < (pct >= 90 ? 3 : 20)) return setTimeout(poll, 1000);
+      if (pct >= 90) waitForReboot(st, true);
+      else fail('Lost contact with the device. Reload this page to see how it went.');
+    });
+  }
+  btn.disabled = true; st.style.color = 'var(--info)'; st.textContent = 'Starting...';
+  fetch('/wifichip/update',{method:'POST'}).then(function(r){return r.json();}).then(function(d){
+    if (d.error) throw new Error(d.error);
+    poll();
+  }).catch(function(e){ fail('Error: ' + e.message); });
+}
+
 /* ============ Reboot / factory reset ============ */
 function rebootDevice(){
   if (!confirm('Reboot device? Settings are preserved.')) return;
@@ -2203,6 +2244,7 @@ applyThemeMode(document.documentElement.getAttribute('data-theme') || 'dark');
   setTimeout(function(){ selectPowerTab(0); }, 140);
   refreshHwInfo();
   initRollback();
+  initWifiChip();
   secLoad();
   refreshTopStatusDots();
   setInterval(refreshTopStatusDots, 5000);
