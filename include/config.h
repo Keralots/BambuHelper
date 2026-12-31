@@ -310,7 +310,7 @@
 // region. Enabled per board once its orientation is verified on the touch test
 // screen; every other board keeps the whole-screen gestures.
 #if defined(BOARD_IS_WS200) || defined(BOARD_IS_WS154) || defined(BOARD_IS_JC3248W535) || \
-    defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_M5_STOPWATCH)
+    defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_M5_STOPWATCH) || defined(BOARD_IS_VIEWE350)
 #define HAS_TOUCH_ZONES  1
 #else
 #define HAS_TOUCH_ZONES  0
