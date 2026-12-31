@@ -21,6 +21,8 @@ Usage:
     python merge_bins.py --board viewe_knob_150 # build VIEWE 1.5 knob firmware
     python merge_bins.py --board viewe_lcd_350 # build VIEWE 3.5 firmware
     python merge_bins.py --board ws_p4_7b  # build Waveshare 7" ESP32-P4 firmware
+    python merge_bins.py --board viewe_p4_7 # build VIEWE 7" ESP32-P4 firmware
+    python merge_bins.py --board viewe_s31_43 # build VIEWE 4.3" ESP32-S31 firmware
     python merge_bins.py --board m5_stopwatch  # build M5Stack StopWatch firmware (community)
     python merge_bins.py --board fysetc_c3_128 # build FYSETC C3 1.28 round firmware (community)
     python merge_bins.py --board jc3248w535 # build Guition JC3248W535 firmware
@@ -162,6 +164,20 @@ BOARDS = {
         'build_env': 'ws_p4_7b',
         'board_id': 'ws_p4_7b',
     },
+    'viewe_p4_7': {
+        'bootloader_offset': 0x2000,    # ESP32-P4
+        'partitions_offset': 0x8000,
+        'firmware_offset': 0x10000,
+        'build_env': 'viewe_p4_7',
+        'board_id': 'viewe_p4_7',
+    },
+    'viewe_s31_43': {
+        'bootloader_offset': 0x2000,    # ESP32-S31
+        'partitions_offset': 0x8000,
+        'firmware_offset': 0x10000,
+        'build_env': 'viewe_s31_43',
+        'board_id': 'viewe_s31_43',
+    },
     'ws_amoled_175': {                   # community
         'bootloader_offset': 0x0,       # ESP32-S3 starts at 0x0
         'partitions_offset': 0x8000,
@@ -273,6 +289,8 @@ BOARD_ALIASES = {
     'ws28c': 'ws_lcd_28c',
     'ws_lcd_28c': 'ws_lcd_28c',
     'ws_p4_7b': 'ws_p4_7b',
+    'viewe_p4_7': 'viewe_p4_7',
+    'viewe_s31_43': 'viewe_s31_43',
     'amoled175': 'ws_amoled_175',
     'ws_amoled_175': 'ws_amoled_175',
     'viewe_knob_150': 'viewe_knob_150',
@@ -426,6 +444,9 @@ def merge_binaries(out_dir, out_path, board):
 
         # Pad to partitions offset
         current = bl_offset + len(bl)
+        if current > pt_offset:
+            print(f"Error: {bootloader} runs into the partition table.")
+            return False
         out.write(b'\xFF' * (pt_offset - current))
 
         with open(partitions, 'rb') as f:

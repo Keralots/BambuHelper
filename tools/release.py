@@ -64,10 +64,21 @@ WEB_FLASHER_BOARDS = [
     "jc3248w535",
     "viewe_lcd_350",
     "viewe_knob_150",
+    "viewe_s31_43",
+    "viewe_p4_7",
     "ws_p4_7b",
     "cyd",
     "tzt_2432",
     "cyd_2432s024",
+]
+
+# Flasher boards that have no stable release yet (`beta: true` in docs/flasher.js).
+# A pre-release publishes these, and only these, with their own version in
+# docs/firmware/latest/VERSION_BETA. Empty this list when they go stable.
+WEB_FLASHER_BETA_BOARDS = [
+    "viewe_s31_43",
+    "viewe_p4_7",
+    "ws_p4_7b",
 ]
 
 # Files in the GitHub release, but no web flasher card: contributed boards whose
@@ -243,8 +254,8 @@ def check_error_tables():
                  "and commit every generated file together.")
 
 
-def copy_full_to_docs(version: str):
-    """Copy *-Full.bin for each board from firmware/v<ver>/ to docs/firmware/latest/."""
+def copy_full_to_docs(version: str, boards):
+    """Copy *-Full.bin of `boards` from firmware/v<ver>/ to docs/firmware/latest/."""
     src_dir = REPO_ROOT / "firmware" / version
     if not src_dir.exists():
         sys.exit(f"error: {src_dir} not found - did merge_bins run?")
@@ -252,7 +263,7 @@ def copy_full_to_docs(version: str):
     DOCS_LATEST.mkdir(parents=True, exist_ok=True)
 
     copied = []
-    for board in WEB_FLASHER_BOARDS:
+    for board in boards:
         src = src_dir / f"BambuHelper-{board}-{version}-Full.bin"
         if not src.exists():
             sys.exit(f"error: missing {src}")
@@ -262,19 +273,19 @@ def copy_full_to_docs(version: str):
     return copied
 
 
-def write_version_file(version: str):
-    (DOCS_LATEST / "VERSION").write_text(version + "\n", encoding="utf-8")
+def write_version_file(version: str, name: str = "VERSION"):
+    (DOCS_LATEST / name).write_text(version + "\n", encoding="utf-8")
 
 
-def find_old_full_bins(version: str):
-    """List Full.bin files in docs/firmware/latest/ that are not for the current version."""
+def find_old_full_bins(version: str, boards):
+    """List Full.bin files of `boards` in docs/firmware/latest/ that are not for the current version."""
     if not DOCS_LATEST.exists():
         return []
-    pat = re.compile(r"^BambuHelper-(.+)-(v[^-]+)-Full\.bin$")
+    pat = re.compile(r"^BambuHelper-([^-]+)-(v.+)-Full\.bin$")
     old = []
     for f in DOCS_LATEST.iterdir():
         m = pat.match(f.name)
-        if m and m.group(2) != version:
+        if m and m.group(1) in boards and m.group(2) != version:
             old.append(f.name)
     return sorted(old)
 
@@ -319,14 +330,15 @@ def main():
     for board in RELEASE_BOARDS:
         merge_for_board(board)
 
-    # The web flasher serves stable versions only.
+    # The web flasher serves stable versions, except for boards that have none yet.
+    published = WEB_FLASHER_BETA_BOARDS if "-" in version else WEB_FLASHER_BOARDS
     copied = []
-    if "-" in version:
-        print("\n--- Pre-release: docs/firmware/latest/ left alone ---")
-    else:
+    if published:
         print("\n--- Copying Full.bin to docs/firmware/latest/ ---")
-        copied = copy_full_to_docs(version)
-        write_version_file(version)
+        copied = copy_full_to_docs(version, published)
+        write_version_file(version, "VERSION_BETA")
+        if "-" not in version:
+            write_version_file(version)
 
     print("\n" + "=" * 60)
     print(f"Release {version} ready.")
@@ -336,7 +348,7 @@ def main():
         print("\nCopied to docs/firmware/latest/ (for web flasher):")
         for name in copied:
             print(f"  {name}")
-        print(f"  VERSION  ({version})")
+        print(f"  {'VERSION_BETA' if '-' in version else 'VERSION, VERSION_BETA'}  ({version})")
 
     ota_assets = list_ota_assets(version)
     if ota_assets:
@@ -344,7 +356,7 @@ def main():
         for name in ota_assets:
             print(f"  {name}")
 
-    old = find_old_full_bins(version) if copied else []
+    old = find_old_full_bins(version, published) if copied else []
     if old:
         print(f"\nOlder Full.bin files still in docs/firmware/latest/ "
               f"(remove with `git rm` when no longer needed):")

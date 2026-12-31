@@ -19,6 +19,10 @@ static ImprovTypes::ChipFamily detectChipFamily() {
   return ImprovTypes::ChipFamily::CF_ESP32_C3;
 #elif defined(CONFIG_IDF_TARGET_ESP32S2)
   return ImprovTypes::ChipFamily::CF_ESP32_S2;
+#elif defined(CONFIG_IDF_TARGET_ESP32P4)
+  return ImprovTypes::ChipFamily::CF_ESP32_P4;
+#elif defined(CONFIG_IDF_TARGET_ESP32S31)
+  return ImprovTypes::ChipFamily::CF_ESP32_S31;
 #else
   return ImprovTypes::ChipFamily::CF_ESP32;
 #endif
