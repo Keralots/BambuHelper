@@ -1,12 +1,16 @@
-// LVGL 9.5 configuration of the HAS_UI_LVGL boards (ESP32-P4). Everything not
+// LVGL 9.5 configuration of the HAS_UI_LVGL boards (ESP32-P4, ESP32-S31). Everything not
 // set here keeps the default of lv_conf_internal.h.
 #ifndef LV_CONF_H
 #define LV_CONF_H
 
 #define LV_COLOR_DEPTH             16
 
-// newlib malloc: Arduino sends larger blocks to PSRAM on its own.
+// On the board from PSRAM, src/ui_lvgl/lv_mem_psram.cpp. tools/ui_sim has only malloc.
+#ifdef ESP_PLATFORM
+#define LV_USE_STDLIB_MALLOC       LV_STDLIB_CUSTOM
+#else
 #define LV_USE_STDLIB_MALLOC       LV_STDLIB_CLIB
+#endif
 #define LV_USE_STDLIB_STRING       LV_STDLIB_CLIB
 #define LV_USE_STDLIB_SPRINTF      LV_STDLIB_CLIB
 
