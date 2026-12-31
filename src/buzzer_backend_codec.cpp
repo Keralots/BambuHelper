@@ -55,7 +55,6 @@ uint32_t gLastTonePhaseStep = 0;
 
 int16_t  gWaveTable[256];
 bool     gWaveReady = false;
-volatile TaskHandle_t gAudioTask = nullptr;
 
 // ----- helpers -----
 
@@ -168,9 +167,7 @@ void audioTask(void*) {
     i2sTxWrite(chunk, sizeof(chunk), 50);
   }
 
-  // Clean self-exit
-  gTaskStarted = false;
-  gAudioTask = nullptr;
+  gTaskStarted = false;    // the last thing it touches
   vTaskDelete(nullptr);
 }
 
@@ -178,7 +175,7 @@ void ensureTaskStarted() {
   if (gTaskStarted) return;
   gShutdownRequested = false;
   BaseType_t ok = xTaskCreatePinnedToCore(
-      audioTask, "buzzer_codec", 4096, nullptr, 1, (TaskHandle_t*)&gAudioTask, tskNO_AFFINITY);
+      audioTask, "buzzer_codec", 4096, nullptr, 1, nullptr, tskNO_AFFINITY);
   if (ok == pdPASS) {
     gTaskStarted = true;
   } else {
@@ -215,7 +212,11 @@ void releaseHardware() {
   }
 }
 
+void shutdownAudio();
+
 bool ensureAudioRunning() {
+  if (gShutdownRequested) shutdownAudio();    // still pending: finish it first
+  if (gShutdownRequested) return false;
   if (gAudioState == AUDIO_RUNNING) return true;
 
   if (!initI2s()) return false;
@@ -247,15 +248,14 @@ void shutdownAudio() {
   gShutdownRequested = true;
 
   // Wait for task to finish current I2S write and self-exit
-  if (gTaskStarted && gAudioTask != nullptr) {
+  if (gTaskStarted) {
     uint32_t waitStart = millis();
     while (gTaskStarted && (millis() - waitStart < 100)) {
       vTaskDelay(pdMS_TO_TICKS(5));
     }
     // Still inside an I2S write: never delete it there, or while it deletes itself.
-    // It ends on its own, and the next idle check comes back here.
+    // It ends on its own, and the next tick comes back here.
     if (gTaskStarted) return;
-    gAudioTask = nullptr;
   }
 
   releaseHardware();
@@ -299,6 +299,7 @@ bool audioCodecRead(uint8_t reg, uint8_t& val) {
 // ----- public API -----
 
 void buzzerBackendInit() {
+  if (gAudioState == AUDIO_RUNNING) return;   // set up already; it switches itself off when idle
   pinMode(AUDIO_PA_CTRL, OUTPUT);
   digitalWrite(AUDIO_PA_CTRL, LOW);
   gAmpEnabled = false;
@@ -337,6 +338,7 @@ void buzzerBackendStop() {
 
 void buzzerBackendTick() {
   if (gAudioState != AUDIO_RUNNING) return;
+  if (gShutdownRequested) { shutdownAudio(); return; }   // the task was still busy last time
 
   // Check if audio pipeline is idle (silence + envelope fully decayed)
   if (gTargetGain == 0 && gCurrentGain == 0) {

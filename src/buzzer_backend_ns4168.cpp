@@ -50,7 +50,6 @@ uint32_t gLastTonePhaseStep = 0;
 
 int16_t  gWaveTable[256];
 bool     gWaveReady = false;
-volatile TaskHandle_t gAudioTask = nullptr;
 
 // ----- helpers -----
 
@@ -139,9 +138,7 @@ void audioTask(void*) {
     i2sTxWrite(chunk, sizeof(chunk), 50);
   }
 
-  // Clean self-exit
-  gTaskStarted = false;
-  gAudioTask = nullptr;
+  gTaskStarted = false;    // the last thing it touches
   vTaskDelete(nullptr);
 }
 
@@ -149,7 +146,7 @@ void ensureTaskStarted() {
   if (gTaskStarted) return;
   gShutdownRequested = false;
   BaseType_t ok = xTaskCreatePinnedToCore(
-      audioTask, "buzzer_ns4168", 4096, nullptr, 1, (TaskHandle_t*)&gAudioTask, tskNO_AFFINITY);
+      audioTask, "buzzer_ns4168", 4096, nullptr, 1, nullptr, tskNO_AFFINITY);
   if (ok == pdPASS) {
     gTaskStarted = true;
   } else {
@@ -164,12 +161,21 @@ void ensureTaskStarted() {
 // silence before the first tone or the attack gets clipped.
 constexpr uint32_t kAmpSettleMs = 30;
 
+void shutdownAudio();
+
 bool ensureAudioRunning() {
+  if (gShutdownRequested) shutdownAudio();    // still pending: finish it first
+  if (gShutdownRequested) return false;
   if (gAudioState == AUDIO_RUNNING) return true;
 
   if (!initI2s()) return false;
   ensureTaskStarted();
-  setAmpEnabled(gTaskStarted);   // no task = nothing feeds the amp
+  if (!gTaskStarted) {           // nothing feeds the amp; the next sound tries again
+    i2sTxEnd();
+    gI2sReady = false;
+    return false;
+  }
+  setAmpEnabled(true);
 
   // Let the amp settle while the task streams silence through DMA.
   delay(kAmpSettleMs);
@@ -187,15 +193,14 @@ void shutdownAudio() {
   gShutdownRequested = true;
 
   // Wait for task to finish current I2S write and self-exit
-  if (gTaskStarted && gAudioTask != nullptr) {
+  if (gTaskStarted) {
     uint32_t waitStart = millis();
     while (gTaskStarted && (millis() - waitStart < 100)) {
       vTaskDelay(pdMS_TO_TICKS(5));
     }
     // Still inside an I2S write: never delete it there, or while it deletes itself.
-    // It ends on its own, and the next idle check comes back here.
+    // It ends on its own, and the next tick comes back here.
     if (gTaskStarted) return;
-    gAudioTask = nullptr;
   }
 
   setAmpEnabled(false);
@@ -223,6 +228,7 @@ void shutdownAudio() {
 // ----- public API -----
 
 void buzzerBackendInit() {
+  if (gAudioState == AUDIO_RUNNING) return;   // set up already; it switches itself off when idle
 #if defined(AUDIO_PA_CTRL)
   pinMode(AUDIO_PA_CTRL, OUTPUT);
   setAmpEnabled(false);
@@ -262,6 +268,7 @@ void buzzerBackendStop() {
 
 void buzzerBackendTick() {
   if (gAudioState != AUDIO_RUNNING) return;
+  if (gShutdownRequested) { shutdownAudio(); return; }   // the task was still busy last time
 
   // Check if audio pipeline is idle (silence + envelope fully decayed)
   if (gTargetGain == 0 && gCurrentGain == 0) {
