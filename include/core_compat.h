@@ -92,6 +92,28 @@ inline void compatLedcWrite(uint8_t ch, uint32_t duty) {
 #endif
 }
 
+// Buzzer tone with a free duty (tone() is fixed at 50 %). core2: channel 0, the
+// one its tone() uses; core4 picks a free channel on the first call.
+inline void compatPwmTone(uint8_t pin, uint32_t freq, uint8_t res, uint32_t duty) {
+#if CORE_IS_V3
+  if (!ledcChangeFrequency(pin, freq, res) && !ledcAttach(pin, freq, res)) return;
+  ledcWrite(pin, duty);
+#else
+  ledcSetup(0, freq, res);
+  ledcAttachPin(pin, 0);
+  ledcWrite(0, duty);
+#endif
+}
+
+inline void compatPwmToneStop(uint8_t pin) {
+#if CORE_IS_V3
+  ledcDetach(pin);
+#else
+  ledcWrite(0, 0);
+  ledcDetachPin(pin);
+#endif
+}
+
 inline void compatLedcDetach(uint8_t pin) {
 #if CORE_IS_V3
   ledcDetach(pin);

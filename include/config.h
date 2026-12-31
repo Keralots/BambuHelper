@@ -691,15 +691,19 @@
 #define BUZZER_DEFAULT_PIN    5       // S3: GPIO 5
 #endif
 
-// Codec / I2S amp boards play at a set volume; a buzzer pin knows only on and off.
-#if defined(BOARD_HAS_ES8311_AUDIO) || defined(BOARD_HAS_NS4168_AUDIO)
-#define AUDIO_HAS_VOLUME  1
-#else
+// Codecs and amps scale the samples, a buzzer pin its PWM duty. An IO-expander
+// output knows only on and off.
+#if BUZZER_BACKEND_TCA9554
 #define AUDIO_HAS_VOLUME  0
+#else
+#define AUDIO_HAS_VOLUME  1
 #endif
 // Percent. The 7B's kit speaker is loud: 100 there is far past comfortable.
+// A buzzer pin at 100 is as loud as before it had a volume.
 #if defined(BOARD_IS_WS_P4_7B)
 #define AUDIO_VOLUME_DEFAULT  15
+#elif defined(BOARD_IS_VIEWE350)
+#define AUDIO_VOLUME_DEFAULT  50
 #else
 #define AUDIO_VOLUME_DEFAULT  100
 #endif
@@ -721,7 +725,7 @@
 //  Status LED (optional: single PWM channel, 3-pin RGB, or one WS2812)
 // =============================================================================
 // LEDC channel budget. analogWrite() (the backlight) allocates downward from the
-// top of the channel bank - 15 on ESP32, 7 on S3, 5 on C3 - and tone() sits on
+// top of the channel bank - 15 on ESP32, 7 on S3, 5 on C3 - and the buzzer sits on
 // channel 0, so 2/3/4 are free on every target this firmware builds for.
 #define LED_PWM_CH      2     // LEDC channel (single mode; RGB mode: red)
 #define LED_PWM_CH_G    3     // RGB mode: green
