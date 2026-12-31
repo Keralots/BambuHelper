@@ -250,6 +250,15 @@
 // has none of its own, the S31 does.
 #define WIFI_VIA_COPROCESSOR  PANEL_IS_MIPI_DSI
 
+// TLS record buffers, 2 x 17 KB per printer connection, live in PSRAM
+// (src/tls_mem.cpp). core4 only: the core2 line stays as it is.
+#include <esp_arduino_version.h>
+#if defined(BOARD_HAS_PSRAM) && ESP_ARDUINO_VERSION_MAJOR >= 4
+#define TLS_RECORDS_IN_PSRAM  1
+#else
+#define TLS_RECORDS_IN_PSRAM  0
+#endif
+
 // The device downloads something and installs it itself: a release of this
 // firmware (ENABLE_OTA_AUTO), or the firmware of the WiFi chip.
 #if defined(ENABLE_OTA_AUTO) || WIFI_VIA_COPROCESSOR
