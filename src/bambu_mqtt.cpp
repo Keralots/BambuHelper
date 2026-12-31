@@ -2192,9 +2192,8 @@ static void handleConn(MqttConn& c) {
       }
     }
 
-    // Periodic pushall and retry: LAN only.
-    // Cloud pushes data automatically; repeated publish to request topic
-    // may trigger access_denied (TLS alert 49) on the cloud broker.
+    // Fast periodic pushall and retry: LAN only. Repeated publish to the request
+    // topic may trigger access_denied (TLS alert 49) on the cloud broker.
     if (!isCloudMode(cfg.mode)) {
       if (c.initialPushallSent && !c.gotDataSinceConnect &&
           millis() - c.lastPushallRequest > 10000) {
@@ -2209,17 +2208,20 @@ static void handleConn(MqttConn& c) {
         requestPushall(c, PUSHALL_PERIODIC);
       }
     } else {
-      // Cloud: low-rate periodic pushall while NOT printing. The cloud broker
+      // Cloud: low-rate periodic pushall. While NOT printing: the cloud broker
       // sometimes drops the IDLE->RUNNING state delta to a subscriber, leaving
       // us stuck on the clock screen during an already-running print (only a
       // manual Handy refresh nudges it). A 5-min poll bounds detection latency.
-      // gotDataSinceConnect gate avoids pinging an offline printer's topic; once
-      // printing the live stream flows on its own. Spacing is measured off
-      // lastPushallRequest, so it naturally coalesces with recovery pushalls.
-      if (c.initialPushallSent && c.gotDataSinceConnect && !s.printing &&
-          millis() - c.lastPushallRequest > BAMBU_CLOUD_IDLE_PUSHALL_INTERVAL) {
+      // While printing: keeps the live stream from running dry between requests.
+      // gotDataSinceConnect gate avoids pinging an offline printer's topic.
+      // Spacing is measured off lastPushallRequest, so it naturally coalesces
+      // with recovery pushalls.
+      const unsigned long interval = s.printing ? BAMBU_CLOUD_PRINT_PUSHALL_INTERVAL
+                                                : BAMBU_CLOUD_IDLE_PUSHALL_INTERVAL;
+      if (c.initialPushallSent && c.gotDataSinceConnect &&
+          millis() - c.lastPushallRequest > interval) {
         compatWdtReset();
-        requestPushall(c, PUSHALL_PERIODIC_IDLE);
+        requestPushall(c, s.printing ? PUSHALL_PERIODIC : PUSHALL_PERIODIC_IDLE);
       }
     }
   }
