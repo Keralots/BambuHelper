@@ -4,7 +4,7 @@
 #include "button_touch_backend.h"
 #include "config.h"
 #include "led.h"   // isBoardPinFree()
-#include "panel_dsi_boards.h"
+#include "panel_fb_boards.h"
 #include "ui_lvgl/ui_lvgl.h"
 
 // Touch-driver specifics live in button_touch_<driver>.cpp behind the
@@ -243,8 +243,8 @@ void sanitizeButtonPin() {
     if (reserved) { clash("AMOLED175 onboard peripheral"); return; }
   }
 #endif
-#if PANEL_IS_MIPI_DSI
-  if (dsiBoardPinReserved(buttonPin)) { clash("board peripheral"); return; }
+#if HAS_UI_LVGL
+  if (panelBoardPinReserved(buttonPin)) { clash("board peripheral"); return; }
 #endif
 #if defined(BOARD_IS_WS28C)
   {

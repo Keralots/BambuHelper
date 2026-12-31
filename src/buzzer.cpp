@@ -3,7 +3,7 @@
 #include "settings.h"
 #include "config.h"
 #include "led.h"   // isBoardPinFree()
-#include "panel_dsi_boards.h"
+#include "panel_fb_boards.h"
 #include <time.h>
 
 void sanitizeBuzzerPin() {
@@ -18,8 +18,8 @@ void sanitizeBuzzerPin() {
     buzzerSettings.pin = 0;
     return;
   }
-#if PANEL_IS_MIPI_DSI
-  if (dsiBoardPinReserved(buzzerSettings.pin)) {
+#if HAS_UI_LVGL
+  if (panelBoardPinReserved(buzzerSettings.pin)) {
     Serial.printf("Buzzer: pin %d is used by the board, disabling\n", buzzerSettings.pin);
     buzzerSettings.pin = 0;
     return;

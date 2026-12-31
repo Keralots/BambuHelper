@@ -6,6 +6,7 @@
 #include <string.h>
 #include <string>
 #include <vector>
+#include "panel_fb.h"
 #include "ui_lvgl/screen_breakout.h"
 #include "ui_lvgl/screen_clock.h"
 #include "ui_lvgl/screen_errors.h"
@@ -13,7 +14,7 @@
 #include "ui_lvgl/screen_gauges.h"
 #include "ui_lvgl/screen_message.h"
 
-static const int W = 1024, H = 600;
+static const int W = PANEL_W, H = PANEL_H;
 static uint16_t fb[2][W * H];
 static uint16_t* shown = fb[0];
 static uint32_t now = 1;
@@ -329,5 +330,9 @@ int main(int argc, char** argv) {
   glowRun({true, 1, true, 0, 255}, 1000); save(out, "p_glow_pulse_rainbow");
   glowRun({true, 2, false, 0xFF0000, 255}, 1000); save(out, "q_glow_storm_red");
   glowRun({false, 0, false, 0, 0}, 100); save(out, "r_glow_gone");
+
+  UiModel cf = h;
+  strcpy(cf.ams[0].tray[0].type, "PLA-CF"); strcpy(cf.ams[0].tray[2].type, "PETG-CF"); strcpy(cf.ams[0].tray[3].type, "PA6-GF Black");
+  gaugesUpdate(cf, nullptr); run(1500); save(out, "c2_long_types");
   return 0;
 }

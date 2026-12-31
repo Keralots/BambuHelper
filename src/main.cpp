@@ -19,6 +19,7 @@
 #include "touch_zones.h"
 #include "tasmota.h"
 #include "hosted_mem.h"
+#include <esp_heap_caps.h>
 #include "battery.h"
 #include "camera_client.h"
 #include <esp_sleep.h>
@@ -2055,6 +2056,11 @@ void setup() {
 #endif
   Serial.begin(115200);
   Serial.printf("\n=== BambuHelper %s Starting ===\n", FW_VERSION);
+#if HAS_UI_LVGL
+  // The core keeps mallocs up to 4 KB in internal RAM: LVGL's objects, and lwIP
+  // queues of up to 64 KB per connection - one portal page load took all of it.
+  heap_caps_malloc_extmem_enable(128);
+#endif
 #if WIFI_VIA_COPROCESSOR
   hostedMemoryBegin();
 #endif

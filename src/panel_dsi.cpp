@@ -1,4 +1,4 @@
-#include "panel_dsi.h"
+#include "panel_fb.h"
 
 #if PANEL_IS_MIPI_DSI
 
@@ -8,7 +8,7 @@
 #include <esp_lcd_panel_ops.h>
 #include <esp_ldo_regulator.h>
 #include <driver/gpio.h>
-#include "panel_dsi_boards.h"
+#include "panel_fb_boards.h"
 
 static esp_lcd_panel_handle_t s_panel = nullptr;
 static uint16_t* s_fb[2] = {nullptr, nullptr};
@@ -44,13 +44,13 @@ static void resetPanel() {
 
 // Backlight off and held there through the reset, or the floating pin lights a
 // white panel until the next boot takes it over.
-void panelDsiPrepareRestart() {
+void panelFbPrepareRestart() {
   pinMode(BACKLIGHT_PIN, OUTPUT);
   digitalWrite(BACKLIGHT_PIN, BACKLIGHT_ACTIVE_LOW ? HIGH : LOW);
   gpio_hold_en((gpio_num_t)BACKLIGHT_PIN);
 }
 
-bool panelDsiBegin() {
+bool panelFbBegin() {
   // Dark until the first frame: the pin floats after reset, and on an
   // active-low backlight that is a white flash.
   pinMode(BACKLIGHT_PIN, OUTPUT);
@@ -92,8 +92,8 @@ bool panelDsiBegin() {
   pc.in_color_format = LCD_COLOR_FMT_RGB565;
   pc.out_color_format = LCD_COLOR_FMT_RGB565;
   pc.num_fbs = 2;
-  pc.video_timing.h_size = DSI_W;
-  pc.video_timing.v_size = DSI_H;
+  pc.video_timing.h_size = PANEL_W;
+  pc.video_timing.v_size = PANEL_H;
   pc.video_timing.hsync_pulse_width = DSI_HSYNC;
   pc.video_timing.hsync_back_porch = DSI_HBP;
   pc.video_timing.hsync_front_porch = DSI_HFP;
@@ -125,16 +125,16 @@ bool panelDsiBegin() {
   s_fb[1] = (uint16_t*)fb[1];
 
   if ((e = esp_lcd_panel_init(s_panel)) != ESP_OK) return fail("video start", e);
-  Serial.printf("DSI: panel up, %dx%d\n", DSI_W, DSI_H);
+  Serial.printf("DSI: panel up, %dx%d\n", PANEL_W, PANEL_H);
   return true;
 }
 
-uint16_t* panelDsiBuffer(uint8_t i) { return s_fb[i & 1]; }
+uint16_t* panelFbBuffer(uint8_t i) { return s_fb[i & 1]; }
 
-bool panelDsiPresent(const uint16_t* fb) {
+bool panelFbPresent(const uint16_t* fb) {
   // Writes the cache back and selects fb for the next refresh. The semaphore is
   // drained after it: a refresh that ended meanwhile still belongs to the old scan.
-  if (esp_lcd_panel_draw_bitmap(s_panel, 0, 0, DSI_W, DSI_H, fb) != ESP_OK) return false;
+  if (esp_lcd_panel_draw_bitmap(s_panel, 0, 0, PANEL_W, PANEL_H, fb) != ESP_OK) return false;
   xSemaphoreTake(s_refreshed, 0);
   return xSemaphoreTake(s_refreshed, pdMS_TO_TICKS(100)) == pdTRUE;
 }

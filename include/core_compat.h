@@ -44,12 +44,12 @@ inline const esp_app_desc_t* compatAppDesc() {
 
 // --- Restart. On the ESP32-P4 esp_restart() resets the CPUs only: the display and
 // SDIO DMA run on into the next boot, which now and then died of a store access
-// fault. There the whole chip is reset. ---
-#if defined(CONFIG_IDF_TARGET_ESP32P4)
+// fault. There the whole chip is reset; the ESP32-S31 scans its panel the same way. ---
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(CONFIG_IDF_TARGET_ESP32S31)
 #include <esp_rom_sys.h>
-void panelDsiPrepareRestart();
+void panelFbPrepareRestart();
 [[noreturn]] inline void compatRestart() {
-  panelDsiPrepareRestart();
+  panelFbPrepareRestart();
   Serial.flush();
   esp_rom_software_reset_system();
   for (;;) {}

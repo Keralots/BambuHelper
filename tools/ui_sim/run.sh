@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Renders the LVGL screens to PNG on Linux: run.sh <lvgl source dir> <build dir>
+# Renders the LVGL screens to PNG on Linux: run.sh <lvgl source dir> <build dir> [800x480]
 # The LVGL library is built once per build dir and kept.
 set -euo pipefail
 lvgl="$(cd "$1" && pwd)"; mkdir -p "$2/out" "$2/obj"; b="$(cd "$2" && pwd)"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 flags=(-O1 -g -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE
        -I"$root/tools/ui_sim" -I"$root/src" -I"$lvgl" -I"$root/include")
+[[ "${3:-}" == 800x480 ]] && flags+=(-DUI_SIM_800x480)
 export b lvgl
 if ! cmp -s "$root/include/lv_conf.h" "$b/lv_conf.used"; then
   find "$lvgl/src" -name '*.c' -print0 | xargs -0 -P 6 -n 12 bash -c '

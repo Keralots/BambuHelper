@@ -2,17 +2,27 @@
 #if HAS_UI_LVGL
 
 #include "screen_message.h"
+#include "panel_fb.h"
 #include <initializer_list>
 #include <stdio.h>
 #include <string.h>
 
 LV_FONT_DECLARE(ui_font_16)
+LV_FONT_DECLARE(ui_font_20)
 LV_FONT_DECLARE(ui_font_22)
 LV_FONT_DECLARE(ui_font_32)
 LV_FONT_DECLARE(ui_font_44)
 LV_FONT_DECLARE(ui_font_clock)
 
-static const int W = 1024, H = 600, QR = 280, QUIET = 24, SIDE = QR + 2 * QUIET, BAR_W = 560;
+static const int W = PANEL_W, H = PANEL_H;
+#if UI_1024x600
+static const int QR = 280, QUIET = 24, SIDE_PAD = 72, BAR_W = 560, RING = 190;
+#define F_LINE ui_font_22
+#else
+static const int QR = 222, QUIET = 18, SIDE_PAD = 28, BAR_W = 460, RING = 164;
+#define F_LINE ui_font_20
+#endif
+static const int SIDE = QR + 2 * QUIET;
 
 static struct {
   lv_obj_t *screen, *body, *title, *big, *digits, *art, *spinner, *bar, *fill, *ring, *pct;
@@ -101,7 +111,7 @@ lv_obj_t* messageCreate(void (*onButton)(int)) {
   ui.ring = lv_arc_create(ui.art);
   lv_obj_remove_style_all(ui.ring);
   lv_obj_remove_flag(ui.ring, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_size(ui.ring, 190, 190);
+  lv_obj_set_size(ui.ring, RING, RING);
   lv_arc_set_bg_angles(ui.ring, 0, 360);
   lv_arc_set_rotation(ui.ring, 270);
   for (lv_obj_t* a : {ui.spinner, ui.ring})
@@ -110,7 +120,7 @@ lv_obj_t* messageCreate(void (*onButton)(int)) {
       lv_obj_set_style_arc_opa(a, LV_OPA_COVER, p);
     }
   ui.pct = text(ui.body, &ui_font_44);
-  for (lv_obj_t*& l : ui.line) l = text(ui.body, &ui_font_22);
+  for (lv_obj_t*& l : ui.line) l = text(ui.body, &F_LINE);
   for (lv_obj_t* l : {ui.big, ui.digits, ui.art, ui.pct}) lv_obj_set_style_margin_top(l, 20, 0);
   lv_obj_set_style_margin_top(ui.line[0], 26, 0);
   for (int i = 1; i < UI_MESSAGE_LINES; i++) lv_obj_set_style_margin_top(ui.line[i], 8, 0);
@@ -130,7 +140,7 @@ lv_obj_t* messageCreate(void (*onButton)(int)) {
   }
 
   ui.side = box(ui.screen, SIDE, LV_SIZE_CONTENT);
-  lv_obj_align(ui.side, LV_ALIGN_RIGHT_MID, -72, 0);
+  lv_obj_align(ui.side, LV_ALIGN_RIGHT_MID, -SIDE_PAD, 0);
   lv_obj_set_flex_flow(ui.side, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(ui.side, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_row(ui.side, 16, 0);
@@ -180,7 +190,7 @@ void messageUpdate(const UiMessage& m) {
   show(ui.buttons, any);
 
   // With a code the text moves to the left of it.
-  const int bodyW = m.qr[0] ? W - SIDE - 72 : W;
+  const int bodyW = m.qr[0] ? W - SIDE - SIDE_PAD : W;
   if (lv_obj_get_style_width(ui.body, LV_PART_MAIN) != bodyW) lv_obj_set_width(ui.body, bodyW);
   show(ui.side, m.qr[0]);
   setText(ui.hint, m.qrHint, m.dim);

@@ -225,18 +225,29 @@
 #define PANEL_CO5300_FRAME_SPRITE  0
 #endif
 
-// MIPI-DSI panel (ESP32-P4), driven by src/panel_dsi.cpp instead of a LovyanGFX
-// panel. HAS_UI_LVGL: those boards run the LVGL frontend in src/ui_lvgl/, and the
-// classic screens draw into a PSRAM canvas it shows.
+// Panels scanned from two PSRAM framebuffers (src/panel_fb.h) instead of driven by
+// LovyanGFX: MIPI-DSI on the ESP32-P4 (panel_dsi.cpp), parallel RGB on the
+// ESP32-S31 (panel_rgb.cpp; LovyanGFX's own RGB driver is for the S3).
+// HAS_UI_LVGL: those boards run the LVGL frontend in src/ui_lvgl/, and the classic
+// screens draw into a PSRAM canvas it shows.
 #if defined(BOARD_IS_WS_P4_7B) || defined(BOARD_IS_VIEWE_P4_7)
 #define PANEL_IS_MIPI_DSI  1
-#define HAS_UI_LVGL        1
 #else
 #define PANEL_IS_MIPI_DSI  0
+#endif
+#if defined(BOARD_IS_VIEWE_S31_43)
+#define PANEL_IS_ESP_LCD_RGB  1
+#else
+#define PANEL_IS_ESP_LCD_RGB  0
+#endif
+#if PANEL_IS_MIPI_DSI || PANEL_IS_ESP_LCD_RGB
+#define HAS_UI_LVGL        1
+#else
 #define HAS_UI_LVGL        0
 #endif
 
-// WiFi runs on an ESP32-C6 next to the main chip (ESP-Hosted over SDIO).
+// WiFi runs on an ESP32-C6 next to the main chip (ESP-Hosted over SDIO): the P4
+// has none of its own, the S31 does.
 #define WIFI_VIA_COPROCESSOR  PANEL_IS_MIPI_DSI
 
 // The device downloads something and installs it itself: a release of this
@@ -624,6 +635,8 @@
 // No buzzer assumed on this board profile; GPIO assignments remain available
 // for the display, touch controller and future peripherals.
 #define BUZZER_DEFAULT_PIN    0
+#elif defined(BOARD_IS_VIEWE_S31_43)
+#define BUZZER_DEFAULT_PIN    0       // VIEWE 4.3": GPIO46 has the pads, but no buzzer is fitted
 #elif defined(BOARD_IS_C3)
 #define BUZZER_DEFAULT_PIN    3       // C3: GPIO 3 (GPIO 5 is backlight)
 #elif defined(BOARD_IS_SENSECAP)
@@ -716,7 +729,8 @@
 // A buzzer pin at 100 is as loud as before it had a volume.
 #if defined(BOARD_IS_WS_P4_7B)
 #define AUDIO_VOLUME_DEFAULT  15
-#elif defined(BOARD_IS_VIEWE350) || defined(BOARD_IS_VIEWE_P4_7)
+#elif defined(BOARD_IS_VIEWE350) || defined(BOARD_IS_VIEWE_P4_7) || \
+    defined(BOARD_IS_VIEWE_S31_43)
 #define AUDIO_VOLUME_DEFAULT  50
 #else
 #define AUDIO_VOLUME_DEFAULT  100

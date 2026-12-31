@@ -2,17 +2,26 @@
 #if HAS_UI_LVGL
 
 #include "screen_errors.h"
+#include "panel_fb.h"
 #include <stdio.h>
 #include <string.h>
 
 LV_FONT_DECLARE(ui_font_16)
 LV_FONT_DECLARE(ui_font_16b)
+LV_FONT_DECLARE(ui_font_20)
 LV_FONT_DECLARE(ui_font_22)
 LV_FONT_DECLARE(ui_font_22b)
 LV_FONT_DECLARE(ui_font_32)
 
-static const int LIST_X = 24, LIST_Y = 88, LIST_H = 600 - 88 - 20;
-static const int LIST_W = 712, SIDE_X = 760, SIDE_W = 240, QR = 200;
+#if UI_1024x600
+static const int LIST_X = 24, LIST_Y = 88, LIST_H = PANEL_H - LIST_Y - 20, LIST_W = 712;
+static const int SIDE_X = 760, SIDE_W = 240, QR = 200, HEAD_Y = 22, CLOSE_Y = 18, CLOSE_H = 56, ALONE_PAD = 24;
+#define F_TEXT ui_font_22
+#else
+static const int LIST_X = 16, LIST_Y = 70, LIST_H = PANEL_H - LIST_Y - 12, LIST_W = 552;
+static const int SIDE_X = 590, SIDE_W = 194, QR = 154, HEAD_Y = 11, CLOSE_Y = 10, CLOSE_H = 50, ALONE_PAD = 18;
+#define F_TEXT ui_font_20
+#endif
 
 static struct {
   void (*onClose)();
@@ -51,7 +60,7 @@ static void addCard(const UiErrors& m, const UiError& e) {
   lv_obj_set_style_radius(card, 14, 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(card, lv_color_hex(m.panel), 0);
-  lv_obj_set_style_pad_all(card, alone ? 24 : 18, 0);
+  lv_obj_set_style_pad_all(card, alone ? ALONE_PAD : ALONE_PAD * 3 / 4, 0);
   lv_obj_set_style_pad_row(card, alone ? 20 : 12, 0);
   lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
 
@@ -65,9 +74,9 @@ static void addCard(const UiErrors& m, const UiError& e) {
   lv_obj_set_style_radius(tag, 8, 0);
   lv_obj_set_style_pad_hor(tag, 12, 0);
   lv_obj_set_style_pad_ver(tag, 5, 0);
-  text(head, &ui_font_22, m.dim, e.code);
+  text(head, &F_TEXT, m.dim, e.code);
 
-  lv_obj_t* t = text(card, alone ? &ui_font_32 : &ui_font_22, m.text, e.text ? e.text : "");
+  lv_obj_t* t = text(card, alone ? &ui_font_32 : &F_TEXT, m.text, e.text ? e.text : "");
   lv_obj_set_width(t, lv_pct(100));
   lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
   if (alone) lv_obj_set_style_text_line_space(t, 4, 0);
@@ -82,7 +91,7 @@ lv_obj_t* errorsCreate(void (*onClose)()) {
   lv_obj_remove_flag(ui.screen, LV_OBJ_FLAG_SCROLLABLE);
 
   lv_obj_t* head = box(ui.screen, LIST_W, 48);
-  lv_obj_set_pos(head, LIST_X, 22);
+  lv_obj_set_pos(head, LIST_X, HEAD_Y);
   lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(head, 20, 0);
@@ -94,8 +103,8 @@ lv_obj_t* errorsCreate(void (*onClose)()) {
 
   ui.close = lv_button_create(ui.screen);
   lv_obj_remove_style_all(ui.close);
-  lv_obj_set_pos(ui.close, SIDE_X, 18);
-  lv_obj_set_size(ui.close, SIDE_W, 56);
+  lv_obj_set_pos(ui.close, SIDE_X, CLOSE_Y);
+  lv_obj_set_size(ui.close, SIDE_W, CLOSE_H);
   lv_obj_set_style_radius(ui.close, 14, 0);
   lv_obj_set_style_bg_opa(ui.close, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_opa(ui.close, LV_OPA_60, LV_STATE_PRESSED);
@@ -124,7 +133,7 @@ lv_obj_t* errorsCreate(void (*onClose)()) {
   lv_qrcode_set_light_color(ui.qr, lv_color_white());
   lv_obj_set_style_border_color(ui.qr, lv_color_white(), 0);     // the quiet zone
   lv_obj_set_style_border_width(ui.qr, 20, 0);
-  lv_obj_t* hint = text(ui.side, &ui_font_16, 0xFFFFFF, "Scan to open these errors\nin the portal.");
+  lv_obj_t* hint = text(ui.side, &ui_font_16, 0xFFFFFF, UI_1024x600 ? "Scan to open these errors\nin the portal." : "Scan to open these\nerrors in the portal.");
   lv_obj_set_style_text_line_space(hint, 4, 0);
   return ui.screen;
 }
@@ -161,7 +170,7 @@ void errorsUpdate(const UiErrors& m) {
 }
 
 bool errorsOwnsTouch(int16_t x, int16_t y) {
-  if (x >= SIDE_X && x < SIDE_X + SIDE_W && y < 80) return true;
+  if (x >= SIDE_X && x < SIDE_X + SIDE_W && y < LIST_Y - 8) return true;
   const bool scrolls = lv_obj_get_scroll_bottom(ui.list) > 0 || lv_obj_get_scroll_top(ui.list) > 0;
   return scrolls && x >= LIST_X && x < LIST_X + LIST_W && y >= LIST_Y;
 }

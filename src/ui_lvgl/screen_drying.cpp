@@ -2,6 +2,7 @@
 #if HAS_UI_LVGL
 
 #include "screen_drying.h"
+#include "panel_fb.h"
 #include <initializer_list>
 #include <stdio.h>
 #include <string.h>
@@ -14,7 +15,37 @@ LV_FONT_DECLARE(ui_font_44)
 LV_FONT_DECLARE(ui_font_54)
 LV_FONT_DECLARE(ui_font_icons)
 
-static const int GAP = 8;
+// Text positions: x, y. ALONE = one unit on the whole area, PAIR = one of two cards.
+struct At { int x, y; };
+#if UI_1024x600
+static const int GAP = 8, REST_H = 62;
+static const int ALONE_X = 202, ALONE_Y = 194, ALONE_R = 162, ALONE_T = 24;
+static const int PAIR_X = 118, PAIR_Y = 118, PAIR_R = 86, PAIR_T = 14;      // as large as a gauge
+static const At A_HEAT = {193, 96}, A_LEFT = {202, 130}, A_TOTAL = {202, 200}, A_TITLE = {202, 282};
+static const At A_TEMP_N = {404, 62}, A_TEMP = {404, 88}, A_HUM_N = {404, 190}, A_HUM = {404, 216};
+static const At P_TOTAL = {118, 88}, P_TITLE = {118, 176}, P_LEFT = {246, 14}, P_AT = {246, 84};
+static const At P_TEMP_N = {246, 134}, P_TEMP = {246, 162}, P_HUM_N = {416, 134}, P_HUM = {416, 162};
+static const int TIGHT_FROM = 5, TIGHT_LEFT_X = 210, ROW_TEMP_X = 470, ROW_VALUE_DY = 0;
+#define F_ALONE  ui_font_54
+#define F_SMALL  ui_font_22
+#define F_PAIR   ui_font_54
+#define F_TOTAL  ui_font_44
+#define F_VALUE  ui_font_32
+#else
+static const int GAP = 6, REST_H = 58;
+static const int ALONE_X = 150, ALONE_Y = 158, ALONE_R = 132, ALONE_T = 20;
+static const int PAIR_X = 88, PAIR_Y = 94, PAIR_R = 72, PAIR_T = 12;
+static const At A_HEAT = {141, 74}, A_LEFT = {150, 108}, A_TOTAL = {150, 164}, A_TITLE = {150, 228};
+static const At A_TEMP_N = {318, 50}, A_TEMP = {318, 74}, A_HUM_N = {318, 158}, A_HUM = {318, 182};
+static const At P_TOTAL = {88, 68}, P_TITLE = {88, 142}, P_LEFT = {186, 8}, P_AT = {186, 64};
+static const At P_TEMP_N = {186, 104}, P_TEMP = {186, 128}, P_HUM_N = {332, 104}, P_HUM = {332, 128};
+static const int TIGHT_FROM = 4, TIGHT_LEFT_X = 172, ROW_TEMP_X = 380, ROW_VALUE_DY = 6;
+#define F_ALONE  ui_font_44
+#define F_SMALL  ui_font_20
+#define F_PAIR   ui_font_44
+#define F_TOTAL  ui_font_32
+#define F_VALUE  ui_font_22b
+#endif
 static const uint32_t HEAT = 0xFFB020, WARM = 0xFF7D00;
 
 struct Card {
@@ -71,8 +102,8 @@ void dryingCreate(lv_obj_t* screen, int x, int y, int w, int h) {
     c.box = box(ui.area, 100, 100);
     lv_obj_set_style_radius(c.box, 14, 0);
     const int i = (int)(&c - ui.card);
-    if (i == 0) ringCreate(ui.ring[0], c.box, 202, 194, 162, 24);
-    if (i < 2) ringCreate(ui.ring[1 + i], c.box, 118, 118, 86, 14);   // as large as a gauge
+    if (i == 0) ringCreate(ui.ring[0], c.box, ALONE_X, ALONE_Y, ALONE_R, ALONE_T);
+    if (i < 2) ringCreate(ui.ring[1 + i], c.box, PAIR_X, PAIR_Y, PAIR_R, PAIR_T);
     c.heat = text(c.box, &ui_font_icons);
     c.title = text(c.box, &ui_font_22b);
     c.left = text(c.box, &ui_font_54);
@@ -100,11 +131,13 @@ static void put(lv_obj_t* l, const lv_font_t* f, lv_text_align_t a, int x, int y
   lv_obj_set_pos(l, a == LV_TEXT_ALIGN_LEFT ? x : a == LV_TEXT_ALIGN_CENTER ? x - LW / 2 : x - LW, y);
 }
 
+static void put(lv_obj_t* l, const lv_font_t* f, lv_text_align_t a, At p) { put(l, f, a, p.x, p.y); }
+
 // One unit gets the whole area, two a card each, more a row each.
 static void place(int n) {
   const lv_text_align_t L = LV_TEXT_ALIGN_LEFT, C = LV_TEXT_ALIGN_CENTER, R = LV_TEXT_ALIGN_RIGHT;
   // Alone it leaves the line below free: the screen writes the end time there.
-  const int h = n <= 1 ? ui.h - 62 : (ui.h - GAP * (n - 1)) / n, w = ui.w;
+  const int h = n <= 1 ? ui.h - REST_H : (ui.h - GAP * (n - 1)) / n, w = ui.w;
   show(ui.ring[0].img, n == 1);
   for (int i = 1; i < DRYING_RINGS; i++) show(ui.ring[i].img, n == 2);
   for (int i = 0; i < UI_AMS_UNITS; i++) {
@@ -116,34 +149,34 @@ static void place(int n) {
     for (lv_obj_t* o : {c.tempName, c.humidityName}) show(o, n <= 2);
     show(c.bar, n > 2);
     show(c.heat, n != 2);
-    show(c.at, n > 1 && n < 5);        // alone it is the large line below; no room among five
+    show(c.at, n > 1 && n < TIGHT_FROM);   // alone it is the large line below; no room among many
     if (n == 1) {
-      lv_obj_set_pos(c.heat, 193, 96);
-      put(c.left, &ui_font_54, C, 202, 130);
-      put(c.total, &ui_font_22, C, 202, 200);
-      put(c.title, &ui_font_22b, C, 202, 282);
-      put(c.tempName, &ui_font_22, L, 404, 62);
-      put(c.temp, &ui_font_54, L, 404, 88);
-      put(c.humidityName, &ui_font_22, L, 404, 190);
-      put(c.humidity, &ui_font_54, L, 404, 216);
+      lv_obj_set_pos(c.heat, A_HEAT.x, A_HEAT.y);
+      put(c.left, &F_ALONE, C, A_LEFT);
+      put(c.total, &F_SMALL, C, A_TOTAL);
+      put(c.title, &ui_font_22b, C, A_TITLE);
+      put(c.tempName, &F_SMALL, L, A_TEMP_N);
+      put(c.temp, &F_ALONE, L, A_TEMP);
+      put(c.humidityName, &F_SMALL, L, A_HUM_N);
+      put(c.humidity, &F_ALONE, L, A_HUM);
     } else if (n == 2) {
-      put(c.total, &ui_font_44, C, 118, 88);
-      put(c.title, &ui_font_22b, C, 118, 176);
-      put(c.left, &ui_font_54, L, 246, 14);
-      put(c.at, &ui_font_22, L, 246, 84);
-      put(c.tempName, &ui_font_20, L, 246, 134);
-      put(c.temp, &ui_font_32, L, 246, 162);
-      put(c.humidityName, &ui_font_20, L, 416, 134);
-      put(c.humidity, &ui_font_32, L, 416, 162);
+      put(c.total, &F_TOTAL, C, P_TOTAL);
+      put(c.title, &ui_font_22b, C, P_TITLE);
+      put(c.left, &F_PAIR, L, P_LEFT);
+      put(c.at, &F_SMALL, L, P_AT);
+      put(c.tempName, &ui_font_20, L, P_TEMP_N);
+      put(c.temp, &ui_font_32, L, P_TEMP);
+      put(c.humidityName, &ui_font_20, L, P_HUM_N);
+      put(c.humidity, &ui_font_32, L, P_HUM);
     } else {
-      const bool tight = n > 4;        // name and time side by side
+      const bool tight = n >= TIGHT_FROM;        // name and time side by side
       const int top = tight ? (h - 62) / 2 : (h - 98) / 3, mid = tight ? top - 6 : top + 30;
       lv_obj_set_pos(c.heat, 20, top + 6);
       put(c.title, &ui_font_22b, L, 50, top);
       put(c.at, &ui_font_20, R, w - 20, top + 2);
-      put(c.left, tight ? &ui_font_32 : h > 130 ? &ui_font_44 : &ui_font_32, L, tight ? 210 : 20, mid);
-      put(c.temp, &ui_font_32, R, 470, tight ? mid : mid + (h > 130 ? 8 : 0));
-      put(c.humidity, &ui_font_32, R, w - 20, tight ? mid : mid + (h > 130 ? 8 : 0));
+      put(c.left, tight ? &ui_font_32 : h > 130 ? &ui_font_44 : &ui_font_32, L, tight ? TIGHT_LEFT_X : 20, mid);
+      put(c.temp, &F_VALUE, R, ROW_TEMP_X, ROW_VALUE_DY + (tight ? mid : mid + (h > 130 ? 8 : 0)));
+      put(c.humidity, &F_VALUE, R, w - 20, ROW_VALUE_DY + (tight ? mid : mid + (h > 130 ? 8 : 0)));
       lv_obj_set_pos(c.bar, 20, h - (tight ? 20 : 24));
       lv_obj_set_width(c.bar, w - 40);
     }

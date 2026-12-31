@@ -18,9 +18,6 @@ static void* hostedAlloc(size_t size, size_t align) {
 }
 
 void hostedMemoryBegin() {
-  // The core keeps mallocs up to 4 KB internal, and lwIP may queue 64 KB per
-  // connection in such pieces: one portal page load took all of it.
-  heap_caps_malloc_extmem_enable(128);
   g_hosted_osi_funcs._h_malloc_align = hostedAlloc;
 }
 #endif

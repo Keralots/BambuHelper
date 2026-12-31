@@ -20,6 +20,7 @@ int         getOtaAutoProgress();
 const char* getOtaAutoStatus();
 #else
 inline bool        isOtaAutoInProgress() { return false; }
+inline bool        isWifiChipUpdate()    { return false; }
 inline int         getOtaAutoProgress()  { return 0; }
 inline const char* getOtaAutoStatus()    { return ""; }
 #endif

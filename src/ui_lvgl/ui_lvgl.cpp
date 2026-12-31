@@ -10,8 +10,8 @@
 #include "button_touch_backend.h"
 #include "bambu_mqtt.h"
 #include "bambu_state.h"
-#include "panel_dsi.h"
-#include "panel_dsi_boards.h"
+#include "panel_fb.h"
+#include "panel_fb_boards.h"
 #include "display_ui.h"
 #include "screen_breakout.h"
 #include "screen_clock.h"
@@ -31,10 +31,15 @@
 #endif
 
 static const int16_t  CANVAS_W = LY_W, CANVAS_H = LY_H;
-static const int16_t  CANVAS_Y = (DSI_H - LY_H) / 2;
-static const int16_t  CANVAS_X = 24;                    // beside the stats
-static const int16_t  CANVAS_MID = (DSI_W - LY_W) / 2;  // on its own
+static const int16_t  CANVAS_Y = (PANEL_H - LY_H) / 2;
+static const int16_t  CANVAS_X = UI_1024x600 ? 24 : 0;  // beside the stats
+static const int16_t  CANVAS_MID = (PANEL_W - LY_W) / 2;  // on its own
 static const uint32_t WINDOW_MS = 10000;
+#if WIFI_VIA_COPROCESSOR
+#define WIFI_CHIP_ROW "C6"
+#else
+#define WIFI_CHIP_ROW "Chip"
+#endif
 
 // Held by the UI task while LVGL reads the canvas and the status copy, by
 // loop() while it writes them.
@@ -49,7 +54,7 @@ struct Status {
   bool     wifi, ap;
   int      rssi;
   char     ip[16];
-  char     c6[32];
+  char     c6[32];             // WiFi chip firmware, or the main chip where it does the WiFi
   char     printer[32];
   char     state[24];
   uint32_t messages;
@@ -107,7 +112,7 @@ static void flushCb(lv_display_t* d, const lv_area_t*, uint8_t* px) {
   if (lv_display_flush_is_last(d)) {
     const uint32_t t0 = micros();
     s_front = (const uint16_t*)px;
-    if (panelDsiPresent((const uint16_t*)px)) {
+    if (panelFbPresent((const uint16_t*)px)) {
       s_frames++;
       if (s_sendingInFrame && s_shown == PAGE_MESSAGE) s_sendingShown = true;
     }
@@ -131,8 +136,8 @@ static void pollTouch() {
   }
   lastGood = millis();
   if (tp.isDown && tp.hasXY) {
-    s_touchX = DSI_TOUCH_FLIP ? DSI_W - 1 - tp.x : tp.x;
-    s_touchY = DSI_TOUCH_FLIP ? DSI_H - 1 - tp.y : tp.y;
+    s_touchX = PANEL_TOUCH_FLIP ? PANEL_W - 1 - tp.x : tp.x;
+    s_touchY = PANEL_TOUCH_FLIP ? PANEL_H - 1 - tp.y : tp.y;
   }
   // Where a stroke starts decides who gets it: a control of the LVGL screen, or
   // the classic tap logic (next printer, error screen, wake up).
@@ -198,17 +203,25 @@ static void buildScreen() {
   s_stats = scr = lv_obj_create(scr);
   lv_obj_remove_style_all(scr);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_size(scr, DSI_W, DSI_H);
+  lv_obj_set_size(scr, PANEL_W, PANEL_H);
 
-  const int x = CANVAS_X + CANVAS_W + 32;
-  lv_label_set_text(label(scr, &lv_font_montserrat_28, 0xFFFFFF, x, CANVAS_Y), "BambuHelper " FW_VERSION);
-  lv_label_set_text(label(scr, &lv_font_montserrat_20, 0x9AA5AE, x, CANVAS_Y + 38), "Stats for nerds");
+#if UI_1024x600
+  const lv_font_t *big = &lv_font_montserrat_28, *small = &lv_font_montserrat_20;
+  const int x = CANVAS_X + CANVAS_W + 32, y = CANVAS_Y, subY = 38, listY = 84, valueX = 130;
+  const int backX = PANEL_W - 24 - 110, backY = CANVAS_Y, backW = 110;
+#else
+  const lv_font_t *big = &lv_font_montserrat_20, *small = &lv_font_montserrat_14;
+  const int x = CANVAS_X + CANVAS_W + 16, y = CANVAS_Y + 14, subY = 28, listY = 62, valueX = 72;
+  const int backX = x, backY = PANEL_H - 76, backW = PANEL_W - x - 16;
+#endif
+  lv_label_set_text(label(scr, big, 0xFFFFFF, x, y), "BambuHelper " FW_VERSION);
+  lv_label_set_text(label(scr, small, 0x9AA5AE, x, y + subY), "Stats for nerds");
 
-  lv_obj_t* names = label(scr, &lv_font_montserrat_20, 0x9AA5AE, x, CANVAS_Y + 84);
-  s_values = label(scr, &lv_font_montserrat_20, 0xFFFFFF, x + 130, CANVAS_Y + 84);
+  lv_obj_t* names = label(scr, small, 0x9AA5AE, x, y + listY);
+  s_values = label(scr, small, 0xFFFFFF, x + valueX, y + listY);
   lv_obj_set_style_text_line_space(names, 6, 0);
   lv_obj_set_style_text_line_space(s_values, 6, 0);
-  lv_label_set_text(names, "Screen\nLoop max\nWiFi\nAddress\nC6\nPrinter\nState\nMQTT\nRAM\nPSRAM\nUptime\nReset\nTouch");
+  lv_label_set_text(names, "Screen\nLoop max\nWiFi\nAddress\n" WIFI_CHIP_ROW "\nPrinter\nState\nMQTT\nRAM\nPSRAM\nUptime\nReset\nTouch");
 
   // Keeps moving while loop() is stuck in a network call - that is the point.
   lv_obj_t* sweep = lv_obj_create(scr);
@@ -222,15 +235,15 @@ static void buildScreen() {
   lv_anim_init(&a);
   lv_anim_set_var(&a, sweep);
   lv_anim_set_exec_cb(&a, sweepCb);
-  lv_anim_set_values(&a, x, DSI_W - 24 - 48);
+  lv_anim_set_values(&a, x, PANEL_W - 24 - 48);
   lv_anim_set_duration(&a, 1600);
   lv_anim_set_reverse_duration(&a, 1600);
   lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
   lv_anim_start(&a);
 
   lv_obj_t* back = lv_button_create(scr);
-  lv_obj_set_pos(back, DSI_W - 24 - 110, CANVAS_Y);
-  lv_obj_set_size(back, 110, 48);
+  lv_obj_set_pos(back, backX, backY);
+  lv_obj_set_size(back, backW, 48);
   lv_obj_add_event_cb(back, backTapped, LV_EVENT_CLICKED, nullptr);
   lv_obj_t* bl = label(back, &lv_font_montserrat_20, 0xFFFFFF, 0, 0);
   lv_label_set_text(bl, "Back");
@@ -277,12 +290,12 @@ static void uiTask(void*) {
 
   lv_init();
   lv_tick_set_cb(tickCb);
-  lv_display_t* disp = lv_display_create(DSI_W, DSI_H);
+  lv_display_t* disp = lv_display_create(PANEL_W, PANEL_H);
   lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
   // LVGL draws straight into the two scanned framebuffers and keeps them in
   // step itself. The scan starts on buffer 0, so buffer 1 is drawn first.
-  lv_display_set_buffers(disp, panelDsiBuffer(1), panelDsiBuffer(0),
-                         (uint32_t)DSI_W * DSI_H * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
+  lv_display_set_buffers(disp, panelFbBuffer(1), panelFbBuffer(0),
+                         (uint32_t)PANEL_W * PANEL_H * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
   lv_display_set_flush_cb(disp, flushCb);
   lv_indev_t* indev = lv_indev_create();
   lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
@@ -294,7 +307,7 @@ static void uiTask(void*) {
   s_pages[PAGE_CLOCK] = clockCreate();
   s_pages[PAGE_MESSAGE] = messageCreate([](int i) { s_button = i; });
   s_pages[PAGE_BREAKOUT] = breakoutCreate();
-  if (s_glowBuf) glowBandCreate(DSI_W, DSI_H, s_glowBuf);
+  if (s_glowBuf) glowBandCreate(PANEL_W, PANEL_H, s_glowBuf);
 
   uint32_t lastTouch = 0, lastSecond = millis(), lastWindow = millis(), renderMaxUs = 0;
   for (;;) {
@@ -378,10 +391,10 @@ static void uiTask(void*) {
 }
 
 bool uiLvglBegin() {
-  if (!panelDsiBegin()) return false;
+  if (!panelFbBegin()) return false;
   s_canvas = (uint16_t*)heap_caps_aligned_calloc(64, 1, (size_t)CANVAS_W * CANVAS_H * 2, MALLOC_CAP_SPIRAM);
   s_plate = (uint16_t*)heap_caps_aligned_calloc(64, 1, (size_t)PLATE_MAX * PLATE_MAX * 2, MALLOC_CAP_SPIRAM);
-  s_glowBuf = heap_caps_aligned_calloc(64, 1, glowBandBytes(DSI_W, DSI_H), MALLOC_CAP_SPIRAM);   // no glow without it
+  s_glowBuf = heap_caps_aligned_calloc(64, 1, glowBandBytes(PANEL_W, PANEL_H), MALLOC_CAP_SPIRAM);   // no glow without it
   s_lock = xSemaphoreCreateMutex();
   if (!s_canvas || !s_plate || !s_lock) {
     Serial.println("UI: out of memory");
@@ -412,6 +425,8 @@ static void collectStatus(Status& st) {
              (unsigned long)c, (unsigned long)x, (unsigned long)y, (unsigned long)z);
     Serial.printf("UI: co-processor firmware %s\n", st.c6);
   }
+#else
+  if (!st.c6[0]) snprintf(st.c6, sizeof(st.c6), "%s rev %u.%u", ESP.getChipModel(), ESP.getChipRevision() / 100, ESP.getChipRevision() % 100);
 #endif
   strlcpy(st.printer, isPrinterConfigured(slot) ? printers[slot].config.name : "none", sizeof(st.printer));
   snprintf(st.state, sizeof(st.state), "%s %u%%", s.gcodeState[0] ? s.gcodeState : "-", s.progress);
@@ -510,8 +525,8 @@ static Page pageFor(UiMode* mode) {
 bool uiLvglOwnsScreen() { return s_shown != PAGE_CLASSIC && !s_toClassic; }
 
 const uint16_t* uiLvglFrame(int16_t* w, int16_t* h) {
-  *w = DSI_W;
-  *h = DSI_H;
+  *w = PANEL_W;
+  *h = PANEL_H;
   return s_front;
 }
 
