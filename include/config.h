@@ -709,7 +709,7 @@
 // A buzzer pin at 100 is as loud as before it had a volume.
 #if defined(BOARD_IS_WS_P4_7B)
 #define AUDIO_VOLUME_DEFAULT  15
-#elif defined(BOARD_IS_VIEWE350)
+#elif defined(BOARD_IS_VIEWE350) || defined(BOARD_IS_VIEWE_P4_7)
 #define AUDIO_VOLUME_DEFAULT  50
 #else
 #define AUDIO_VOLUME_DEFAULT  100
