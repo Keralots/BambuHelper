@@ -1456,7 +1456,7 @@ public:
       auto cfg = _bus.config();
       cfg.spi_host   = SPI2_HOST;
       cfg.spi_mode   = 0;
-      cfg.freq_write = 40000000;  // start conservatively; the vendor runs 80 MHz
+      cfg.freq_write = 80000000;  // as the vendor
       cfg.freq_read  = 16000000;
       cfg.pin_sclk   = 40;
       cfg.pin_mosi   = 45;
