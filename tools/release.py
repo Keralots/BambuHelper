@@ -63,6 +63,7 @@ WEB_FLASHER_BOARDS = [
     "wt32_sc01_plus",
     "jc3248w535",
     "viewe_lcd_350",
+    "viewe_knob_150",
     "ws_p4_7b",
     "cyd",
     "tzt_2432",

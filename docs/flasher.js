@@ -359,6 +359,21 @@ const BOARDS = {
       { t: 'vendor files', u: 'https://github.com/VIEWESMART/UEDX24320028ESP32-3.5inch-320_480-Display' },
     ],
   },
+  viewe_knob_150: {
+    chipFamily: 'ESP32-S3',
+    label: 'VIEWE UEDX46460015-MD50E 1.5" knob (466x466 round)',
+    name: 'VIEWE UEDX46460015-MD50E',
+    display: '1.5" CO5300 AMOLED, 466x466 round, QSPI',
+    touch: 'CST820 capacitive + rotary ring',
+    printers: 'up to 2 (opt-in 4)',
+    desc: 'Round AMOLED with a turning metal ring around it, ESP32-S3R8 ' +
+          '(16MB flash, 8MB PSRAM). Runs the round dashboard with its three ' +
+          'print skins. Turn the ring for brightness or to switch printers, ' +
+          'press it as a button. The board has no speaker or buzzer.',
+    links: [
+      { t: 'vendor files', u: 'https://github.com/VIEWESMART/UEDX46460015-MD50ESP32-1.5inch-Touch-Knob-Display' },
+    ],
+  },
   ws_p4_7b: {
     chipFamily: 'ESP32-P4',
     label: 'Waveshare ESP32-P4-WIFI6-Touch-LCD-7B (7", 1024x600)',
