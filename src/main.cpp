@@ -19,6 +19,7 @@
 #include "touch_zones.h"
 #include "tasmota.h"
 #include "hosted_mem.h"
+#include "tls_mem.h"
 #include <esp_heap_caps.h>
 #include "battery.h"
 #include "camera_client.h"
@@ -2064,6 +2065,7 @@ void setup() {
 #if WIFI_VIA_COPROCESSOR
   hostedMemoryBegin();
 #endif
+  tlsMemoryBegin();
 
   loadSettings();
   recordBootSlotVersion();  // names this slot's fw for the OTA rollback UI

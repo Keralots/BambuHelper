@@ -42,7 +42,7 @@ static const RingShape* shapeFor(int radius, int width) {
     static uint16_t fillAt[RING_A1 - RING_A0];
     for (int y = 0; y < s->h; y++) for (int x = 0; x < s->w; x++) {
       const float dx = x + 0.5f - s->cx, dy = y + 0.5f - s->cx, r = sqrtf(dx * dx + dy * dy);
-      const float out = r > radius ? r - radius : radius - width - r;      // > 0 outside of the ring
+      const float out = fmaxf(r - radius, radius - width - r);      // to the nearer edge, > 0 outside of the ring
       if (out >= RING_SPILL) continue;
       float a = atan2f(dy, dx) * 180 / (float)M_PI - 150;
       if (a < -60) a += 360;
