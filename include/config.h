@@ -312,7 +312,8 @@
 // region. Enabled per board once its orientation is verified on the touch test
 // screen; every other board keeps the whole-screen gestures.
 #if defined(BOARD_IS_WS200) || defined(BOARD_IS_WS154) || defined(BOARD_IS_JC3248W535) || \
-    defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_M5_STOPWATCH) || defined(BOARD_IS_VIEWE350)
+    defined(BOARD_IS_FNK0104S) || defined(BOARD_IS_M5_STOPWATCH) || defined(BOARD_IS_VIEWE350) || \
+    defined(BOARD_IS_VIEWE_KNOB150)
 #define HAS_TOUCH_ZONES  1
 #else
 #define HAS_TOUCH_ZONES  0
@@ -324,6 +325,13 @@
 #define BOARD_HAS_CLOCK_KEY  1
 #else
 #define BOARD_HAS_CLOCK_KEY  0
+#endif
+
+// Rotary encoder (src/knob.cpp). What turning it does is a portal setting.
+#if defined(KNOB_PIN_A) && defined(KNOB_PIN_B)
+#define HAS_KNOB  1
+#else
+#define HAS_KNOB  0
 #endif
 
 // Raw touch -> panel native frame fixups (applied before the display rotation).

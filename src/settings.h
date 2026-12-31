@@ -70,6 +70,7 @@ struct GaugeColors {
 enum : uint8_t { GT_SMART = 0, GT_NEXT = 1, GT_AMS = 2, GT_WAKE = 3 };
 enum : uint8_t { GD_OFF = 0, GD_PLUG = 1, GD_AMS = 2, GD_NEXT = 3 };
 enum : uint8_t { GH_LED = 0, GH_AMS = 1, GH_NONE = 2 };
+enum : uint8_t { GK_BRIGHT = 0, GK_NEXT = 1, GK_NONE = 2 };
 
 struct DisplaySettings {
   uint8_t  rotation;       // 0, 1, 2, 3 (x90 degrees)
@@ -124,6 +125,7 @@ struct DisplaySettings {
   uint8_t  gestTap;            // single tap:  GT_SMART / GT_NEXT / GT_AMS / GT_WAKE
   uint8_t  gestDouble;         // double tap:  GD_OFF / GD_PLUG / GD_AMS / GD_NEXT
   uint8_t  gestHold;           // hold:        GH_LED / GH_AMS / GH_NONE
+  uint8_t  gestKnob;           // turn (HAS_KNOB): GK_BRIGHT / GK_NEXT / GK_NONE
   bool     showBatteryIndicator; // Waveshare boards: show battery icon in status bar
   // Edge glow: animated border light announcing print complete / print failed
   uint8_t  glowMode;       // 0 = Off, 1 = Single color, 2 = Rainbow
@@ -438,6 +440,7 @@ void sanitizeHostname(const char* in, char* out, size_t outSize);
 void savePrinterConfig(uint8_t index);
 void clearPrinterConfig(uint8_t index);  // reset slot to factory defaults + erase its NVS keys
 void saveRotationSettings();
+void saveBrightness();        // day + night level only
 void saveButtonSettings();
 void saveBuzzerSettings();
 void saveLedSettings();

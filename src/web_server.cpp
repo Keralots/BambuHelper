@@ -991,6 +991,9 @@ static void handleToggleSetting() {
     dispSettings.buttonPowerControl = (dispSettings.gestDouble == GD_PLUG);
   }
   else if (key == "ghold")   dispSettings.gestHold = (uint8_t)constrain(server.arg("val").toInt(), 0, GH_NONE);
+#if HAS_KNOB
+  else if (key == "gknob")   dispSettings.gestKnob = (uint8_t)constrain(server.arg("val").toInt(), 0, GK_NONE);
+#endif
   else if (key == "glowm") {
     dispSettings.glowMode = (uint8_t)constrain(server.arg("val").toInt(), 0, 2);
     if (dispSettings.glowMode == 0) glowDismiss();  // switched off mid-animation
@@ -1913,6 +1916,9 @@ static void handleSettingsExport() {
   disp["gestTap"] = dispSettings.gestTap;
   disp["gestDouble"] = dispSettings.gestDouble;
   disp["gestHold"] = dispSettings.gestHold;
+#if HAS_KNOB
+  disp["gestKnob"] = dispSettings.gestKnob;
+#endif
   disp["animatedBar"] = dispSettings.animatedBar;
   disp["pongClock"] = dispSettings.pongClock;
   disp["smallLabels"] = dispSettings.smallLabels;
@@ -2309,6 +2315,9 @@ static void handleSettingsImportFinish() {
     if (disp["gestTap"].is<int>())    { int v = disp["gestTap"].as<int>();    dispSettings.gestTap    = (v >= 0 && v <= GT_WAKE) ? (uint8_t)v : GT_SMART; }
     if (disp["gestDouble"].is<int>()) { int v = disp["gestDouble"].as<int>(); dispSettings.gestDouble = (v >= 0 && v <= GD_NEXT) ? (uint8_t)v : GD_OFF; }
     if (disp["gestHold"].is<int>())   { int v = disp["gestHold"].as<int>();   dispSettings.gestHold   = (v >= 0 && v <= GH_NONE) ? (uint8_t)v : GH_LED; }
+#if HAS_KNOB
+    if (disp["gestKnob"].is<int>())   { int v = disp["gestKnob"].as<int>();   dispSettings.gestKnob   = (v >= 0 && v <= GK_NONE) ? (uint8_t)v : GK_BRIGHT; }
+#endif
     dispSettings.buttonPowerControl = (dispSettings.gestDouble == GD_PLUG);
     if (disp["animatedBar"].is<bool>())       dispSettings.animatedBar = disp["animatedBar"].as<bool>();
     if (disp["pongClock"].is<bool>())           dispSettings.pongClock = disp["pongClock"].as<bool>();
