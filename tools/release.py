@@ -76,6 +76,9 @@ WEB_FLASHER_BOARDS = [
 # A pre-release publishes these, and only these, with their own version in
 # docs/firmware/latest/VERSION_BETA. Empty this list when they go stable.
 WEB_FLASHER_BETA_BOARDS = [
+    "ws_lcd_128_nt",
+    "viewe_lcd_350",
+    "viewe_knob_150",
     "viewe_s31_43",
     "viewe_p4_7",
     "ws_p4_7b",
