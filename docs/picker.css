@@ -1,6 +1,8 @@
 /* Board picker of the web flasher. Kept out of styles.css, which the Companion Tool copies. */
 
 .main { max-width: 1000px; }
+.section-intro p, .checklist li, .step-list li, .hint { max-width: none; }
+.path-body { max-width: 110ch; }
 .board-search { position: relative; margin-bottom: var(--sp-3); }
 .board-search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-dim); pointer-events: none; }
 .board-search input { width: 100%; padding: 10px 12px 10px 36px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--bg-input); color: var(--text); font-size: 14px; outline: none; }
