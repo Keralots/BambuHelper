@@ -1,0 +1,2 @@
+# Images that start with 0xFF look like text to git, and must never get their line ends changed.
+*.bin binary
