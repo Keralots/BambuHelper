@@ -1,0 +1,37 @@
+/* Board picker of the web flasher. Kept out of styles.css, which the Companion Tool copies. */
+
+.main { max-width: 1000px; }
+.board-search { position: relative; margin-bottom: var(--sp-3); }
+.board-search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-dim); pointer-events: none; }
+.board-search input { width: 100%; padding: 10px 12px 10px 36px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--bg-input); color: var(--text); font-size: 14px; outline: none; }
+.board-search input::placeholder { color: var(--text-dim); }
+.board-search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-elev); color: var(--text-mid); font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: border-color var(--motion), background var(--motion); }
+.chip:hover { border-color: var(--text-dim); }
+.chip-count { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+.chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.chip[aria-pressed="true"] .chip-count { color: var(--text-mid); }
+.group-head { margin: var(--sp-5) 0 var(--sp-3); font-size: 13.5px; font-weight: 600; color: var(--text); }
+.group-head span { margin-left: 10px; font-size: 12.5px; font-weight: 400; color: var(--text-dim); }
+.tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.tile { display: flex; flex-direction: column; align-items: stretch; text-align: left; padding: 8px 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-elev); color: var(--text); cursor: pointer; min-width: 0; transition: border-color var(--motion), box-shadow var(--motion); }
+.tile:hover { border-color: var(--accent); box-shadow: var(--shadow); }
+.tile:focus-visible, .chip:focus-visible, .link-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tile-photo { position: relative; display: grid; place-items: center; height: 112px; margin-bottom: 9px; border-radius: var(--radius-s); background: #fff; overflow: hidden; }
+.tile-photo img { width: 100%; height: 112px; object-fit: cover; display: block; }
+.tile-photo .badge { position: absolute; top: 6px; right: 6px; }
+.badge-beta { color: #fff; background: #1F6FC2; border-color: transparent; }
+.tile-brand { font-size: 12px; color: var(--text-mid); }
+.tile-model { font-size: 13.5px; font-weight: 600; margin-bottom: 4px; overflow-wrap: anywhere; }
+.tile-spec { font-size: 12px; color: var(--text-mid); }
+.no-hit { margin: var(--sp-5) 0 var(--sp-2); color: var(--text-mid); }
+.link-btn { padding: 0; border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 13px; font-weight: 500; }
+.link-btn:hover { text-decoration: underline; }
+.chosen-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12.5px; color: var(--text-mid); }
+@media (max-width: 760px) {
+  .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 calc(-1 * var(--sp-3)); padding: 3px var(--sp-3); scrollbar-width: none; }
+  .card { padding: var(--sp-4); }
+  .tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
+@media (max-width: 560px) { .board-card { grid-template-columns: 1fr; } .board-photo { width: 100%; } }
